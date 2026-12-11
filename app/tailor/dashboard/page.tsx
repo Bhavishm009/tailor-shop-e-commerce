@@ -2,10 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useSession } from "next-auth/react"
+import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import Link from "next/link"
-import { Package, Clock, CheckCircle, DollarSign } from "lucide-react"
+import { Badge } from "@/components/ui/badge"
+import { ArrowRight, CheckCircle2, Clock, DollarSign, MessageSquare, Package, Scissors, Wallet } from "lucide-react"
 
 type TailorAccount = {
   totalAssigned: number
@@ -41,79 +42,132 @@ export default function TailorDashboard() {
     void load()
   }, [])
 
-  const activeOrders = useMemo(
-    () => (data ? data.assignments.filter((item) => ["ASSIGNED", "STITCHING", "QC"].includes(item.stitchingOrder.status)).length : 0),
+  const activeAssignments = useMemo(
+    () =>
+      data
+        ? data.assignments.filter((item) => ["ASSIGNED", "STITCHING", "QC"].includes(item.stitchingOrder.status))
+        : [],
     [data],
   )
 
   const stats = [
-    { label: "Active Orders", value: String(activeOrders), icon: Clock, color: "text-yellow-600" },
-    { label: "Completed Orders", value: String(data?.completed || 0), icon: CheckCircle, color: "text-green-600" },
-    { label: "Total Payout", value: `Rs. ${(data?.totalPayout || 0).toFixed(2)}`, icon: DollarSign, color: "text-blue-600" },
-    { label: "Pending Payout", value: `Rs. ${(data?.pending || 0).toFixed(2)}`, icon: Package, color: "text-orange-600" },
+    { label: "Active Queue", value: String(activeAssignments.length), icon: Clock, note: "Assigned or in stitching" },
+    { label: "Completed", value: String(data?.completed || 0), icon: CheckCircle2, note: "Finished garments" },
+    { label: "Total Earnings", value: `₹${(data?.totalPayout || 0).toLocaleString("en-IN")}`, icon: DollarSign, note: "Cumulative payout" },
+    { label: "Pending Payout", value: `₹${(data?.pending || 0).toLocaleString("en-IN")}`, icon: Wallet, note: "Awaiting settlement" },
   ]
 
   return (
-    <div className="p-4 md:p-8">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-2xl md:text-3xl font-bold mb-2">Welcome, {session?.user?.name}!</h1>
-        <p className="text-muted-foreground mb-6 md:mb-8">Manage your stitching orders and track earnings</p>
+    <div className="mx-auto max-w-6xl space-y-8 p-4 md:p-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Master Tailor Studio</p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">
+            Welcome, {session?.user?.name || "Tailor"}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            View your assigned bespoke orders, inspect measurements, and track your earnings.
+          </p>
+        </div>
+        <Button asChild>
+          <Link href="/tailor/orders">
+            <Scissors className="mr-2 h-4 w-4" />
+            Open Assigned Orders
+          </Link>
+        </Button>
+      </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 md:gap-6 mb-6 md:mb-8">
-          {stats.map((stat) => {
-            const Icon = stat.icon
-            return (
-              <Card key={stat.label} className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{stat.label}</p>
-                    <p className="text-3xl font-bold mt-2">{stat.value}</p>
-                  </div>
-                  <Icon className={`w-10 h-10 ${stat.color} opacity-20`} />
-                </div>
-              </Card>
-            )
-          })}
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {stats.map((stat) => {
+          const Icon = stat.icon
+          return (
+            <Card key={stat.label} className="p-5">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wider">{stat.label}</span>
+                <Icon className="h-4 w-4 text-primary" />
+              </div>
+              <p className="mt-3 font-display text-3xl font-semibold">{stat.value}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{stat.note}</p>
+            </Card>
+          )
+        })}
+      </div>
+
+      <Card className="p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-display text-xl font-semibold">Active Assigned Orders</h2>
+          <Button asChild variant="outline" size="sm">
+            <Link href="/tailor/orders">
+              View All <ArrowRight className="ml-1.5 h-4 w-4" />
+            </Link>
+          </Button>
         </div>
 
-        <Card className="p-6 mb-8">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-xl font-bold">Active Orders</h2>
-            <Button asChild variant="outline">
-              <Link href="/tailor/orders">View All</Link>
-            </Button>
+        {activeAssignments.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No active orders assigned right now.</p>
+        ) : (
+          <div className="space-y-3">
+            {activeAssignments.slice(0, 5).map((item) => (
+              <div
+                key={item.id}
+                className="flex flex-col gap-2 rounded-xl border border-border/70 p-4 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-xs font-semibold text-muted-foreground">
+                      ST-{item.stitchingOrder.id.slice(-6).toUpperCase()}
+                    </span>
+                    <p className="font-medium">{item.stitchingOrder.stitchingService}</p>
+                    <Badge variant="outline">{item.stitchingOrder.status}</Badge>
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Payout: ₹{item.totalDue.toLocaleString("en-IN")} • {item.payoutStatus}
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <Button size="sm" variant="outline" asChild>
+                    <Link href={`/tailor/chats?orderId=${item.stitchingOrder.id}`}>
+                      <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+                      Chat
+                    </Link>
+                  </Button>
+                  <Button size="sm" asChild>
+                    <Link href={`/tailor/orders/${item.stitchingOrder.id}`}>Inspect Fit</Link>
+                  </Button>
+                </div>
+              </div>
+            ))}
           </div>
-          <p className="text-muted-foreground">You have {activeOrders} active orders assigned.</p>
+        )}
+      </Card>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <Card className="p-6">
+          <Package className="mb-3 h-6 w-6 text-accent" />
+          <h3 className="font-display text-lg font-semibold">Assigned Orders</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Check measurements, fabric specs, and upload finished photos.</p>
+          <Button asChild className="mt-4" size="sm">
+            <Link href="/tailor/orders">View Orders</Link>
+          </Button>
         </Card>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 md:gap-6">
-          <Card className="p-6 md:p-8">
-            <Package className="w-10 h-10 text-primary mb-4" />
-            <h3 className="text-lg font-bold mb-2">View Assigned Orders</h3>
-            <p className="text-muted-foreground mb-4">Check measurements and order details</p>
-            <Button asChild>
-              <Link href="/tailor/orders">View Orders</Link>
-            </Button>
-          </Card>
+        <Card className="p-6">
+          <DollarSign className="mb-3 h-6 w-6 text-accent" />
+          <h3 className="font-display text-lg font-semibold">Earnings Report</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Track your completed garments and monthly income.</p>
+          <Button asChild variant="outline" className="mt-4" size="sm">
+            <Link href="/tailor/earnings">View Earnings</Link>
+          </Button>
+        </Card>
 
-          <Card className="p-6 md:p-8">
-            <DollarSign className="w-10 h-10 text-primary mb-4" />
-            <h3 className="text-lg font-bold mb-2">Earnings Report</h3>
-            <p className="text-muted-foreground mb-4">Track your monthly earnings</p>
-            <Button asChild variant="outline">
-              <Link href="/tailor/earnings">View Earnings</Link>
-            </Button>
-          </Card>
-
-          <Card className="p-6 md:p-8">
-            <Clock className="w-10 h-10 text-primary mb-4" />
-            <h3 className="text-lg font-bold mb-2">Account Panel</h3>
-            <p className="text-muted-foreground mb-4">See payout and assignment details</p>
-            <Button asChild variant="outline">
-              <Link href="/tailor/account">Open Panel</Link>
-            </Button>
-          </Card>
-        </div>
+        <Card className="p-6">
+          <Wallet className="mb-3 h-6 w-6 text-accent" />
+          <h3 className="font-display text-lg font-semibold">Account Panel</h3>
+          <p className="mt-1 text-sm text-muted-foreground">Review payout settlements and assignment breakdowns.</p>
+          <Button asChild variant="outline" className="mt-4" size="sm">
+            <Link href="/tailor/account">Open Panel</Link>
+          </Button>
+        </Card>
       </div>
     </div>
   )

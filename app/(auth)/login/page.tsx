@@ -1,7 +1,6 @@
 "use client"
 
 import type React from "react"
-
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
@@ -9,17 +8,30 @@ import { signIn, useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
-import { Scissors } from "lucide-react"
+import { Eye, EyeOff, KeyRound, Lock, Mail, Scissors, ShieldCheck, Sparkles } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { validateEmail } from "@/lib/validation"
 
+const DEMO_ACCOUNTS = [
+  { role: "Admin", email: "admin@tailorhub.com", pass: "Admin@123" },
+  { role: "Accountant", email: "accountant@tailorhub.com", pass: "Accountant@123" },
+  { role: "Customer Care", email: "care@tailorhub.com", pass: "Care@123" },
+  { role: "Tailor", email: "tailor1@tailorhub.com", pass: "Tailor@123" },
+  { role: "Customer", email: "customer1@example.com", pass: "Customer@123" },
+]
+
 export default function LoginPage() {
   const router = useRouter()
-  const { data: session, status } = useSession()
+  const { data: session, status, update } = useSession()
+  const [authMode, setAuthMode] = useState<"password" | "otp">("password")
   const [email, setEmail] = useState("")
+  const [password, setPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
   const [otp, setOtp] = useState("")
   const [otpRequested, setOtpRequested] = useState(false)
   const [error, setError] = useState("")
@@ -43,6 +55,7 @@ export default function LoginPage() {
   }, [])
 
   const isEmailValid = validateEmail(email)
+  const canSubmitPassword = isEmailValid && password.length >= 6 && !loading
   const canRequestOtp = isEmailValid && !loading
   const canVerifyOtp = isEmailValid && otp.trim().length === 6 && !loading
 
@@ -52,22 +65,51 @@ export default function LoginPage() {
   }, [router, session?.user?.role, status])
 
   const redirectToRoleDashboard = async () => {
+    const updatedSession = await update().catch(() => null)
+    if (updatedSession?.user?.role) {
+      window.location.assign(getDashboardByRole(updatedSession.user.role))
+      return
+    }
+
     for (let attempt = 0; attempt < 5; attempt += 1) {
       const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" })
       const latestSession = (await sessionResponse.json()) as { user?: { role?: string } }
       if (latestSession?.user?.role) {
-        router.replace(getDashboardByRole(latestSession.user.role))
-        router.refresh()
+        window.location.assign(getDashboardByRole(latestSession.user.role))
         return
       }
       await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
     }
 
-    router.replace("/customer/dashboard")
-    router.refresh()
+    window.location.assign("/customer/dashboard")
   }
 
-  const handleLogin = async (e: React.FormEvent) => {
+  const handlePasswordLogin = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError("")
+    setInfo("")
+    setLoading(true)
+
+    try {
+      const result = await signIn("password", {
+        email: email.trim().toLowerCase(),
+        password,
+        redirect: false,
+      })
+
+      if (!result || result.error || (result.url && result.url.includes("error="))) {
+        throw new Error("Invalid email or password.")
+      }
+
+      await redirectToRoleDashboard()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Login failed")
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleOtpLogin = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
     setInfo("")
@@ -123,7 +165,7 @@ export default function LoginPage() {
     setError("")
     setInfo("")
     if ((provider === "google" && !providers.google) || (provider === "facebook" && !providers.facebook)) {
-      setError(`${provider === "google" ? "Google" : "Facebook"} login is not configured yet. Ask admin to add provider keys.`)
+      setError(`${provider === "google" ? "Google" : "Facebook"} login is not configured yet.`)
       return
     }
     setSocialLoading(provider)
@@ -150,147 +192,314 @@ export default function LoginPage() {
         challengeId?: string
         options?: unknown
       }
-      if (!optionsResponse.ok || !optionsData.options || !optionsData.challengeId) {
-        throw new Error(optionsData.error || "Passkey is not available right now")
+
+      if (!optionsResponse.ok || !optionsData.challengeId || !optionsData.options) {
+        throw new Error(optionsData.error || "Failed to initialize passkey login")
       }
 
-      const passkeyResponse = await startAuthentication(optionsData.options as any)
+      const credential = await startAuthentication(
+        optionsData.options as Parameters<typeof startAuthentication>[0],
+      )
 
       const verifyResponse = await fetch("/api/auth/passkey/auth/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           challengeId: optionsData.challengeId,
-          response: passkeyResponse,
+          response: credential,
         }),
       })
-      const verifyData = (await verifyResponse.json()) as { error?: string; loginToken?: string }
+
+      const verifyData = (await verifyResponse.json()) as {
+        error?: string
+        loginToken?: string
+      }
+
       if (!verifyResponse.ok || !verifyData.loginToken) {
-        throw new Error(verifyData.error || "Passkey verification failed")
+        throw new Error(verifyData.error || "Passkey authentication failed")
       }
 
       const result = await signIn("passkey", {
         loginToken: verifyData.loginToken,
         redirect: false,
       })
+
       if (!result || result.error) {
-        throw new Error("Passkey sign in failed")
+        throw new Error("Passkey sign-in failed")
       }
 
       await redirectToRoleDashboard()
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Passkey sign in failed")
+      setError(err instanceof Error ? err.message : "Passkey login failed")
     } finally {
       setPasskeyLoading(false)
     }
   }
 
+  const fillDemoAccount = (demoEmail: string, demoPass: string) => {
+    setAuthMode("password")
+    setEmail(demoEmail)
+    setPassword(demoPass)
+    setError("")
+    setInfo(`Filled credentials for ${demoEmail}. Click Sign In to continue.`)
+  }
+
   return (
     <div className="min-h-screen bg-background">
       <GlobalNavbar />
-      <div className="px-4 py-12 flex items-center justify-center">
-        <div className="w-full max-w-md">
-          <div className="flex items-center justify-center gap-2 mb-8">
-            <Scissors className="w-8 h-8 text-primary" />
-            <h1 className="text-2xl font-bold">TailorHub</h1>
+      <main className="mx-auto flex max-w-6xl items-center justify-center px-4 py-12 md:py-16">
+        <div className="grid w-full gap-8 lg:grid-cols-[1.05fr_1fr] lg:items-center">
+          {/* Left Editorial Panel */}
+          <div className="hidden space-y-6 lg:block">
+            <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-3.5 py-1.5 text-xs font-semibold uppercase tracking-widest text-accent">
+              <Sparkles className="h-3.5 w-3.5" />
+              TailorHub Bespoke Atelier
+            </div>
+            <h1 className="font-display text-5xl font-semibold leading-tight tracking-tight">
+              Crafted to Measure. Built for Every Role.
+            </h1>
+            <p className="max-w-lg text-base text-muted-foreground leading-relaxed">
+              Sign in to access your dedicated portal — whether commissioning custom garments, crafting bespoke fits,
+              resolving client care tickets, or governing atelier operations.
+            </p>
+
+            <Card className="border-border/80 bg-card/80 p-5">
+              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                <ShieldCheck className="h-4 w-4 text-accent" />
+                Quick-Fill Role Accounts
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {DEMO_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => fillDemoAccount(acc.email, acc.pass)}
+                    className="cursor-pointer rounded-lg border border-border/80 bg-background px-3 py-2 text-left transition hover:border-primary hover:bg-muted/50"
+                  >
+                    <p className="text-xs font-semibold">{acc.role}</p>
+                    <p className="truncate text-[11px] text-muted-foreground">{acc.email}</p>
+                  </button>
+                ))}
+              </div>
+            </Card>
           </div>
 
-          <Card className="p-5 sm:p-6 md:p-8">
-            <h2 className="text-2xl font-bold mb-6">Sign In</h2>
-
-            <FeedbackToasts error={error} info={info} />
-
-            <form onSubmit={handleLogin} className="space-y-4">
+          {/* Right Auth Card */}
+          <Card className="w-full max-w-md justify-self-center border-border/80 p-6 shadow-lg sm:p-8">
+            <div className="mb-6 flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Scissors className="h-5 w-5" />
+              </span>
               <div>
-                <label htmlFor="email" className="block text-sm font-medium mb-2">
-                  Email
-                </label>
-                <Input
-                  id="email"
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value.trim())}
-                  onBlur={() => setEmailTouched(true)}
-                  placeholder="you@example.com"
-                  required
-                  disabled={otpRequested}
-                />
-                {emailTouched && !isEmailValid ? (
-                  <p className="text-xs text-red-600 mt-1">Enter a valid email address</p>
-                ) : null}
+                <h2 className="font-display text-2xl font-semibold">Sign In</h2>
+                <p className="text-xs text-muted-foreground">Role-based access to your TailorHub workspace</p>
               </div>
-
-              {otpRequested ? (
-                <div>
-                  <label htmlFor="otp" className="block text-sm font-medium mb-2">
-                    Email OTP
-                  </label>
-                  <Input
-                    id="otp"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    placeholder="Enter 6-digit OTP"
-                    required
-                  />
-                </div>
-              ) : null}
-
-              <Button type="submit" className="w-full" disabled={otpRequested ? !canVerifyOtp : !canRequestOtp}>
-                {loading ? <><Spinner className="mr-2" />Signing in...</> : otpRequested ? "Verify OTP and Sign In" : "Send OTP"}
-              </Button>
-
-              {otpRequested ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => {
-                    setOtpRequested(false)
-                    setOtp("")
-                    setError("")
-                    setInfo("")
-                  }}
-                >
-                  Back
-                </Button>
-              ) : null}
-            </form>
-
-            <div className="mt-4 space-y-2">
-              <Button type="button" variant="outline" className="w-full" onClick={handlePasskeyLogin} disabled={passkeyLoading || loading || socialLoading.length > 0}>
-                {passkeyLoading ? "Signing in with passkey..." : "Sign in with Passkey"}
-              </Button>
-
-              <Button type="button" variant="outline" className="w-full" onClick={() => handleSocialLogin("google")} disabled={loading || passkeyLoading || socialLoading.length > 0}>
-                <span className="mr-2 inline-flex">
-                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                    <path fill="#EA4335" d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.6 12 2.6 6.9 2.6 2.7 6.8 2.7 12s4.2 9.4 9.3 9.4c5.4 0 9-3.8 9-9.1 0-.6-.1-1.1-.2-1.6H12z" />
-                  </svg>
-                </span>
-                {socialLoading === "google" ? "Redirecting..." : "Continue with Google"}
-              </Button>
-              <Button type="button" variant="outline" className="w-full" onClick={() => handleSocialLogin("facebook")} disabled={loading || passkeyLoading || socialLoading.length > 0}>
-                <span className="mr-2 inline-flex">
-                  <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                    <path fill="#1877F2" d="M24 12a12 12 0 1 0-13.9 11.8v-8.3H7.1V12h3V9.4c0-3 1.8-4.7 4.5-4.7 1.3 0 2.7.2 2.7.2v3h-1.5c-1.5 0-2 .9-2 1.9V12h3.4l-.5 3.5h-2.9v8.3A12 12 0 0 0 24 12z" />
-                  </svg>
-                </span>
-                {socialLoading === "facebook" ? "Redirecting..." : "Continue with Facebook"}
-              </Button>
             </div>
 
-            <p className="text-center text-sm text-muted-foreground mt-4">
-              Don't have an account?{" "}
-              <Link href="/signup" className="text-primary hover:underline">
-                Sign up
+            <FeedbackToasts error={error} success={info} />
+
+            <Tabs value={authMode} onValueChange={(v) => setAuthMode(v as "password" | "otp")} className="space-y-4">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="password">
+                  <Lock className="mr-1.5 h-3.5 w-3.5" />
+                  Password
+                </TabsTrigger>
+                <TabsTrigger value="otp">
+                  <Mail className="mr-1.5 h-3.5 w-3.5" />
+                  Email OTP
+                </TabsTrigger>
+              </TabsList>
+
+              <TabsContent value="password">
+                <form onSubmit={handlePasswordLogin} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="login-email">Email Address</Label>
+                    <Input
+                      id="login-email"
+                      type="email"
+                      value={email}
+                      onBlur={() => setEmailTouched(true)}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@tailorhub.com"
+                      required
+                    />
+                    {emailTouched && email.length > 0 && !isEmailValid ? (
+                      <p className="text-xs text-destructive">Enter a valid email address.</p>
+                    ) : null}
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="login-password">Password</Label>
+                    <div className="relative">
+                      <Input
+                        id="login-password"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter your password"
+                        className="pr-10"
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-2.5 cursor-pointer text-muted-foreground hover:text-foreground"
+                        aria-label={showPassword ? "Hide password" : "Show password"}
+                      >
+                        {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <Button type="submit" className="w-full" disabled={!canSubmitPassword}>
+                    {loading ? (
+                      <>
+                        <Spinner className="mr-2 h-4 w-4" />
+                        Signing in...
+                      </>
+                    ) : (
+                      "Sign In with Password"
+                    )}
+                  </Button>
+                </form>
+              </TabsContent>
+
+              <TabsContent value="otp">
+                <form onSubmit={handleOtpLogin} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="otp-email">Email Address</Label>
+                    <Input
+                      id="otp-email"
+                      type="email"
+                      value={email}
+                      onBlur={() => setEmailTouched(true)}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@tailorhub.com"
+                      disabled={otpRequested}
+                      required
+                    />
+                  </div>
+
+                  {otpRequested ? (
+                    <div className="space-y-1.5">
+                      <Label htmlFor="otp-code">6-Digit OTP</Label>
+                      <Input
+                        id="otp-code"
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value)}
+                        placeholder="123456"
+                        maxLength={6}
+                        required
+                      />
+                    </div>
+                  ) : null}
+
+                  <Button
+                    type="submit"
+                    className="w-full"
+                    disabled={otpRequested ? !canVerifyOtp : !canRequestOtp}
+                  >
+                    {loading ? (
+                      <>
+                        <Spinner className="mr-2 h-4 w-4" />
+                        Processing...
+                      </>
+                    ) : otpRequested ? (
+                      "Verify OTP & Sign In"
+                    ) : (
+                      "Send Login OTP"
+                    )}
+                  </Button>
+
+                  {otpRequested ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      className="w-full"
+                      onClick={() => {
+                        setOtpRequested(false)
+                        setOtp("")
+                      }}
+                    >
+                      Change Email
+                    </Button>
+                  ) : null}
+                </form>
+              </TabsContent>
+            </Tabs>
+
+            <div className="my-5 flex items-center gap-3">
+              <div className="h-px flex-1 bg-border" />
+              <span className="text-[11px] uppercase tracking-wider text-muted-foreground">Or continue with</span>
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <div className="space-y-2.5">
+              <Button
+                type="button"
+                variant="outline"
+                className="w-full"
+                onClick={handlePasskeyLogin}
+                disabled={passkeyLoading}
+              >
+                <KeyRound className="mr-2 h-4 w-4" />
+                {passkeyLoading ? "Verifying Passkey..." : "Sign In with Passkey"}
+              </Button>
+
+              {(providers.google || providers.facebook) && (
+                <div className="grid grid-cols-2 gap-2">
+                  {providers.google && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleSocialLogin("google")}
+                      disabled={Boolean(socialLoading)}
+                    >
+                      {socialLoading === "google" ? "Connecting..." : "Google"}
+                    </Button>
+                  )}
+                  {providers.facebook && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => void handleSocialLogin("facebook")}
+                      disabled={Boolean(socialLoading)}
+                    >
+                      {socialLoading === "facebook" ? "Connecting..." : "Facebook"}
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Mobile Quick-Fill */}
+            <div className="mt-6 border-t border-border pt-4 lg:hidden">
+              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Quick-Fill Role Accounts
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {DEMO_ACCOUNTS.map((acc) => (
+                  <button
+                    key={acc.email}
+                    type="button"
+                    onClick={() => fillDemoAccount(acc.email, acc.pass)}
+                    className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted"
+                  >
+                    {acc.role}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <p className="mt-6 text-center text-xs text-muted-foreground">
+              New to TailorHub?{" "}
+              <Link href="/signup" className="font-semibold text-primary hover:underline">
+                Create an account
               </Link>
             </p>
           </Card>
         </div>
-      </div>
+      </main>
     </div>
   )
 }

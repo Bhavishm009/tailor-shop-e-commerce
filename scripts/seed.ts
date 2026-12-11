@@ -14,6 +14,7 @@ import {
 import { db } from "@/lib/db"
 import { hashPassword } from "@/lib/auth-utils"
 import { CLOTH_OPTIONS } from "@/lib/cloth-options"
+import { ensureDefaultPermissions } from "@/lib/permissions"
 
 type MasterRecord = {
   id: string
@@ -21,7 +22,13 @@ type MasterRecord = {
   slug: string
 }
 
-const DUMMY_PASSWORD = "dummy12345"
+const ROLE_PASSWORDS = {
+  ADMIN: "Admin@123",
+  ACCOUNTANT: "Accountant@123",
+  CUSTOMER_CARE: "Care@123",
+  TAILOR: "Tailor@123",
+  CUSTOMER: "Customer@123",
+}
 
 function slugify(value: string) {
   return value
@@ -45,6 +52,11 @@ function pickMany<T>(arr: T[], start: number, count: number) {
 }
 
 async function clearDatabase() {
+  await db.userPermission.deleteMany()
+  await db.rolePermission.deleteMany()
+  await db.returnComplaint.deleteMany()
+  await db.orderMessage.deleteMany()
+  await db.orderConversation.deleteMany()
   await db.productMasterSelection.deleteMany()
   await db.productFaq.deleteMany()
   await db.faq.deleteMany()
@@ -66,6 +78,7 @@ async function clearDatabase() {
   await db.fabricOption.deleteMany()
   await db.productMaster.deleteMany()
   await db.user.deleteMany()
+  await db.tenant.deleteMany()
 }
 
 async function seedFabricOptions() {
@@ -235,16 +248,44 @@ async function seedMasters() {
 }
 
 async function seedUsers() {
-  const passwordHash = await hashPassword(DUMMY_PASSWORD)
+  const adminHash = await hashPassword(ROLE_PASSWORDS.ADMIN)
+  const accountantHash = await hashPassword(ROLE_PASSWORDS.ACCOUNTANT)
+  const careHash = await hashPassword(ROLE_PASSWORDS.CUSTOMER_CARE)
+  const tailorHash = await hashPassword(ROLE_PASSWORDS.TAILOR)
+  const customerHash = await hashPassword(ROLE_PASSWORDS.CUSTOMER)
 
   const admin = await db.user.create({
     data: {
       email: "admin@tailorhub.com",
       name: "Main Admin",
-      password: passwordHash,
+      password: adminHash,
       role: UserRole.ADMIN,
       phone: "+919100000001",
       dateOfBirth: new Date("1990-01-15"),
+      notifyPush: true,
+    },
+  })
+
+  const accountant = await db.user.create({
+    data: {
+      email: "accountant@tailorhub.com",
+      name: "Rohan Finance Lead",
+      password: accountantHash,
+      role: UserRole.ACCOUNTANT,
+      phone: "+919140000001",
+      dateOfBirth: new Date("1992-04-11"),
+      notifyPush: true,
+    },
+  })
+
+  const customerCare = await db.user.create({
+    data: {
+      email: "care@tailorhub.com",
+      name: "Priya Care Desk",
+      password: careHash,
+      role: UserRole.CUSTOMER_CARE,
+      phone: "+919150000001",
+      dateOfBirth: new Date("1993-08-22"),
       notifyPush: true,
     },
   })
@@ -255,7 +296,7 @@ async function seedUsers() {
       data: {
         email: `tailor${i}@tailorhub.com`,
         name: `Tailor ${i}`,
-        password: passwordHash,
+        password: tailorHash,
         role: UserRole.TAILOR,
         phone: `+9192000000${String(i).padStart(2, "0")}`,
         dateOfBirth: new Date(1988, i % 12, Math.max(1, i)),
@@ -284,7 +325,7 @@ async function seedUsers() {
       data: {
         email: `customer${i}@example.com`,
         name: `Customer ${i}`,
-        password: passwordHash,
+        password: customerHash,
         role: UserRole.CUSTOMER,
         phone: `+9193000000${String(i).padStart(2, "0")}`,
         dateOfBirth: new Date(1995, i % 12, Math.max(1, i + 5)),
@@ -296,7 +337,7 @@ async function seedUsers() {
     customers.push(customer)
   }
 
-  return { admin, tailors, customers }
+  return { admin, accountant, customerCare, tailors, customers }
 }
 
 async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
@@ -539,9 +580,10 @@ async function seedCommerce(
   }
 
   const assignments = []
-  for (let i = 0; i < 10; i += 1) {
+  for (let i = 0; i < stitchingOrders.length; i += 1) {
     const stitchingOrder = stitchingOrders[i]
-    const tailor = users.tailors[i % users.tailors.length]
+    // Give tailor1 (index 0) orders 0, 10, 11 so tailor1 has multiple active orders to inspect
+    const tailor = i >= 10 ? users.tailors[0] : users.tailors[i % users.tailors.length]
 
     const assignment = await db.assignment.create({
       data: {
@@ -637,7 +679,7 @@ async function seedCommerce(
 }
 
 async function seedNotificationsAndPush(users: Awaited<ReturnType<typeof seedUsers>>) {
-  const allUsers = [users.admin, ...users.tailors, ...users.customers]
+  const allUsers = [users.admin, users.accountant, users.customerCare, ...users.tailors, ...users.customers]
 
   for (let i = 0; i < 30; i += 1) {
     const user = allUsers[i % allUsers.length]
@@ -679,7 +721,49 @@ async function main() {
     console.log("Seeded product masters (10+ each type)")
 
     const users = await seedUsers()
-    console.log("Seeded users (admin, 10 tailors, 12 customers)")
+    console.log("Seeded users (admin, accountant, customer care, 10 tailors, 12 customers)")
+
+    await ensureDefaultPermissions("GLOBAL")
+
+    // Seed sample per-user permission overrides so Super Admin can test/inspect them immediately
+    await db.userPermission.createMany({
+      data: [
+        {
+          userId: users.customerCare.id,
+          moduleKey: "users",
+          canView: true,
+          canAdd: false,
+          canEdit: true,
+          canDelete: false,
+        },
+        {
+          userId: users.tailors[0].id,
+          moduleKey: "measurements",
+          canView: true,
+          canAdd: false,
+          canEdit: false,
+          canDelete: false,
+        },
+        {
+          userId: users.customers[0].id,
+          moduleKey: "ready_made_orders",
+          canView: true,
+          canAdd: true,
+          canEdit: false,
+          canDelete: false,
+        },
+        {
+          userId: users.customers[0].id,
+          moduleKey: "custom_orders",
+          canView: true,
+          canAdd: true,
+          canEdit: false,
+          canDelete: false,
+        },
+      ],
+      skipDuplicates: true,
+    })
+    console.log("Seeded role permissions and per-user permission overrides")
 
     await seedFabricOptions()
     console.log("Seeded fabric options with rates, stock and image")
@@ -694,9 +778,11 @@ async function main() {
     console.log("Seeded notifications and push subscriptions")
 
     console.log("\nDefault login accounts:")
-    console.log(`- ADMIN: admin@tailorhub.com / ${DUMMY_PASSWORD}`)
-    console.log(`- TAILOR: tailor1@tailorhub.com / ${DUMMY_PASSWORD}`)
-    console.log(`- CUSTOMER: customer1@example.com / ${DUMMY_PASSWORD}`)
+    console.log(`- ADMIN:         admin@tailorhub.com / ${ROLE_PASSWORDS.ADMIN}`)
+    console.log(`- ACCOUNTANT:    accountant@tailorhub.com / ${ROLE_PASSWORDS.ACCOUNTANT}`)
+    console.log(`- CUSTOMER_CARE: care@tailorhub.com / ${ROLE_PASSWORDS.CUSTOMER_CARE}`)
+    console.log(`- TAILOR:        tailor1@tailorhub.com / ${ROLE_PASSWORDS.TAILOR}`)
+    console.log(`- CUSTOMER:      customer1@example.com / ${ROLE_PASSWORDS.CUSTOMER}`)
 
     console.log("\nDatabase seeded successfully.")
   } catch (error) {

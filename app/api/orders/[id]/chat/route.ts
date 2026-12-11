@@ -21,6 +21,7 @@ async function getAccessibleOrder(orderId: string, userId: string, role: string)
   const assignedTailorId = order.assignment?.tailorId || null
   const canAccess =
     role === "ADMIN" ||
+    role === "CUSTOMER_CARE" ||
     (role === "CUSTOMER" && order.customerId === userId) ||
     (role === "TAILOR" && assignedTailorId === userId)
 

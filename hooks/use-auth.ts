@@ -3,9 +3,9 @@
 import { useSession } from "next-auth/react"
 import { useRouter } from "next/navigation"
 import { useEffect } from "react"
-import { getDashboardByRole } from "@/lib/role-routes"
+import { getDashboardByRole, hasRoleAccess, type AppRole } from "@/lib/role-routes"
 
-export function useAuth(requiredRole?: string) {
+export function useAuth(requiredRole?: AppRole | AppRole[]) {
   const { data: session, status } = useSession()
   const router = useRouter()
 
@@ -14,7 +14,7 @@ export function useAuth(requiredRole?: string) {
       router.push("/login")
     }
 
-    if (status === "authenticated" && requiredRole && session?.user?.role !== requiredRole) {
+    if (status === "authenticated" && requiredRole && !hasRoleAccess(session?.user?.role, requiredRole)) {
       router.push(getDashboardByRole(session?.user?.role))
     }
   }, [status, session, requiredRole, router])

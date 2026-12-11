@@ -1,6 +1,5 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
-import { Manrope, Sora } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { Providers } from "@/components/providers"
 import { NotificationPermissionPrompt } from "@/components/notification-permission-prompt"
@@ -9,18 +8,6 @@ import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { PushAutoSync } from "@/components/push-auto-sync"
 import { getServerLanguage } from "@/lib/i18n-server"
 import "./globals.css"
-
-const manrope = Manrope({
-  subsets: ["latin"],
-  variable: "--font-manrope",
-  display: "swap",
-})
-
-const sora = Sora({
-  subsets: ["latin"],
-  variable: "--font-sora",
-  display: "swap",
-})
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
@@ -139,8 +126,8 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#145f8e" },
-    { media: "(prefers-color-scheme: dark)", color: "#0b2234" },
+    { media: "(prefers-color-scheme: light)", color: "#1C1917" },
+    { media: "(prefers-color-scheme: dark)", color: "#0F0E0D" },
   ],
   colorScheme: "light dark",
 }
@@ -179,7 +166,7 @@ export default async function RootLayout({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }} />
       </head>
-      <body className={`${manrope.variable} ${sora.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         <Providers initialLanguage={lang}>
           {children}
           <PwaInstallPrompt />

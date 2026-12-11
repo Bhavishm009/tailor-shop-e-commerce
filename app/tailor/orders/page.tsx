@@ -1,7 +1,9 @@
 "use client"
 
+import type React from "react"
 import { useEffect, useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
+import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -10,8 +12,9 @@ import { Input } from "@/components/ui/input"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
-import Link from "next/link"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
+import { usePermissions } from "@/hooks/use-permissions"
+import { CheckCircle2, Clock, MessageSquare, QrCode, Ruler, Scissors, Search, Sparkles, Upload } from "lucide-react"
 
 type TailorOrder = {
   id: string
@@ -46,14 +49,27 @@ type TailorOrder = {
   } | null
 }
 
-export default function OrdersPage() {
+const STATUS_BADGE: Record<string, string> = {
+  ASSIGNED: "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/20",
+  STITCHING: "bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20",
+  QC: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border-indigo-500/20",
+  COMPLETED: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+  DELIVERED: "bg-muted text-muted-foreground border-border",
+  CANCELLED: "bg-destructive/10 text-destructive border-destructive/20",
+}
+
+export default function TailorOrdersPage() {
   const router = useRouter()
+  const { can } = usePermissions()
   const [orders, setOrders] = useState<TailorOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+  const [query, setQuery] = useState("")
   const [updatingId, setUpdatingId] = useState<string | null>(null)
   const [uploadingCompletedId, setUploadingCompletedId] = useState<string | null>(null)
+
+  const canEditAssignment = can("tailor_assignments", "edit")
 
   const loadOrders = async () => {
     try {
@@ -74,26 +90,32 @@ export default function OrdersPage() {
   }
 
   useEffect(() => {
-    loadOrders()
+    void loadOrders()
   }, [])
 
+  const filteredOrders = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    if (!q) return orders
+    return orders.filter((o) =>
+      [o.id, o.customerName, o.customerEmail, o.stitchingService, o.clothType, o.status].some((val) =>
+        val.toLowerCase().includes(q),
+      ),
+    )
+  }, [orders, query])
+
   const activeOrders = useMemo(
-    () => orders.filter((order) => ["ASSIGNED", "STITCHING", "QC"].includes(order.status)),
-    [orders],
+    () => filteredOrders.filter((order) => ["ASSIGNED", "STITCHING", "QC"].includes(order.status)),
+    [filteredOrders],
   )
   const completedOrders = useMemo(
-    () => orders.filter((order) => ["COMPLETED", "DELIVERED"].includes(order.status)),
-    [orders],
+    () => filteredOrders.filter((order) => ["COMPLETED", "DELIVERED"].includes(order.status)),
+    [filteredOrders],
   )
 
-  const statusColors: Record<string, string> = {
-    ASSIGNED: "bg-blue-100 text-blue-800",
-    STITCHING: "bg-purple-100 text-purple-800",
-    QC: "bg-indigo-100 text-indigo-800",
-    COMPLETED: "bg-green-100 text-green-800",
-    DELIVERED: "bg-gray-100 text-gray-800",
-    CANCELLED: "bg-red-100 text-red-800",
-  }
+  const totalPayout = useMemo(
+    () => orders.reduce((sum, o) => sum + (o.payoutAmount || 0), 0),
+    [orders],
+  )
 
   const updateStatus = async (orderId: string, status: "STITCHING" | "COMPLETED", completedImage?: string) => {
     setUpdatingId(orderId)
@@ -107,12 +129,14 @@ export default function OrdersPage() {
       })
 
       if (!response.ok) {
-        const data = await response.json().catch(() => ({ error: "Failed to update order status." }))
+        const data = (await response.json().catch(() => ({ error: "Failed to update order status." }))) as {
+          error?: string
+        }
         setError(data.error || "Failed to update order status.")
         return
       }
 
-      setSuccess("Order status updated.")
+      setSuccess(`Order marked as ${status}.`)
       await loadOrders()
     } finally {
       setUpdatingId(null)
@@ -140,150 +164,270 @@ export default function OrdersPage() {
     }
   }
 
-  const renderOrderCard = (order: TailorOrder) => (
-    <Card key={order.id} className="p-4 md:p-6 cursor-pointer hover:bg-muted/30" onClick={() => router.push(`/tailor/orders/${order.id}`)}>
-      <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
-        <div className="flex-1 space-y-2">
-          <div className="flex items-center gap-3">
-            <h3 className="text-lg font-bold">{order.customerName}</h3>
-            <Badge className={statusColors[order.status]}>{order.status}</Badge>
-          </div>
-          <p className="text-sm"><span className="text-muted-foreground">Service:</span> {order.stitchingService}</p>
-          <p className="text-sm"><span className="text-muted-foreground">Cloth Type:</span> {order.clothType}</p>
-          <p className="text-sm">
-            <span className="text-muted-foreground">Cloth Source:</span>{" "}
-            {order.clothSource === "FROM_US" ? `From TailorHub${order.clothName ? ` (${order.clothName})` : ""}` : "Own Cloth"}
-          </p>
-          <p className="text-sm">
-            <span className="text-muted-foreground">Amount:</span> Rs. {(order.totalPrice ?? ((order.stitchingPrice ?? 0) + (order.clothPrice ?? 0))).toFixed(2)}
-          </p>
-          <p className="text-sm"><span className="text-muted-foreground">Assigned:</span> {new Date(order.assignedAt).toLocaleDateString()}</p>
-          {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
-          {order.fabricImage ? (
-            <a href={order.fabricImage} target="_blank" rel="noreferrer" className="text-xs underline text-primary">View fabric image</a>
-          ) : null}
+  const renderOrderCard = (order: TailorOrder) => {
+    const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
+    const m = order.measurement
+    const measurementChips = m
+      ? [
+          { label: "Chest", val: m.chest },
+          { label: "Waist", val: m.waist },
+          { label: "Hip", val: m.hip },
+          { label: "Shoulder", val: m.shoulder },
+          { label: "Sleeve", val: m.sleeveLength },
+          { label: "Length", val: m.garmentLength },
+        ].filter((item) => item.val != null)
+      : []
 
-          {order.measurement ? (
-            <div className="grid grid-cols-2 md:grid-cols-3 gap-2 text-xs pt-2">
-              <p>Chest: {order.measurement.chest ?? "-"}</p>
-              <p>Waist: {order.measurement.waist ?? "-"}</p>
-              <p>Hip: {order.measurement.hip ?? "-"}</p>
-              <p>Shoulder: {order.measurement.shoulder ?? "-"}</p>
-              <p>Sleeve: {order.measurement.sleeveLength ?? "-"}</p>
-              <p>Length: {order.measurement.garmentLength ?? "-"}</p>
+    return (
+      <Card
+        key={order.id}
+        className="group cursor-pointer border-border/80 p-5 transition hover:border-primary/40 hover:shadow-sm md:p-6"
+        onClick={() => router.push(`/tailor/orders/${order.id}`)}
+      >
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-start lg:justify-between">
+          <div className="flex-1 space-y-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs font-semibold">{orderCode}</span>
+              <h3 className="font-display text-xl font-semibold">{order.stitchingService}</h3>
+              <Badge variant="outline" className={STATUS_BADGE[order.status] || ""}>
+                {order.status}
+              </Badge>
+              <Badge variant="secondary" className="text-xs">
+                Payout: ₹{(order.payoutAmount || 0).toLocaleString("en-IN")} ({order.payoutStatus})
+              </Badge>
             </div>
-          ) : null}
-        </div>
 
-        <div className="flex flex-col gap-2 w-full md:w-auto">
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={(e) => {
-              e.stopPropagation()
-              router.push(`/tailor/chats?orderId=${order.id}`)
-            }}
-          >
-            Open Chat
-          </Button>
-          {order.status === "ASSIGNED" ? (
-            <Button size="sm" onClick={(e) => { e.stopPropagation(); void updateStatus(order.id, "STITCHING") }} disabled={updatingId === order.id}>
-              {updatingId === order.id ? "Updating..." : "Start Stitching"}
+            <div className="grid gap-1.5 text-sm sm:grid-cols-2">
+              <p>
+                <span className="text-muted-foreground">Client:</span>{" "}
+                <span className="font-medium">{order.customerName}</span>
+              </p>
+              <p>
+                <span className="text-muted-foreground">Assigned:</span>{" "}
+                {new Date(order.assignedAt).toLocaleDateString()}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Fabric:</span> {order.clothType} •{" "}
+                {order.clothSource === "FROM_US"
+                  ? `Atelier Stock${order.clothName ? ` (${order.clothName})` : ""}`
+                  : "Client Own Cloth"}
+              </p>
+              <p>
+                <span className="text-muted-foreground">Order Value:</span> ₹
+                {(order.totalPrice ?? (order.stitchingPrice ?? 0) + (order.clothPrice ?? 0)).toLocaleString("en-IN")}
+              </p>
+            </div>
+
+            {order.notes ? (
+              <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+                <span className="font-semibold text-foreground">Atelier Note:</span> {order.notes}
+              </p>
+            ) : null}
+
+            {measurementChips.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                <span className="mr-1 inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                  <Ruler className="h-3.5 w-3.5" />
+                  Fit:
+                </span>
+                {measurementChips.map((chip) => (
+                  <span
+                    key={chip.label}
+                    className="rounded-md border border-border/70 bg-background px-2 py-0.5 text-xs"
+                  >
+                    {chip.label}: <strong>{chip.val}&Prime;</strong>
+                  </span>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="flex flex-wrap gap-4 pt-1 text-xs">
+              {order.fabricImage ? (
+                <a
+                  href={order.fabricImage}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-accent underline"
+                >
+                  View Fabric Reference
+                </a>
+              ) : null}
+              {order.completedImage ? (
+                <a
+                  href={order.completedImage}
+                  target="_blank"
+                  rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-medium text-emerald-600 underline"
+                >
+                  View Finished Garment
+                </a>
+              ) : null}
+            </div>
+          </div>
+
+          <div className="flex w-full shrink-0 flex-col gap-2 lg:w-56">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={(e) => {
+                e.stopPropagation()
+                router.push(`/tailor/chats?orderId=${order.id}`)
+              }}
+            >
+              <MessageSquare className="mr-1.5 h-3.5 w-3.5" />
+              Order Chat
             </Button>
-          ) : null}
 
-          {order.status === "STITCHING" ? (
-            <>
-              <Input
-                type="file"
-                accept="image/*"
-                disabled={uploadingCompletedId === order.id}
-                onClick={(event) => event.stopPropagation()}
-                onChange={(event) => {
-                  event.stopPropagation()
-                  void onUploadCompleted(event, order)
+            {canEditAssignment && order.status === "ASSIGNED" ? (
+              <Button
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void updateStatus(order.id, "STITCHING")
                 }}
-              />
-              <p className="text-xs text-muted-foreground">Upload completed product image to mark as completed.</p>
-            </>
-          ) : null}
+                disabled={updatingId === order.id}
+              >
+                <Scissors className="mr-1.5 h-3.5 w-3.5" />
+                {updatingId === order.id ? "Updating..." : "Start Stitching"}
+              </Button>
+            ) : null}
 
-          {order.completedImage ? (
-            <a href={order.completedImage} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="text-xs underline text-primary">View completed image</a>
-          ) : null}
+            {canEditAssignment && order.status === "STITCHING" ? (
+              <div
+                className="space-y-1.5 rounded-lg border border-dashed border-border p-2.5"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <label className="flex cursor-pointer items-center justify-center gap-1.5 text-xs font-medium text-primary">
+                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingCompletedId === order.id ? "Uploading..." : "Upload Finished Photo"}
+                  <Input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    disabled={uploadingCompletedId === order.id}
+                    onChange={(event) => {
+                      void onUploadCompleted(event, order)
+                    }}
+                  />
+                </label>
+                <p className="text-center text-[11px] text-muted-foreground">Marks order completed</p>
+              </div>
+            ) : null}
+          </div>
         </div>
-      </div>
-    </Card>
-  )
+      </Card>
+    )
+  }
 
   return (
-    <div className="p-4 md:p-8">
-      <div className="max-w-6xl">
-        <div className="mb-6 md:mb-8 flex flex-wrap items-center justify-between gap-3">
-          <h1 className="text-2xl md:text-3xl font-bold">Assigned Custom Orders</h1>
-          <Button variant="outline" asChild>
-            <Link href="/tailor/orders/scan">Scan QR</Link>
-          </Button>
+    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Tailor Workbench</p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">My Assigned Orders</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Inspect client measurements, update stitching progress, and chat directly with customers.
+          </p>
         </div>
-
-        <FeedbackToasts error={error} success={success} />
-
-        <Tabs defaultValue="active" className="mb-8">
-          <TabsList>
-            <TabsTrigger value="active">Active</TabsTrigger>
-            <TabsTrigger value="completed">Completed</TabsTrigger>
-          </TabsList>
-
-          <TabsContent value="active" className="mt-6">
-            {loading ? (
-              <Card className="p-4 space-y-3">
-                {Array.from({ length: 4 }).map((_, index) => (
-                  <div key={index} className="rounded-md border p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="space-y-2">
-                        <Skeleton className="h-5 w-32" />
-                        <Skeleton className="h-4 w-40" />
-                        <Skeleton className="h-4 w-28" />
-                      </div>
-                      <div className="space-y-2">
-                        <Skeleton className="h-8 w-24" />
-                        <Skeleton className="h-8 w-24" />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </Card>
-            ) : activeOrders.length === 0 ? (
-              <Card className="p-0">
-                <Empty className="border-0 p-10">
-                  <EmptyHeader>
-                    <EmptyTitle>No active assigned custom orders</EmptyTitle>
-                    <EmptyDescription>New assignments will appear here once they are assigned to you.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </Card>
-            ) : (
-              <div className="space-y-4">{activeOrders.map(renderOrderCard)}</div>
-            )}
-          </TabsContent>
-
-          <TabsContent value="completed" className="mt-6">
-            {completedOrders.length === 0 ? (
-              <Card className="p-0">
-                <Empty className="border-0 p-10">
-                  <EmptyHeader>
-                    <EmptyTitle>No completed custom orders</EmptyTitle>
-                    <EmptyDescription>Completed orders will appear here.</EmptyDescription>
-                  </EmptyHeader>
-                </Empty>
-              </Card>
-            ) : (
-              <div className="space-y-4">{completedOrders.map(renderOrderCard)}</div>
-            )}
-          </TabsContent>
-        </Tabs>
+        <Button variant="outline" asChild>
+          <Link href="/tailor/orders/scan">
+            <QrCode className="mr-2 h-4 w-4" />
+            Scan Garment QR
+          </Link>
+        </Button>
       </div>
+
+      {/* Quick Stats */}
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <Card className="p-4">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Total Assigned</span>
+            <Scissors className="h-4 w-4 text-primary" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-semibold">{orders.length}</p>
+        </Card>
+        <Card className="p-4">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Active Queue</span>
+            <Clock className="h-4 w-4 text-accent" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-semibold">{activeOrders.length}</p>
+        </Card>
+        <Card className="p-4">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Completed</span>
+            <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-semibold">{completedOrders.length}</p>
+        </Card>
+        <Card className="p-4">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>Assigned Payout</span>
+            <Sparkles className="h-4 w-4 text-accent" />
+          </div>
+          <p className="mt-2 font-display text-2xl font-semibold">₹{totalPayout.toLocaleString("en-IN")}</p>
+        </Card>
+      </div>
+
+      <FeedbackToasts error={error} success={success} />
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative w-full max-w-sm">
+          <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
+          <Input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Search order ID, client, service..."
+            className="pl-9"
+          />
+        </div>
+      </div>
+
+      <Tabs defaultValue="active" className="space-y-5">
+        <TabsList>
+          <TabsTrigger value="active">Active ({activeOrders.length})</TabsTrigger>
+          <TabsTrigger value="completed">Completed ({completedOrders.length})</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="active">
+          {loading ? (
+            <div className="space-y-3">
+              {Array.from({ length: 3 }).map((_, index) => (
+                <Skeleton key={index} className="h-36 w-full rounded-xl" />
+              ))}
+            </div>
+          ) : activeOrders.length === 0 ? (
+            <Card className="p-0">
+              <Empty className="border-0 p-10">
+                <EmptyHeader>
+                  <EmptyTitle>No active assigned custom orders</EmptyTitle>
+                  <EmptyDescription>New assignments from Admin will appear here.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </Card>
+          ) : (
+            <div className="space-y-4">{activeOrders.map(renderOrderCard)}</div>
+          )}
+        </TabsContent>
+
+        <TabsContent value="completed">
+          {completedOrders.length === 0 ? (
+            <Card className="p-0">
+              <Empty className="border-0 p-10">
+                <EmptyHeader>
+                  <EmptyTitle>No completed custom orders</EmptyTitle>
+                  <EmptyDescription>Finished garments will appear here.</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            </Card>
+          ) : (
+            <div className="space-y-4">{completedOrders.map(renderOrderCard)}</div>
+          )}
+        </TabsContent>
+      </Tabs>
     </div>
   )
 }

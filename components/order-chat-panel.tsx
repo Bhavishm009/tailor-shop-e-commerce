@@ -20,7 +20,7 @@ type MessageItem = {
   sender: {
     id: string
     name: string
-    role: "ADMIN" | "TAILOR" | "CUSTOMER"
+    role: Role
   }
 }
 
@@ -34,7 +34,7 @@ type ComplaintItem = {
   raisedBy: {
     id: string
     name: string
-    role: "ADMIN" | "TAILOR" | "CUSTOMER"
+    role: Role
   }
   handledBy?: {
     id: string
@@ -42,7 +42,7 @@ type ComplaintItem = {
   } | null
 }
 
-type Role = "ADMIN" | "TAILOR" | "CUSTOMER"
+type Role = "ADMIN" | "ACCOUNTANT" | "CUSTOMER_CARE" | "TAILOR" | "CUSTOMER"
 
 type Props = {
   orderId: string
@@ -190,7 +190,8 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
   }
 
   const updateComplaint = async (complaintId: string, status: ComplaintItem["status"]) => {
-    if (role !== "ADMIN") return
+    const canManageComplaints = role === "ADMIN" || role === "CUSTOMER_CARE"
+    if (!canManageComplaints) return
     setUpdatingComplaintId(complaintId)
     setError("")
     try {
@@ -301,7 +302,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
               Raised by {complaint.raisedBy.name} ({complaint.raisedBy.role}) on {new Date(complaint.createdAt).toLocaleString()}
             </p>
             {complaint.adminNote ? <p className="text-xs text-muted-foreground">Admin note: {complaint.adminNote}</p> : null}
-            {role === "ADMIN" ? (
+            {role === "ADMIN" || role === "CUSTOMER_CARE" ? (
               <div className="space-y-2">
                 <Input
                   value={adminNoteInputs[complaint.id] || ""}

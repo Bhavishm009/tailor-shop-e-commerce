@@ -2,6 +2,7 @@ import type { NextRequest } from "next/server"
 import { NextResponse } from "next/server"
 import { getToken } from "next-auth/jwt"
 import { getAuthSecret } from "@/lib/auth-secret"
+import { getDashboardByRole, hasRoleAccess } from "@/lib/role-routes"
 
 export async function proxy(request: NextRequest) {
   const secret = getAuthSecret()
@@ -11,24 +12,37 @@ export async function proxy(request: NextRequest) {
   })
 
   if (!token) {
+    if (request.nextUrl.pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    }
     const loginUrl = new URL("/login", request.url)
     loginUrl.searchParams.set("callbackUrl", request.nextUrl.pathname)
     return NextResponse.redirect(loginUrl)
   }
 
   const pathname = request.nextUrl.pathname
-  const role = token.role
+  const role = token.role as string | undefined
 
-  if (pathname.startsWith("/admin") && role !== "ADMIN") {
-    return NextResponse.redirect(new URL("/login", request.url))
-  }
+  const checks: Array<{ prefix: string; required: "ADMIN" | "ACCOUNTANT" | "CUSTOMER_CARE" | "TAILOR" | "CUSTOMER" }> = [
+    { prefix: "/admin", required: "ADMIN" },
+    { prefix: "/api/admin", required: "ADMIN" },
+    { prefix: "/accountant", required: "ACCOUNTANT" },
+    { prefix: "/api/accountant", required: "ACCOUNTANT" },
+    { prefix: "/customer-care", required: "CUSTOMER_CARE" },
+    { prefix: "/api/customer-care", required: "CUSTOMER_CARE" },
+    { prefix: "/tailor", required: "TAILOR" },
+    { prefix: "/api/tailor", required: "TAILOR" },
+    { prefix: "/customer", required: "CUSTOMER" },
+    { prefix: "/api/customer", required: "CUSTOMER" },
+  ]
 
-  if (pathname.startsWith("/tailor") && role !== "TAILOR") {
-    return NextResponse.redirect(new URL("/login", request.url))
-  }
-
-  if (pathname.startsWith("/customer") && role !== "CUSTOMER") {
-    return NextResponse.redirect(new URL("/login", request.url))
+  for (const check of checks) {
+    if (pathname.startsWith(check.prefix) && !hasRoleAccess(role, check.required)) {
+      if (pathname.startsWith("/api/")) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+      }
+      return NextResponse.redirect(new URL(getDashboardByRole(role), request.url))
+    }
   }
 
   return NextResponse.next()
@@ -37,9 +51,13 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     "/admin/:path*",
+    "/accountant/:path*",
+    "/customer-care/:path*",
     "/tailor/:path*",
     "/customer/:path*",
     "/api/admin/:path*",
+    "/api/accountant/:path*",
+    "/api/customer-care/:path*",
     "/api/tailor/:path*",
     "/api/customer/:path*",
   ],

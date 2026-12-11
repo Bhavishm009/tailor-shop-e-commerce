@@ -1,0 +1,291 @@
+import { unstable_cache } from "next/cache"
+import { db } from "@/lib/db"
+import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
+
+export type PermissionAction = "view" | "add" | "edit" | "delete"
+
+export type PermissionFlags = {
+  canView: boolean
+  canAdd: boolean
+  canEdit: boolean
+  canDelete: boolean
+}
+
+export type PermissionModuleRecord = {
+  id?: string
+  key: string
+  label: string
+  description: string
+  isSystem?: boolean
+}
+
+const INITIAL_MODULES: PermissionModuleRecord[] = [
+  { key: "dashboard", label: "Dashboard & Analytics", description: "Role home dashboard and KPI metrics", isSystem: true },
+  { key: "users", label: "Users & Customers", description: "Customer profiles, addresses, and measurements", isSystem: true },
+  { key: "roles_permissions", label: "Roles & Permissions", description: "Staff role assignment and module permission matrix", isSystem: true },
+  { key: "products", label: "Ready-Made Products", description: "Catalog items, pricing, media, and stock", isSystem: true },
+  { key: "custom_orders", label: "Custom Stitching Orders", description: "Bespoke stitching orders and assignments", isSystem: true },
+  { key: "ready_made_orders", label: "Ready-Made Orders", description: "E-commerce order fulfillment and tracking", isSystem: true },
+  { key: "tailor_assignments", label: "Tailor Assigned Orders", description: "Tailor workbench, status updates, and finishing photos", isSystem: true },
+  { key: "tailor_payouts", label: "Tailor Accounts & Payouts", description: "Tailor earnings, payouts, and settlement", isSystem: true },
+  { key: "fabrics", label: "Fabrics & Inventory", description: "Fabric catalog, rates per meter, and stock", isSystem: true },
+  { key: "stitching_services", label: "Stitching Services", description: "Garment service types and measurement templates", isSystem: true },
+  { key: "measurements", label: "Measurements", description: "Body measurement profiles and sizing", isSystem: true },
+  { key: "chats", label: "Order Chats", description: "Real-time customer, tailor, and support messaging", isSystem: true },
+  { key: "complaints", label: "Complaints & Returns", description: "Fit issues, return requests, and resolution notes", isSystem: true },
+  { key: "blogs", label: "Blogs & Editorial", description: "Editorial posts and SEO content", isSystem: true },
+  { key: "reviews", label: "Product & Tailor Reviews", description: "Customer ratings and review moderation", isSystem: true },
+  { key: "settings", label: "System Settings", description: "Platform configuration and notifications", isSystem: true },
+]
+
+export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, PermissionFlags>> = {
+  ADMIN: Object.fromEntries(
+    INITIAL_MODULES.map((m) => [m.key, { canView: true, canAdd: true, canEdit: true, canDelete: true }]),
+  ),
+  CUSTOMER_CARE: {
+    dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    users: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    roles_permissions: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    products: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    custom_orders: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    ready_made_orders: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    tailor_assignments: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    tailor_payouts: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    fabrics: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    stitching_services: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    measurements: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    chats: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    complaints: { canView: true, canAdd: true, canEdit: true, canDelete: false },
+    blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    reviews: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    settings: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+  },
+  ACCOUNTANT: {
+    dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    users: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    roles_permissions: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    products: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    custom_orders: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    ready_made_orders: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    tailor_assignments: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    tailor_payouts: { canView: true, canAdd: true, canEdit: true, canDelete: false },
+    fabrics: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    stitching_services: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    measurements: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    chats: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    complaints: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    blogs: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    reviews: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+  },
+  TAILOR: {
+    dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    users: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    roles_permissions: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    products: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    custom_orders: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    ready_made_orders: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    tailor_assignments: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    tailor_payouts: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    fabrics: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    stitching_services: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    measurements: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    chats: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    complaints: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    reviews: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+  },
+  CUSTOMER: {
+    dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    users: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    roles_permissions: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    products: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    custom_orders: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    ready_made_orders: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    tailor_assignments: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    tailor_payouts: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    fabrics: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    stitching_services: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    measurements: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    chats: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    complaints: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    reviews: { canView: true, canAdd: true, canEdit: true, canDelete: false },
+    settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+  },
+}
+
+export async function ensurePermissionModules() {
+  await db.permissionModule.createMany({
+    data: INITIAL_MODULES.map((m) => ({
+      key: m.key,
+      label: m.label,
+      description: m.description,
+      isSystem: Boolean(m.isSystem),
+    })),
+    skipDuplicates: true,
+  })
+}
+
+export async function getPermissionModules(): Promise<PermissionModuleRecord[]> {
+  const cached = unstable_cache(
+    async () => {
+      let rows = await db.permissionModule.findMany({
+        orderBy: [{ isSystem: "desc" }, { label: "asc" }],
+      })
+      if (rows.length === 0) {
+        await ensurePermissionModules()
+        rows = await db.permissionModule.findMany({
+          orderBy: [{ isSystem: "desc" }, { label: "asc" }],
+        })
+      }
+      return rows
+    },
+    ["permission-modules"],
+    { revalidate: 300, tags: ["role-permissions"] },
+  )
+  return cached()
+}
+
+export async function ensureDefaultPermissions(tenantId = "GLOBAL") {
+  await ensurePermissionModules()
+  const modules = await db.permissionModule.findMany()
+  const rows: Array<{
+    tenantId: string
+    role: AppRole
+    moduleKey: string
+    canView: boolean
+    canAdd: boolean
+    canEdit: boolean
+    canDelete: boolean
+  }> = []
+
+  for (const role of ALL_ROLES) {
+    const roleDefaults = DEFAULT_ROLE_PERMISSIONS[role]
+    for (const mod of modules) {
+      const flags = roleDefaults[mod.key] ?? {
+        canView: role === "ADMIN",
+        canAdd: role === "ADMIN",
+        canEdit: role === "ADMIN",
+        canDelete: role === "ADMIN",
+      }
+      rows.push({
+        tenantId,
+        role,
+        moduleKey: mod.key,
+        ...flags,
+      })
+    }
+  }
+
+  await db.rolePermission.createMany({
+    data: rows,
+    skipDuplicates: true,
+  })
+}
+
+async function fetchRolePermissionsUncached(role: AppRole, tenantId: string): Promise<Record<string, PermissionFlags>> {
+  const modules = await getPermissionModules()
+  let records = await db.rolePermission.findMany({
+    where: { tenantId, role },
+  })
+
+  if (records.length === 0) {
+    await ensureDefaultPermissions(tenantId)
+    records = await db.rolePermission.findMany({
+      where: { tenantId, role },
+    })
+  }
+
+  const map: Record<string, PermissionFlags> = {}
+  for (const mod of modules) {
+    const found = records.find((r) => r.moduleKey === mod.key)
+    map[mod.key] = found
+      ? {
+          canView: found.canView,
+          canAdd: found.canAdd,
+          canEdit: found.canEdit,
+          canDelete: found.canDelete,
+        }
+      : {
+          canView: false,
+          canAdd: false,
+          canEdit: false,
+          canDelete: false,
+        }
+  }
+  return map
+}
+
+export async function getPermissionsForRole(
+  role: AppRole,
+  tenantId = "GLOBAL",
+): Promise<Record<string, PermissionFlags>> {
+  const resolvedTenant = tenantId || "GLOBAL"
+  const cached = unstable_cache(
+    () => fetchRolePermissionsUncached(role, resolvedTenant),
+    ["role-permissions", resolvedTenant, role],
+    { revalidate: 300, tags: ["role-permissions"] },
+  )
+  return cached()
+}
+
+export async function checkPermission(
+  role: AppRole,
+  moduleKey: string,
+  action: PermissionAction,
+  tenantId = "GLOBAL",
+): Promise<boolean> {
+  const perms = await getPermissionsForRole(role, tenantId)
+  const mod = perms[moduleKey]
+  if (!mod) return false
+  if (action === "view") return mod.canView
+  if (action === "add") return mod.canAdd
+  if (action === "edit") return mod.canEdit
+  return mod.canDelete
+}
+
+export async function getEffectivePermissionsForUser(
+  userId: string,
+  role: AppRole,
+): Promise<Record<string, PermissionFlags>> {
+  const cached = unstable_cache(
+    async () => {
+      const [rolePerms, overrides] = await Promise.all([
+        getPermissionsForRole(role, "GLOBAL"),
+        db.userPermission.findMany({ where: { userId } }),
+      ])
+
+      const merged: Record<string, PermissionFlags> = { ...rolePerms }
+      for (const item of overrides) {
+        merged[item.moduleKey] = {
+          canView: item.canView,
+          canAdd: item.canAdd,
+          canEdit: item.canEdit,
+          canDelete: item.canDelete,
+        }
+      }
+      return merged
+    },
+    ["user-permissions", userId, role],
+    { revalidate: 300, tags: ["role-permissions", `user-permissions:${userId}`] },
+  )
+
+  return cached()
+}
+
+export async function checkUserPermission(
+  userId: string,
+  role: AppRole,
+  moduleKey: string,
+  action: PermissionAction,
+): Promise<boolean> {
+  const perms = await getEffectivePermissionsForUser(userId, role)
+  const mod = perms[moduleKey]
+  if (!mod) return false
+  if (action === "view") return mod.canView
+  if (action === "add") return mod.canAdd
+  if (action === "edit") return mod.canEdit
+  return mod.canDelete
+}

@@ -1,11 +1,23 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { checkUserPermission } from "@/lib/permissions"
+import type { AppRole } from "@/lib/role-routes"
 
 export async function GET(request: NextRequest) {
   try {
     const { session, response } = await requireRole("CUSTOMER")
     if (response || !session) return response
+
+    const allowed = await checkUserPermission(
+      session.user.id,
+      session.user.role as AppRole,
+      "ready_made_orders",
+      "view",
+    )
+    if (!allowed) {
+      return NextResponse.json({ error: "Permission denied for viewing orders" }, { status: 403 })
+    }
 
     const orders = await db.order.findMany({
       where: {
@@ -25,6 +37,16 @@ export async function POST(request: NextRequest) {
   try {
     const { session, response } = await requireRole("CUSTOMER")
     if (response || !session) return response
+
+    const allowed = await checkUserPermission(
+      session.user.id,
+      session.user.role as AppRole,
+      "ready_made_orders",
+      "add",
+    )
+    if (!allowed) {
+      return NextResponse.json({ error: "Permission denied for placing orders" }, { status: 403 })
+    }
 
     const body = await request.json()
     const address = await db.address.findFirst({

@@ -17,6 +17,8 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  ACCOUNTANT
+  CUSTOMER_CARE
   TAILOR
   CUSTOMER
 }
@@ -91,12 +93,46 @@ enum ComplaintStatus {
   REJECTED
 }
 
+enum TenantPlan {
+  STARTER
+  PRO
+  ENTERPRISE
+}
+
+enum TenantStatus {
+  ACTIVE
+  TRIAL
+  SUSPENDED
+}
+
 ////////////////////////////////////////////////////////////
 // Models                                                 //
 ////////////////////////////////////////////////////////////
 
+model Tenant {
+  id               String       @id @default(cuid())
+  name             String
+  slug             String       @unique
+  plan             TenantPlan   @default(PRO)
+  status           TenantStatus @default(ACTIVE)
+  ownerEmail       String
+  customDomain     String?
+  logoUrl          String?
+  primaryColor     String?      @default("#1C1917")
+  maxStaff         Int          @default(15)
+  maxMonthlyOrders Int          @default(500)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  users            User[]
+
+  @@index([slug])
+  @@index([status])
+}
+
 model User {
   id           String   @id @default(cuid())
+  tenantId     String?
   email        String   @unique
   name         String
   password     String
@@ -113,6 +149,7 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  tenant            Tenant?  @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   tailorProfile     TailorProfile?
   customerAddresses Address[]
   measurements      Measurement[]
@@ -133,9 +170,11 @@ model User {
   orderConversationsAsTailor OrderConversation[] @relation("OrderConversationTailor")
   handledComplaints ReturnComplaint[] @relation("ComplaintHandledBy")
   complaintsRaised ReturnComplaint[] @relation("ComplaintRaisedBy")
+  userPermissions  UserPermission[]
 
   @@index([email])
   @@index([role])
+  @@index([tenantId])
 }
 
 model TailorProfile {
@@ -638,4 +677,64 @@ model ReturnComplaint {
   @@index([stitchingOrderId, createdAt])
   @@index([status, createdAt])
   @@index([raisedById, createdAt])
+}
+
+model PermissionModule {
+  id          String   @id @default(cuid())
+  key         String   @unique
+  label       String
+  description String   @default("")
+  isSystem    Boolean  @default(false)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model RolePermission {
+  id        String   @id @default(cuid())
+  tenantId  String   @default("GLOBAL")
+  role      UserRole
+  moduleKey String
+  canView   Boolean  @default(false)
+  canAdd    Boolean  @default(false)
+  canEdit   Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, role, moduleKey])
+  @@index([tenantId, role])
+}
+
+model UserPermission {
+  id        String   @id @default(cuid())
+  userId    String
+  moduleKey String
+  canView   Boolean  @default(false)
+  canAdd    Boolean  @default(false)
+  canEdit   Boolean  @default(false)
+  canDelete Boolean  @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, moduleKey])
+  @@index([userId])
+}
+
+model SiteAppearance {
+  id              String   @id @default("default")
+  brandName       String   @default("TailorHub")
+  tagline         String   @default("Bespoke Atelier & Ready-Made Fashion")
+  primaryColor    String   @default("#1C1917")
+  accentColor     String   @default("#A16207")
+  backgroundColor String   @default("#FAFAF9")
+  cardColor       String   @default("#FFFFFF")
+  borderColor     String   @default("#E7E5E4")
+  inputColor      String   @default("#D6D3D1")
+  borderRadius    String   @default("0.75rem")
+  cardStyle       String   @default("bordered")
+  inputStyle      String   @default("outlined")
+  buttonStyle     String   @default("rounded")
+  updatedAt       DateTime @updatedAt
 }

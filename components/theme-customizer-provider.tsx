@@ -1,0 +1,53 @@
+"use client"
+
+import { useEffect } from "react"
+import type { SiteAppearanceConfig } from "@/lib/theme-types"
+
+export function applyThemeToDocument(theme: SiteAppearanceConfig) {
+  const root = document.documentElement
+  root.style.setProperty("--custom-primary", theme.primaryColor)
+  root.style.setProperty("--custom-accent", theme.accentColor)
+  root.style.setProperty("--custom-background", theme.backgroundColor)
+  root.style.setProperty("--custom-card", theme.cardColor)
+  root.style.setProperty("--custom-border", theme.borderColor)
+  root.style.setProperty("--custom-input", theme.inputColor)
+  root.style.setProperty("--radius", theme.borderRadius)
+
+  root.setAttribute("data-card-style", theme.cardStyle)
+  root.setAttribute("data-input-style", theme.inputStyle)
+  root.setAttribute("data-button-style", theme.buttonStyle)
+}
+
+export function ThemeCustomizerProvider() {
+  useEffect(() => {
+    let cancelled = false
+
+    const load = async () => {
+      try {
+        const res = await fetch("/api/theme")
+        if (!res.ok || cancelled) return
+        const data = (await res.json()) as SiteAppearanceConfig
+        if (!cancelled) applyThemeToDocument(data)
+      } catch {
+        // Fallback to CSS defaults
+      }
+    }
+
+    void load()
+
+    const onUpdated = (event: Event) => {
+      const custom = event as CustomEvent<SiteAppearanceConfig>
+      if (custom.detail) {
+        applyThemeToDocument(custom.detail)
+      }
+    }
+
+    window.addEventListener("tailorhub:theme-updated", onUpdated)
+    return () => {
+      cancelled = true
+      window.removeEventListener("tailorhub:theme-updated", onUpdated)
+    }
+  }, [])
+
+  return null
+}

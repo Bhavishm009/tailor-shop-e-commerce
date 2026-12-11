@@ -6,9 +6,10 @@ import GoogleProvider from "next-auth/providers/google"
 import FacebookProvider from "next-auth/providers/facebook"
 import { db } from "@/lib/db"
 import { verifyAndConsumeLoginOtp } from "@/lib/otp-store"
-import { generateSystemPasswordHash } from "@/lib/auth-utils"
+import { generateSystemPasswordHash, verifyPassword } from "@/lib/auth-utils"
 import { consumePasskeyLoginToken } from "@/lib/passkey-login-store"
 import { getAuthSecret } from "@/lib/auth-secret"
+import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
 
 export const authOptions: NextAuthOptions = {
   secret: getAuthSecret() || undefined,
@@ -23,7 +24,7 @@ export const authOptions: NextAuthOptions = {
     async signIn({ user, account }) {
       if (!account) return false
 
-      if (account.provider === "credentials" || account.provider === "passkey") {
+      if (account.provider === "credentials" || account.provider === "password" || account.provider === "passkey") {
         return true
       }
 
@@ -56,27 +57,34 @@ export const authOptions: NextAuthOptions = {
 
       ;(user as any).id = existing.id
       ;(user as any).role = existing.role
+      ;(user as any).tenantId = existing.tenantId || null
       return true
     },
     async jwt({ token, user }) {
       if (user) {
         token.id = user.id
         token.role = (user as any).role
+        token.tenantId = (user as any).tenantId ?? null
+        token.tenantName = (user as any).tenantName ?? null
         token.picture = (user as any).image || null
       }
 
-      if ((!token.id || !token.role) && token.email) {
+      if ((!token.id || !token.role || !ALL_ROLES.includes(token.role as AppRole)) && token.email) {
         const existing = await db.user.findUnique({
           where: { email: token.email.trim().toLowerCase() },
           select: {
             id: true,
             role: true,
+            tenantId: true,
             profileImage: true,
+            tenant: { select: { name: true } },
           },
         })
         if (existing) {
           token.id = existing.id
           token.role = existing.role
+          token.tenantId = existing.tenantId || null
+          token.tenantName = existing.tenant?.name || null
           token.picture = existing.profileImage || token.picture || null
         }
       }
@@ -86,13 +94,53 @@ export const authOptions: NextAuthOptions = {
     session({ session, token }) {
       if (session.user) {
         session.user.id = token.id as string
-        session.user.role = token.role as "ADMIN" | "TAILOR" | "CUSTOMER"
+        session.user.role = token.role as AppRole
+        session.user.tenantId = (token.tenantId as string | null | undefined) || null
+        session.user.tenantName = (token.tenantName as string | null | undefined) || null
         session.user.image = (token.picture as string | null | undefined) || null
       }
       return session
     },
   },
   providers: [
+    CredentialsProvider({
+      id: "password",
+      name: "password",
+      credentials: {
+        email: { label: "Email", type: "email" },
+        password: { label: "Password", type: "password" },
+      },
+      async authorize(credentials) {
+        const email = credentials?.email
+        const password = credentials?.password
+
+        if (typeof email !== "string" || typeof password !== "string" || !password) {
+          return null
+        }
+
+        const user = await db.user.findUnique({
+          where: { email: email.trim().toLowerCase() },
+        })
+
+        if (!user || !user.password) {
+          return null
+        }
+
+        const valid = await verifyPassword(password, user.password)
+        if (!valid) {
+          return null
+        }
+
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          image: user.profileImage,
+          role: user.role,
+          tenantId: user.tenantId,
+        }
+      },
+    }),
     CredentialsProvider({
       name: "credentials",
       credentials: {
@@ -125,6 +173,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.profileImage,
           role: user.role,
+          tenantId: user.tenantId,
         }
       },
     }),
@@ -159,6 +208,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.profileImage,
           role: user.role,
+          tenantId: user.tenantId,
         }
       },
     }),

@@ -1,0 +1,299 @@
+"use client"
+
+import type React from "react"
+import { useState } from "react"
+import Link from "next/link"
+import { usePathname } from "next/navigation"
+import { signOut } from "next-auth/react"
+import { LogOut, Menu, Scissors, Settings, User, X } from "lucide-react"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu"
+import { NotificationsDropdown } from "@/components/notifications-dropdown"
+import { ThemeToggle } from "@/components/theme-toggle"
+import { Skeleton } from "@/components/ui/skeleton"
+import { useAuth } from "@/hooks/use-auth"
+import { useIsMobile } from "@/hooks/use-mobile"
+import { usePermissions } from "@/hooks/use-permissions"
+import { ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+
+export type RoleNavItem = {
+  href: string
+  label: string
+  icon: React.ComponentType<{ className?: string }>
+  permissionModule?: string
+}
+
+type RoleShellProps = {
+  requiredRole: AppRole
+  portalTitle: string
+  navItems: RoleNavItem[]
+  profileHref: string
+  settingsHref?: string
+  children: React.ReactNode
+}
+
+export function RoleShell({
+  requiredRole,
+  portalTitle,
+  navItems,
+  profileHref,
+  settingsHref,
+  children,
+}: RoleShellProps) {
+  const pathname = usePathname() ?? ""
+  const { session, isLoading } = useAuth(requiredRole)
+  const { permissions, can, loading: permsLoading } = usePermissions()
+  const isMobile = useIsMobile()
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [desktopOpen, setDesktopOpen] = useState(true)
+
+  if (isLoading) {
+    return (
+      <div className="flex h-screen flex-col overflow-hidden bg-background">
+        <header className="shrink-0 border-b border-border/70 px-4 py-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <Skeleton className="h-8 w-8 rounded-lg" />
+              <Skeleton className="h-5 w-32" />
+            </div>
+            <Skeleton className="h-9 w-9 rounded-full" />
+          </div>
+        </header>
+        <div className="flex min-h-0 flex-1">
+          <aside className="hidden w-64 shrink-0 border-r border-border p-4 md:block">
+            <div className="space-y-2">
+              {Array.from({ length: 6 }).map((_, i) => (
+                <Skeleton key={i} className="h-9 w-full rounded-lg" />
+              ))}
+            </div>
+          </aside>
+          <main className="flex-1 p-6">
+            <Skeleton className="mb-4 h-8 w-56" />
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+              <Skeleton className="h-28 rounded-xl" />
+            </div>
+          </main>
+        </div>
+      </div>
+    )
+  }
+
+  if (!session) return null
+
+  const userRole = session.user.role as AppRole
+  const initials = (session.user.name || "T")
+    .split(" ")
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase()
+
+  const isSidebarVisible = isMobile ? mobileOpen : desktopOpen
+
+  const toggleSidebar = () => {
+    if (isMobile) {
+      setMobileOpen((prev) => !prev)
+      return
+    }
+    setDesktopOpen((prev) => !prev)
+  }
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <header className="sticky top-0 z-30 shrink-0 border-b border-border/70 bg-background/85 backdrop-blur-xl">
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={toggleSidebar}
+              aria-label="Toggle navigation menu"
+              className="cursor-pointer"
+            >
+              <Menu className="h-5 w-5" />
+            </Button>
+            <Link href="/" className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                <Scissors className="h-4 w-4" />
+              </span>
+              <div className="flex flex-col leading-none">
+                <span className="font-display text-lg font-semibold tracking-tight">TailorHub</span>
+                <span className="text-[11px] font-medium text-muted-foreground">{portalTitle}</span>
+              </div>
+            </Link>
+            <Badge variant="secondary" className="hidden sm:inline-flex text-[11px] font-medium">
+              {ROLE_LABELS[userRole] ?? userRole}
+            </Badge>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {userRole === "ADMIN" && (
+              <div className="hidden md:flex items-center gap-1 rounded-lg border border-border/70 bg-muted/40 p-1 text-xs">
+                <Link
+                  href="/admin/dashboard"
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    pathname.startsWith("/admin")
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Admin
+                </Link>
+                <Link
+                  href="/accountant/dashboard"
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    pathname.startsWith("/accountant")
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Accountant
+                </Link>
+                <Link
+                  href="/customer-care/dashboard"
+                  className={`rounded-md px-2.5 py-1 font-medium transition ${
+                    pathname.startsWith("/customer-care")
+                      ? "bg-background text-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  Care Desk
+                </Link>
+              </div>
+            )}
+
+            <ThemeToggle />
+            <NotificationsDropdown />
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  className="cursor-pointer rounded-full focus:outline-none focus:ring-2 focus:ring-ring"
+                  aria-label="Open profile menu"
+                >
+                  <Avatar className="size-9 border border-border">
+                    <AvatarImage src={session.user.image || ""} alt={session.user.name || "User"} />
+                    <AvatarFallback>{initials}</AvatarFallback>
+                  </Avatar>
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel>
+                  <div className="flex flex-col">
+                    <span className="text-sm font-medium">{session.user.name}</span>
+                    <span className="text-xs text-muted-foreground">{session.user.email}</span>
+                  </div>
+                </DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem asChild>
+                  <Link href={profileHref} className="cursor-pointer">
+                    <User className="mr-2 h-4 w-4" />
+                    Profile
+                  </Link>
+                </DropdownMenuItem>
+                {settingsHref && (
+                  <DropdownMenuItem asChild>
+                    <Link href={settingsHref} className="cursor-pointer">
+                      <Settings className="mr-2 h-4 w-4" />
+                      Settings
+                    </Link>
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  variant="destructive"
+                  className="cursor-pointer"
+                  onClick={() => {
+                    signOut({ callbackUrl: "/login" })
+                  }}
+                >
+                  <LogOut className="mr-2 h-4 w-4" />
+                  Logout
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        {isMobile && mobileOpen ? (
+          <button
+            className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs"
+            onClick={() => setMobileOpen(false)}
+            aria-label="Close navigation menu"
+          />
+        ) : null}
+
+        <aside
+          className={`${
+            isMobile
+              ? `fixed inset-y-0 left-0 z-50 w-64 transform border-r border-border bg-card transition-transform duration-200 ${
+                  mobileOpen ? "translate-x-0" : "-translate-x-full"
+                }`
+              : `${desktopOpen ? "w-64 border-r border-border" : "w-0 overflow-hidden border-r-0"} shrink-0 bg-card transition-all duration-200`
+          } flex flex-col justify-between overflow-y-auto`}
+        >
+          <div className="p-4">
+            {isMobile && (
+              <div className="mb-4 flex items-center justify-between">
+                <span className="font-display text-lg font-semibold">{portalTitle}</span>
+                <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)} aria-label="Close">
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+            <nav className="space-y-1">
+              {(userRole === "ADMIN" || permsLoading || Object.keys(permissions).length === 0
+                ? navItems
+                : navItems.filter((item) => !item.permissionModule || can(item.permissionModule, "view"))
+              ).map((item) => {
+                  const Icon = item.icon
+                  const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`))
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => isMobile && setMobileOpen(false)}
+                      className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
+                        active
+                          ? "bg-primary text-primary-foreground shadow-xs"
+                          : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  )
+                })}
+            </nav>
+          </div>
+
+          <div className="border-t border-border/70 p-4">
+            <Link
+              href="/"
+              className="flex items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            >
+              View Storefront
+            </Link>
+          </div>
+        </aside>
+
+        <main className="min-w-0 flex-1 overflow-y-auto bg-background">
+          {isSidebarVisible || !isMobile ? children : children}
+        </main>
+      </div>
+    </div>
+  )
+}

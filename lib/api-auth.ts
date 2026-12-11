@@ -1,7 +1,6 @@
 import { NextResponse } from "next/server"
 import { auth } from "@/auth"
-
-type Role = "ADMIN" | "TAILOR" | "CUSTOMER"
+import { hasRoleAccess, type AppRole } from "@/lib/role-routes"
 
 export async function requireAuth() {
   const session = await auth()
@@ -15,13 +14,13 @@ export async function requireAuth() {
   return { session, response: null }
 }
 
-export async function requireRole(role: Role) {
+export async function requireRole(role: AppRole | AppRole[]) {
   const { session, response } = await requireAuth()
   if (response || !session) {
     return { session: null, response }
   }
 
-  if (session.user.role !== role) {
+  if (!hasRoleAccess(session.user.role, role)) {
     return {
       session: null,
       response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),

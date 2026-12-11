@@ -2,17 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { useSession } from "next-auth/react"
+import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import Link from "next/link"
-import { Package, Ruler, TrendingUp } from "lucide-react"
+import { ArrowRight, Package, Ruler, Scissors, ShoppingBag, Sparkles, TrendingUp } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type ReadyMadeOrder = {
   id: string
   orderNumber: string
-  status: "PENDING" | "ASSIGNED" | "COMPLETED" | "DELIVERED" | "CANCELLED"
+  status: string
   totalAmount: number
   createdAt: string
 }
@@ -20,7 +21,7 @@ type ReadyMadeOrder = {
 type CustomOrder = {
   id: string
   stitchingService: string
-  status: "PENDING" | "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED"
+  status: string
   price: number
   createdAt: string
 }
@@ -34,10 +35,11 @@ type UnifiedRecentOrder = {
   createdAt: string
 }
 
-const activeStatuses = new Set(["PENDING", "ASSIGNED", "STITCHING", "QC", "COMPLETED"])
+const activeStatuses = new Set(["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "ASSIGNED", "STITCHING", "QC", "COMPLETED"])
 
 export default function CustomerDashboard() {
   const { data: session } = useSession()
+  const { can, loading: permsLoading } = usePermissions()
   const [readyMadeOrders, setReadyMadeOrders] = useState<ReadyMadeOrder[]>([])
   const [customOrders, setCustomOrders] = useState<CustomOrder[]>([])
   const [measurementCount, setMeasurementCount] = useState(0)
@@ -54,21 +56,13 @@ export default function CustomerDashboard() {
 
         if (readyMadeResponse.ok) {
           setReadyMadeOrders((await readyMadeResponse.json()) as ReadyMadeOrder[])
-        } else {
-          setReadyMadeOrders([])
         }
-
         if (customResponse.ok) {
           setCustomOrders((await customResponse.json()) as CustomOrder[])
-        } else {
-          setCustomOrders([])
         }
-
         if (measurementResponse.ok) {
           const measurements = (await measurementResponse.json()) as Array<{ id: string }>
           setMeasurementCount(measurements.length)
-        } else {
-          setMeasurementCount(0)
         }
       } finally {
         setLoading(false)
@@ -104,108 +98,141 @@ export default function CustomerDashboard() {
 
     return [...readyMade, ...custom]
       .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-      .slice(0, 5)
+      .slice(0, 6)
   }, [readyMadeOrders, customOrders])
 
   const stats = [
-    { label: "Active Orders", value: String(activeOrders), icon: Package },
-    { label: "Total Orders", value: String(totalOrders), icon: TrendingUp },
-    { label: "Saved Measurements", value: String(measurementCount), icon: Ruler },
+    { label: "Active Orders", value: String(activeOrders), icon: Package, note: "In stitching or transit" },
+    { label: "Total Orders", value: String(totalOrders), icon: TrendingUp, note: "Custom & ready-made" },
+    { label: "Measurement Profiles", value: String(measurementCount), icon: Ruler, note: "Saved for bespoke fit" },
   ]
 
   return (
-    <div className="p-4 md:p-8">
-      <div className="max-w-6xl mx-auto">
-        <h1 className="text-2xl md:text-3xl font-bold mb-2">Welcome back, {session?.user?.name}!</h1>
-        <p className="text-muted-foreground mb-6 md:mb-8">Manage your orders and customize your wardrobe</p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-6 mb-6 md:mb-8">
-          {stats.map((stat) => {
-            const Icon = stat.icon
-            return (
-              <Card key={stat.label} className="p-6">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-sm text-muted-foreground">{stat.label}</p>
-                    <p className="text-3xl font-bold mt-2">{loading ? "-" : stat.value}</p>
-                  </div>
-                  <Icon className="w-10 h-10 text-primary opacity-20" />
-                </div>
-              </Card>
-            )
-          })}
+    <div className="mx-auto max-w-6xl space-y-8 p-4 md:p-8">
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Client Atelier</p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">
+            Welcome back, {session?.user?.name || "Client"}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Track your bespoke stitching progress, manage measurements, and shop ready-made fashion.
+          </p>
         </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6">
-          <Card className="p-6 md:p-8">
-            <h3 className="text-xl font-bold mb-4">Custom Stitching</h3>
-            <p className="text-muted-foreground mb-6">Create a new custom order with your preferences</p>
-            <Button asChild>
-              <Link href="/customer/orders/custom">Place Custom Order</Link>
-            </Button>
-          </Card>
-
-          <Card className="p-6 md:p-8">
-            <h3 className="text-xl font-bold mb-4">Ready-Made Clothing</h3>
-            <p className="text-muted-foreground mb-6">Browse and purchase from our collection</p>
-            <Button asChild variant="outline">
-              <Link href="/products">Shop Now</Link>
-            </Button>
-          </Card>
-        </div>
-
-        <Card className="p-6 mt-8">
-          <div className="flex items-center justify-between mb-4">
-            <h3 className="text-lg font-bold">Recent Orders</h3>
-            <Button variant="outline" size="sm" asChild>
-              <Link href="/customer/orders">View All</Link>
-            </Button>
-          </div>
-          {loading ? (
-            <div className="space-y-3">
-              {Array.from({ length: 4 }).map((_, index) => (
-                <div key={index} className="rounded-md border p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <div className="space-y-2">
-                      <Skeleton className="h-4 w-28" />
-                      <Skeleton className="h-3 w-36" />
-                    </div>
-                    <div className="space-y-2 text-right">
-                      <Skeleton className="h-5 w-20" />
-                      <Skeleton className="h-4 w-16" />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : recentOrders.length === 0 ? (
-            <p className="text-muted-foreground">No orders yet. Start shopping!</p>
-          ) : (
-            <div className="space-y-3">
-              {recentOrders.map((order) => (
-                <Link
-                  key={`${order.type}-${order.id}`}
-                  href={order.type === "custom" ? `/customer/orders/custom/${order.id}` : `/customer/orders/${order.id}`}
-                  className="block rounded-md border p-3 hover:bg-muted/30"
-                >
-                  <div className="flex items-center justify-between gap-3">
-                    <div>
-                      <p className="font-medium">{order.title}</p>
-                      <p className="text-xs text-muted-foreground">
-                        {order.type === "custom" ? "Custom" : "Ready-made"} • {new Date(order.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant="secondary">{order.status}</Badge>
-                      <p className="font-semibold">Rs. {order.amount.toFixed(2)}</p>
-                    </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
+        <Button asChild>
+          {(permsLoading || can("custom_orders", "add")) && (
+            <Link href="/custom-stitching">
+              <Sparkles className="mr-2 h-4 w-4" />
+              New Custom Order
+            </Link>
           )}
-        </Card>
+        </Button>
       </div>
+
+      <div className="grid gap-4 sm:grid-cols-3">
+        {stats.map((stat) => {
+          const Icon = stat.icon
+          return (
+            <Card key={stat.label} className="p-5">
+              <div className="flex items-center justify-between text-muted-foreground">
+                <span className="text-xs font-medium uppercase tracking-wider">{stat.label}</span>
+                <Icon className="h-4 w-4 text-primary" />
+              </div>
+              <p className="mt-3 font-display text-3xl font-semibold">{loading ? "-" : stat.value}</p>
+              <p className="mt-1 text-xs text-muted-foreground">{stat.note}</p>
+            </Card>
+          )
+        })}
+      </div>
+
+      <div className="grid gap-6 md:grid-cols-2">
+        {(permsLoading || can("custom_orders", "view")) && (
+          <Card className="flex flex-col justify-between border-border/80 p-6">
+            <div>
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                <Scissors className="h-5 w-5" />
+              </span>
+              <h2 className="mt-4 font-display text-2xl font-semibold">Bespoke Custom Stitching</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Select garment style, choose luxury shop fabric or your own cloth, and collaborate with your tailor.
+              </p>
+            </div>
+            {(permsLoading || can("custom_orders", "add")) && (
+              <div className="mt-6">
+                <Button asChild>
+                  <Link href="/customer/orders/custom">
+                    Place Custom Order <ArrowRight className="ml-2 h-4 w-4" />
+                  </Link>
+                </Button>
+              </div>
+            )}
+          </Card>
+        )}
+
+        {(permsLoading || can("products", "view")) && (
+          <Card className="flex flex-col justify-between border-border/80 p-6">
+            <div>
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-accent text-accent-foreground">
+                <ShoppingBag className="h-5 w-5" />
+              </span>
+              <h2 className="mt-4 font-display text-2xl font-semibold">Ready-Made Collection</h2>
+              <p className="mt-2 text-sm text-muted-foreground">
+                Explore tailored shirts, kurtas, blazers, and ethnic sets ready for immediate dispatch.
+              </p>
+            </div>
+            <div className="mt-6">
+              <Button asChild variant="outline">
+                <Link href="/products">
+                  Browse Collection <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
+              </Button>
+            </div>
+          </Card>
+        )}
+      </div>
+
+      {(permsLoading || can("ready_made_orders", "view") || can("custom_orders", "view")) && (
+      <Card className="p-6">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="font-display text-xl font-semibold">Recent Orders</h2>
+          <Button variant="outline" size="sm" asChild>
+            <Link href="/customer/orders">View All</Link>
+          </Button>
+        </div>
+
+        {loading ? (
+          <div className="space-y-3">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <Skeleton key={index} className="h-16 w-full rounded-lg" />
+            ))}
+          </div>
+        ) : recentOrders.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No orders yet. Start by configuring a custom outfit or browsing the store.</p>
+        ) : (
+          <div className="space-y-2.5">
+            {recentOrders.map((order) => (
+              <Link
+                key={`${order.type}-${order.id}`}
+                href={order.type === "custom" ? `/customer/orders/custom/${order.id}` : `/customer/orders/${order.id}`}
+                className="flex items-center justify-between rounded-xl border border-border/70 p-4 transition hover:bg-muted/40"
+              >
+                <div>
+                  <p className="font-medium">{order.title}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {order.type === "custom" ? "Custom Stitching" : "Ready-Made"} •{" "}
+                    {new Date(order.createdAt).toLocaleDateString()}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3">
+                  <Badge variant="secondary">{order.status}</Badge>
+                  <p className="font-semibold">₹{order.amount.toLocaleString("en-IN")}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        )}
+      </Card>
+      )}
     </div>
   )
 }

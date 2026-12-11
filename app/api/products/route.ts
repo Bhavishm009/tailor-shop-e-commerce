@@ -65,11 +65,18 @@ export async function GET(request: NextRequest) {
       db.product.count({ where }),
     ])
 
+    const cacheHeaders = includeAll
+      ? { "Cache-Control": "private, no-store" }
+      : { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" }
+
     if (!paginated) {
-      return NextResponse.json(products)
+      return NextResponse.json(products, { headers: cacheHeaders })
     }
 
-    return NextResponse.json({ items: products, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) })
+    return NextResponse.json(
+      { items: products, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) },
+      { headers: cacheHeaders },
+    )
   } catch (error) {
     console.error("[products]", error)
     return NextResponse.json({ error: "Failed to fetch products" }, { status: 500 })

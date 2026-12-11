@@ -9,7 +9,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string; complaintId: string }> },
 ) {
   try {
-    const { session, response } = await requireRole("ADMIN")
+    const { session, response } = await requireRole("CUSTOMER_CARE")
     if (response || !session) return response
 
     const { id: orderId, complaintId } = await params

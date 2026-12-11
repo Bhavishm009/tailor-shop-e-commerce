@@ -8,7 +8,8 @@ export async function GET() {
     if (response || !session) return response
 
     const where =
-      session.user.role === "ADMIN"
+      session.user.role === "ADMIN" ||
+      session.user.role === "CUSTOMER_CARE"
         ? {}
         : session.user.role === "TAILOR"
           ? { assignment: { tailorId: session.user.id } }
