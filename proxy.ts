@@ -37,11 +37,14 @@ export async function proxy(request: NextRequest) {
   ]
 
   for (const check of checks) {
-    if (pathname.startsWith(check.prefix) && !hasRoleAccess(role, check.required)) {
-      if (pathname.startsWith("/api/")) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    if (pathname.startsWith(check.prefix)) {
+      if (!hasRoleAccess(role, check.required)) {
+        if (pathname.startsWith("/api/")) {
+          return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+        }
+        return NextResponse.redirect(new URL(getDashboardByRole(role), request.url))
       }
-      return NextResponse.redirect(new URL(getDashboardByRole(role), request.url))
+      break
     }
   }
 
