@@ -8,11 +8,13 @@ export async function GET() {
   try {
     const theme = await getSiteAppearance()
     return NextResponse.json(theme, {
-      headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=300" },
+      headers: { "Cache-Control": "no-store, max-age=0" },
     })
   } catch (error) {
     console.error("[theme/get]", error)
-    return NextResponse.json(DEFAULT_APPEARANCE)
+    return NextResponse.json(DEFAULT_APPEARANCE, {
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    })
   }
 }
 
@@ -38,6 +40,8 @@ export async function PUT(request: Request) {
           cardStyle: body.cardStyle || DEFAULT_APPEARANCE.cardStyle,
           inputStyle: body.inputStyle || DEFAULT_APPEARANCE.inputStyle,
           buttonStyle: body.buttonStyle || DEFAULT_APPEARANCE.buttonStyle,
+          tableStyle: body.tableStyle || DEFAULT_APPEARANCE.tableStyle,
+          selectStyle: body.selectStyle || DEFAULT_APPEARANCE.selectStyle,
         }
 
     const updated = await db.siteAppearance.upsert({
@@ -47,7 +51,9 @@ export async function PUT(request: Request) {
     })
 
     revalidateTag("site-theme", "max")
-    return NextResponse.json(updated)
+    return NextResponse.json(updated, {
+      headers: { "Cache-Control": "no-store, max-age=0" },
+    })
   } catch (error) {
     console.error("[theme/put]", error)
     return NextResponse.json({ error: "Failed to save theme settings" }, { status: 500 })

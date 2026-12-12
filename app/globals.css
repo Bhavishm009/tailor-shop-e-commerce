@@ -312,20 +312,70 @@ html[data-card-style='glass'] [data-slot='card'] {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
-html[data-input-style='filled'] [data-slot='input'],
-html[data-input-style='filled'] select {
+html[data-input-style='filled'] [data-slot='input'] {
   background-color: color-mix(in oklab, var(--muted) 75%, transparent);
   border-color: transparent;
 }
 
-html[data-input-style='underlined'] [data-slot='input'],
-html[data-input-style='underlined'] select {
+html[data-input-style='underlined'] [data-slot='input'] {
   border-top-width: 0;
   border-left-width: 0;
   border-right-width: 0;
   border-bottom-width: 2px;
   border-radius: 0;
   box-shadow: none;
+  background-color: transparent;
+}
+
+html[data-input-style='blue'] [data-slot='input'],
+html[data-input-style='blue'] textarea {
+  background-color: #EFF6FF;
+  border-color: #3B82F6;
+  color: #1E3A8A;
+}
+
+html[data-input-style='red'] [data-slot='input'],
+html[data-input-style='red'] textarea {
+  background-color: #FEF2F2;
+  border-color: #EF4444;
+  color: #7F1D1D;
+}
+
+html[data-select-style='filled'] select,
+html[data-select-style='filled'] [data-slot='select-trigger'] {
+  background-color: color-mix(in oklab, var(--muted) 75%, transparent);
+  border-color: transparent;
+}
+
+html[data-select-style='underlined'] select,
+html[data-select-style='underlined'] [data-slot='select-trigger'] {
+  border-top-width: 0;
+  border-left-width: 0;
+  border-right-width: 0;
+  border-bottom-width: 2px;
+  border-radius: 0;
+  box-shadow: none;
+  background-color: transparent;
+}
+
+html[data-select-style='pill'] select,
+html[data-select-style='pill'] [data-slot='select-trigger'] {
+  border-radius: 9999px;
+}
+
+html[data-table-style='striped'] table tbody tr:nth-child(even) {
+  background-color: color-mix(in oklab, var(--muted) 45%, transparent);
+}
+
+html[data-table-style='minimal'] table th,
+html[data-table-style='minimal'] table td {
+  border-color: transparent;
+}
+
+html[data-table-style='elevated'] table {
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.08);
 }
 
 html[data-button-style='pill'] [data-slot='button'] {

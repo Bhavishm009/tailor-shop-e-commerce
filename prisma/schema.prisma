@@ -736,5 +736,7 @@ model SiteAppearance {
   cardStyle       String   @default("bordered")
   inputStyle      String   @default("outlined")
   buttonStyle     String   @default("rounded")
+  tableStyle      String   @default("bordered")
+  selectStyle     String   @default("outlined")
   updatedAt       DateTime @updatedAt
 }

@@ -13,23 +13,29 @@ export function applyThemeToDocument(theme: SiteAppearanceConfig) {
   root.style.setProperty("--custom-input", theme.inputColor)
   root.style.setProperty("--radius", theme.borderRadius)
 
-  root.setAttribute("data-card-style", theme.cardStyle)
-  root.setAttribute("data-input-style", theme.inputStyle)
-  root.setAttribute("data-button-style", theme.buttonStyle)
+  root.setAttribute("data-card-style", theme.cardStyle || "bordered")
+  root.setAttribute("data-input-style", theme.inputStyle || "outlined")
+  root.setAttribute("data-button-style", theme.buttonStyle || "rounded")
+  root.setAttribute("data-table-style", theme.tableStyle || "bordered")
+  root.setAttribute("data-select-style", theme.selectStyle || "outlined")
 }
 
-export function ThemeCustomizerProvider() {
+export function ThemeCustomizerProvider({ initialTheme }: { initialTheme?: SiteAppearanceConfig }) {
   useEffect(() => {
+    if (initialTheme) {
+      applyThemeToDocument(initialTheme)
+    }
+
     let cancelled = false
 
     const load = async () => {
       try {
-        const res = await fetch("/api/theme")
+        const res = await fetch("/api/theme", { cache: "no-store" })
         if (!res.ok || cancelled) return
         const data = (await res.json()) as SiteAppearanceConfig
         if (!cancelled) applyThemeToDocument(data)
       } catch {
-        // Fallback to CSS defaults
+        // Fallback to SSR initialTheme / CSS defaults
       }
     }
 
@@ -47,7 +53,7 @@ export function ThemeCustomizerProvider() {
       cancelled = true
       window.removeEventListener("tailorhub:theme-updated", onUpdated)
     }
-  }, [])
+  }, [initialTheme])
 
   return null
 }

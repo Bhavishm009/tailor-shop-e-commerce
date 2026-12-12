@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
+import { getStatusRowClass } from "@/lib/status-styles"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
@@ -412,7 +413,7 @@ export default function CustomOrdersPage() {
                   {paginatedOrders.map((order) => (
                     <TableRow
                       key={order.id}
-                      className="cursor-pointer"
+                      className={`cursor-pointer ${getStatusRowClass(order.status)}`}
                       onClick={() => router.push(`/admin/custom-orders/${order.id}`)}
                     >
                       <TableCell><input type="checkbox" onClick={(event) => event.stopPropagation()} checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell>

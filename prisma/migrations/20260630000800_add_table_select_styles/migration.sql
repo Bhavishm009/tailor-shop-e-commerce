@@ -1,0 +1,2 @@
+ALTER TABLE "SiteAppearance" ADD COLUMN IF NOT EXISTS "tableStyle" TEXT NOT NULL DEFAULT 'bordered';
+ALTER TABLE "SiteAppearance" ADD COLUMN IF NOT EXISTS "selectStyle" TEXT NOT NULL DEFAULT 'outlined';

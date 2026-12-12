@@ -5,10 +5,20 @@ import {
   type ButtonStyle,
   type CardStyle,
   type InputStyle,
+  type SelectStyle,
   type SiteAppearanceConfig,
+  type TableStyle,
 } from "@/lib/theme-types"
 
-export { DEFAULT_APPEARANCE, type ButtonStyle, type CardStyle, type InputStyle, type SiteAppearanceConfig }
+export {
+  DEFAULT_APPEARANCE,
+  type ButtonStyle,
+  type CardStyle,
+  type InputStyle,
+  type SelectStyle,
+  type SiteAppearanceConfig,
+  type TableStyle,
+}
 
 export const getSiteAppearance = unstable_cache(
   async (): Promise<SiteAppearanceConfig> => {
@@ -31,6 +41,8 @@ export const getSiteAppearance = unstable_cache(
       cardStyle: (record.cardStyle as CardStyle) || "bordered",
       inputStyle: (record.inputStyle as InputStyle) || "outlined",
       buttonStyle: (record.buttonStyle as ButtonStyle) || "rounded",
+      tableStyle: (record.tableStyle as TableStyle) || "bordered",
+      selectStyle: (record.selectStyle as SelectStyle) || "outlined",
     }
   },
   ["site-appearance"],

@@ -150,8 +150,8 @@ export default function AdminDashboard() {
   }, [data])
 
   return (
-    <div className="p-4 md:p-8">
-      <div className="max-w-7xl">
+    <div className="w-full p-4 md:p-8">
+      <div className="w-full">
         <h1 className="text-2xl md:text-3xl font-bold mb-6 md:mb-8">Admin Dashboard</h1>
 
         <FeedbackToasts error={error} />

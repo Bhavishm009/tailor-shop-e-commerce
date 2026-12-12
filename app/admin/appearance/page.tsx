@@ -12,7 +12,9 @@ import {
   type ButtonStyle,
   type CardStyle,
   type InputStyle,
+  type SelectStyle,
   type SiteAppearanceConfig,
+  type TableStyle,
 } from "@/lib/theme-types"
 import { toast } from "sonner"
 import { Palette, RotateCcw, Save, Scissors, Sparkles } from "lucide-react"
@@ -317,7 +319,7 @@ export default function AppearanceCustomizerPage() {
           </Card>
 
           <Card className="space-y-4 p-6">
-            <h2 className="font-display text-xl font-semibold">Cards, Inputs & Buttons</h2>
+            <h2 className="font-display text-xl font-semibold">Cards, Inputs, Selects, Tables & Buttons</h2>
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <Label htmlFor="card-style">Card Style</Label>
@@ -345,6 +347,38 @@ export default function AppearanceCustomizerPage() {
                   <option value="outlined">Outlined (Default)</option>
                   <option value="filled">Filled (Soft Tint)</option>
                   <option value="underlined">Underlined (Editorial)</option>
+                  <option value="blue">Blue Variant</option>
+                  <option value="red">Red Variant</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="select-style">Select Dropdown Style</Label>
+                <select
+                  id="select-style"
+                  value={form.selectStyle}
+                  onChange={(e) => updateField("selectStyle", e.target.value as SelectStyle)}
+                  className="w-full"
+                >
+                  <option value="outlined">Outlined (Default)</option>
+                  <option value="filled">Filled (Soft Tint)</option>
+                  <option value="underlined">Underlined</option>
+                  <option value="pill">Pill Rounded</option>
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="table-style">Table Style</Label>
+                <select
+                  id="table-style"
+                  value={form.tableStyle}
+                  onChange={(e) => updateField("tableStyle", e.target.value as TableStyle)}
+                  className="w-full"
+                >
+                  <option value="bordered">Bordered (Default)</option>
+                  <option value="striped">Zebra Striped</option>
+                  <option value="minimal">Minimal (Borderless)</option>
+                  <option value="elevated">Elevated Card Table</option>
                 </select>
               </div>
 
@@ -401,6 +435,36 @@ export default function AppearanceCustomizerPage() {
               <div className="space-y-1.5">
                 <Label htmlFor="preview-input">Sample Measurement Input</Label>
                 <Input id="preview-input" placeholder="Chest: 40 inches" />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label htmlFor="preview-select">Sample Select Dropdown</Label>
+                <select id="preview-select" className="w-full" defaultValue="STITCHING">
+                  <option value="PENDING">Pending</option>
+                  <option value="STITCHING">Stitching</option>
+                  <option value="COMPLETED">Completed</option>
+                </select>
+              </div>
+
+              <div className="overflow-hidden rounded-lg border border-border">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-muted/50">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Order</th>
+                      <th className="px-3 py-2 font-semibold">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    <tr className="bg-amber-50/70 dark:bg-amber-950/20">
+                      <td className="px-3 py-2">ST-1042</td>
+                      <td className="px-3 py-2 font-medium text-amber-700 dark:text-amber-300">PENDING</td>
+                    </tr>
+                    <tr className="bg-emerald-50/70 dark:bg-emerald-950/20">
+                      <td className="px-3 py-2">ST-1043</td>
+                      <td className="px-3 py-2 font-medium text-emerald-700 dark:text-emerald-300">COMPLETED</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
 
               <div className="flex flex-wrap gap-2 pt-2">

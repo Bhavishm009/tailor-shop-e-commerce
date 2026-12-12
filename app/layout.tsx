@@ -7,6 +7,7 @@ import { PWARegister } from "@/components/pwa-register"
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { PushAutoSync } from "@/components/push-auto-sync"
 import { getServerLanguage } from "@/lib/i18n-server"
+import { DEFAULT_APPEARANCE, getSiteAppearance } from "@/lib/theme-settings"
 import "./globals.css"
 
 export const metadata: Metadata = {
@@ -137,7 +138,10 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
-  const lang = await getServerLanguage()
+  const [lang, appearance] = await Promise.all([
+    getServerLanguage(),
+    getSiteAppearance().catch(() => DEFAULT_APPEARANCE),
+  ])
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
   const organizationJsonLd = {
     "@context": "https://schema.org",
@@ -159,7 +163,26 @@ export default async function RootLayout({
     },
   }
   return (
-    <html lang={lang} suppressHydrationWarning>
+    <html
+      lang={lang}
+      suppressHydrationWarning
+      data-card-style={appearance.cardStyle}
+      data-input-style={appearance.inputStyle}
+      data-button-style={appearance.buttonStyle}
+      data-table-style={appearance.tableStyle}
+      data-select-style={appearance.selectStyle}
+      style={
+        {
+          "--custom-primary": appearance.primaryColor,
+          "--custom-accent": appearance.accentColor,
+          "--custom-background": appearance.backgroundColor,
+          "--custom-card": appearance.cardColor,
+          "--custom-border": appearance.borderColor,
+          "--custom-input": appearance.inputColor,
+          "--radius": appearance.borderRadius,
+        } as React.CSSProperties
+      }
+    >
       <head>
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
@@ -167,7 +190,7 @@ export default async function RootLayout({
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }} />
       </head>
       <body className="font-sans antialiased">
-        <Providers initialLanguage={lang}>
+        <Providers initialLanguage={lang} initialTheme={appearance}>
           {children}
           <PwaInstallPrompt />
           <NotificationPermissionPrompt />
