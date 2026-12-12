@@ -1,9 +1,8 @@
 "use client"
 
 import type { ReactNode } from "react"
-import { useIsMobile } from "@/hooks/use-mobile"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Drawer, DrawerContent, DrawerDescription, DrawerFooter, DrawerHeader, DrawerTitle } from "@/components/ui/drawer"
+import { X } from "lucide-react"
+import { Button } from "@/components/ui/button"
 
 type ResponsiveFilterModalProps = {
   open: boolean
@@ -22,35 +21,31 @@ export function ResponsiveFilterModal({
   description,
   children,
   footer,
-  desktopContentClassName = "sm:max-w-2xl",
 }: ResponsiveFilterModalProps) {
-  const isMobile = useIsMobile()
-
-  if (isMobile) {
-    return (
-      <Drawer open={open} onOpenChange={onOpenChange} direction="bottom">
-        <DrawerContent className="max-h-[85vh]">
-          <DrawerHeader>
-            <DrawerTitle>{title}</DrawerTitle>
-            {description ? <DrawerDescription>{description}</DrawerDescription> : null}
-          </DrawerHeader>
-          <div className="px-4 pb-2 overflow-y-auto">{children}</div>
-          {footer ? <DrawerFooter className="px-4 pb-4">{footer}</DrawerFooter> : null}
-        </DrawerContent>
-      </Drawer>
-    )
-  }
+  if (!open) return null
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={desktopContentClassName}>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-          {description ? <DialogDescription>{description}</DialogDescription> : null}
-        </DialogHeader>
-        {children}
-        {footer ? <DialogFooter>{footer}</DialogFooter> : null}
-      </DialogContent>
-    </Dialog>
+    <div className="rounded-lg border border-border/70 bg-muted/25 p-4 space-y-3 animate-in fade-in-0 slide-in-from-top-1 duration-150">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+          {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
+        </div>
+        <div className="flex items-center gap-2">
+          {footer}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            onClick={() => onOpenChange(false)}
+            aria-label="Close filters"
+          >
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">{children}</div>
+    </div>
   )
 }

@@ -285,6 +285,7 @@ model Product {
   price          Float
   image          String?
   images         Json?
+  colorImages    Json?
   videos         Json?
   category       String
   subcategory    String?

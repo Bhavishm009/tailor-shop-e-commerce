@@ -4,6 +4,7 @@ import Link from "next/link"
 import { db } from "@/lib/db"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { Card } from "@/components/ui/card"
+import { ProductListingCard } from "@/components/product-listing-card"
 import { Badge } from "@/components/ui/badge"
 import { scoreBlogSearch, scoreProductSearch } from "@/lib/search-ranking"
 import {
@@ -294,27 +295,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
             {latestProducts.length === 0 ? (
               <Card className="p-6 text-muted-foreground">No products found.</Card>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {latestProducts.map((product) => {
-                  const images = Array.from(new Set([product.image, ...toStringArray(product.images)].filter(Boolean) as string[]))
-                  return (
-                    <Card key={product.id} className="p-4 space-y-3">
-                      {images[0] ? (
-                        <Image src={images[0]} alt={product.name} width={960} height={640} className="h-36 w-full rounded-md object-cover" />
-                      ) : (
-                        <div className="h-36 rounded-md bg-muted" />
-                      )}
-                      <div className="space-y-1">
-                        <h3 className="font-semibold line-clamp-1">{product.name}</h3>
-                        <p className="text-sm text-muted-foreground line-clamp-2">{product.description || "No description available."}</p>
-                        <p className="text-sm font-semibold">Rs. {product.price.toFixed(2)}</p>
-                      </div>
-                      <Link href={`/products/${product.id}`} className="text-sm text-primary hover:underline">
-                        View product
-                      </Link>
-                    </Card>
-                  )
-                })}
+              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
+                {latestProducts.map((product) => (
+                  <ProductListingCard
+                    key={product.id}
+                    id={product.id}
+                    name={product.name}
+                    price={product.price}
+                    category={product.category}
+                    clothType={product.clothType}
+                    material={product.material}
+                    stock={product.stock}
+                    image={product.image}
+                    images={product.images}
+                  />
+                ))}
               </div>
             )}
           </div>
@@ -388,25 +383,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           {products.length === 0 ? (
             <Card className="p-8 text-muted-foreground">No matching products found.</Card>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {products.map((product) => {
-                const images = Array.from(new Set([product.image, ...toStringArray(product.images)].filter(Boolean) as string[]))
-                return (
-                  <Card key={product.id} className="p-4 space-y-3">
-                    {images[0] ? (
-                      <Image src={images[0]} alt={product.name} width={960} height={640} className="h-40 w-full rounded-md object-cover" />
-                    ) : (
-                      <div className="h-40 rounded-md bg-muted" />
-                    )}
-                    <h2 className="font-semibold line-clamp-1">{product.name}</h2>
-                    <p className="text-sm text-muted-foreground line-clamp-2">{product.description || "No description available."}</p>
-                    <p className="text-sm font-semibold">Rs. {product.price.toFixed(2)}</p>
-                    <Link href={`/products/${product.id}`} className="text-sm text-primary hover:underline">
-                      View product
-                    </Link>
-                  </Card>
-                )
-              })}
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
+              {products.map((product) => (
+                <ProductListingCard
+                  key={product.id}
+                  id={product.id}
+                  name={product.name}
+                  price={product.price}
+                  category={product.category}
+                  clothType={product.clothType}
+                  material={product.material}
+                  stock={product.stock}
+                  image={product.image}
+                  images={product.images}
+                />
+              ))}
             </div>
           )}
 
@@ -570,24 +561,21 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
           {products.length === 0 ? (
             <Card className="p-6 text-muted-foreground">No product matches found.</Card>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {products.map((product) => {
-                const images = Array.from(new Set([product.image, ...toStringArray(product.images)].filter(Boolean) as string[]))
-                return (
-                  <Card key={product.id} className="p-4 space-y-3">
-                    {images[0] ? (
-                      <Image src={images[0]} alt={product.name} width={960} height={640} className="h-40 w-full rounded-md object-cover" />
-                    ) : (
-                      <div className="h-40 rounded-md bg-muted" />
-                    )}
-                    <h3 className="font-semibold line-clamp-1">{product.name}</h3>
-                    <p className="text-sm text-muted-foreground line-clamp-2">{product.description || "No description available."}</p>
-                    <Link href={`/products/${product.id}`} className="text-sm text-primary hover:underline">
-                      View product
-                    </Link>
-                  </Card>
-                )
-              })}
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
+              {products.map((product) => (
+                <ProductListingCard
+                  key={product.id}
+                  id={product.id}
+                  name={product.name}
+                  price={product.price}
+                  category={product.category}
+                  clothType={product.clothType}
+                  material={product.material}
+                  stock={product.stock}
+                  image={product.image}
+                  images={product.images}
+                />
+              ))}
             </div>
           )}
         </div>

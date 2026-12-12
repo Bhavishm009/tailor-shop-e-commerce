@@ -249,50 +249,93 @@ export default function ReadyMadeOrdersPage() {
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search order/customer" className="w-full lg:max-w-2xl" />
-          <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen(true)}>
+          <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen((prev) => !prev)}>
             Filters
             {activeFiltersCount > 0 ? <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs text-primary-foreground">{activeFiltersCount}</span> : null}
           </Button>
           {activeFiltersCount > 0 ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear Filters</Button> : null}
+          <div className="ml-auto text-sm text-muted-foreground whitespace-nowrap">
+            Total Records: <span className="font-medium text-foreground">{totalRecords}</span>
+          </div>
         </div>
 
+        <ResponsiveFilterModal
+          open={isFilterModalOpen}
+          onOpenChange={setIsFilterModalOpen}
+          title="Filter Ready-Made Orders"
+          footer={
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={clearFilters}>Clear</Button>
+              <Button type="button" size="sm" onClick={() => setIsFilterModalOpen(false)}>Done</Button>
+            </>
+          }
+        >
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Status</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | ReadyMadeOrder["status"])}>
+              <option value="ALL">All Status</option>
+              <option value="PENDING">PENDING</option>
+              <option value="CONFIRMED">CONFIRMED</option>
+              <option value="PROCESSING">PROCESSING</option>
+              <option value="SHIPPED">SHIPPED</option>
+              <option value="OUT_FOR_DELIVERY">OUT_FOR_DELIVERY</option>
+              <option value="DELIVERED">DELIVERED</option>
+              <option value="CANCELLED">CANCELLED</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Sort</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "amount_desc" | "amount_asc")}>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="amount_desc">Amount High-Low</option>
+              <option value="amount_asc">Amount Low-High</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Date Filter</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
+              <option value="ALL">All Dates</option>
+              <option value="TODAY">Today</option>
+              <option value="YESTERDAY">Yesterday</option>
+              <option value="THIS_WEEK">This Week</option>
+              <option value="LAST_WEEK">Last Week</option>
+              <option value="CUSTOM">Custom</option>
+            </select>
+          </div>
+          {datePreset === "CUSTOM" ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Custom Date Range</p>
+              <div className="grid grid-cols-2 gap-2">
+                <DatePicker value={customFromDate} onChange={setCustomFromDate} placeholder="From date" />
+                <DatePicker value={customToDate} onChange={setCustomToDate} placeholder="To date" />
+              </div>
+            </div>
+          ) : null}
+        </ResponsiveFilterModal>
+
         {selectedRowIds.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p>Selected: <span className="font-medium">{selectedRowIds.length}</span></p>
-            <div className="flex items-center gap-2">
-              <RowActionsMenu
-                triggerLabel="Bulk Actions"
-                items={[
-                  {
-                    label: bulkActionLoading === "CONFIRMED" ? "Updating..." : "Set Confirmed",
-                    onSelect: () => void runBulkStatusUpdate("CONFIRMED"),
-                    disabled: bulkActionLoading !== null,
-                  },
-                  {
-                    label: bulkActionLoading === "PROCESSING" ? "Updating..." : "Set Processing",
-                    onSelect: () => void runBulkStatusUpdate("PROCESSING"),
-                    disabled: bulkActionLoading !== null,
-                  },
-                  {
-                    label: bulkActionLoading === "SHIPPED" ? "Updating..." : "Set Shipped",
-                    onSelect: () => void runBulkStatusUpdate("SHIPPED"),
-                    disabled: bulkActionLoading !== null,
-                  },
-                  {
-                    label: bulkActionLoading === "CANCELLED" ? "Updating..." : "Set Cancelled",
-                    onSelect: () => void runBulkStatusUpdate("CANCELLED"),
-                    disabled: bulkActionLoading !== null,
-                    destructive: true,
-                    separatorBefore: true,
-                  },
-                ]}
-              />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
+            <div className="font-medium text-foreground">
+              Selected: <span className="font-semibold">{selectedRowIds.length}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => void runBulkStatusUpdate("CONFIRMED")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "CONFIRMED" ? "Updating..." : "Set Confirmed"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runBulkStatusUpdate("PROCESSING")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "PROCESSING" ? "Updating..." : "Set Processing"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runBulkStatusUpdate("SHIPPED")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "SHIPPED" ? "Updating..." : "Set Shipped"}
+              </Button>
+              <Button type="button" size="sm" variant="destructive" onClick={() => void runBulkStatusUpdate("CANCELLED")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "CANCELLED" ? "Updating..." : "Set Cancelled"}
+              </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>Clear Selection</Button>
             </div>
           </div>
-        ) : (
-          <div className="text-sm text-muted-foreground">Total Records: <span className="font-medium text-foreground">{totalRecords}</span></div>
-        )}
+        ) : null}
 
         {loading ? (
           <div className="rounded-md border p-3">
@@ -398,65 +441,6 @@ export default function ReadyMadeOrdersPage() {
           </>
         )}
       </Card>
-
-      <ResponsiveFilterModal
-        open={isFilterModalOpen}
-        onOpenChange={setIsFilterModalOpen}
-        title="Filter Ready-Made Orders"
-        description="Apply one or more filters to narrow listing results."
-        desktopContentClassName="sm:max-w-xl"
-        footer={
-          <>
-            <Button type="button" variant="outline" onClick={clearFilters}>Clear</Button>
-            <Button type="button" onClick={() => setIsFilterModalOpen(false)}>Apply Filters</Button>
-          </>
-        }
-      >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Status</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | ReadyMadeOrder["status"])}>
-                <option value="ALL">All Status</option>
-                <option value="PENDING">PENDING</option>
-                <option value="CONFIRMED">CONFIRMED</option>
-                <option value="PROCESSING">PROCESSING</option>
-                <option value="SHIPPED">SHIPPED</option>
-                <option value="OUT_FOR_DELIVERY">OUT_FOR_DELIVERY</option>
-                <option value="DELIVERED">DELIVERED</option>
-                <option value="CANCELLED">CANCELLED</option>
-              </select>
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Sort</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={sortBy} onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "amount_desc" | "amount_asc")}>
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="amount_desc">Amount High-Low</option>
-                <option value="amount_asc">Amount Low-High</option>
-              </select>
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Date Filter</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
-                <option value="ALL">All Dates</option>
-                <option value="TODAY">Today</option>
-                <option value="YESTERDAY">Yesterday</option>
-                <option value="THIS_WEEK">This Week</option>
-                <option value="LAST_WEEK">Last Week</option>
-                <option value="CUSTOM">Custom</option>
-              </select>
-            </div>
-            {datePreset === "CUSTOM" ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Custom Date Range</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <DatePicker value={customFromDate} onChange={setCustomFromDate} placeholder="From date" />
-                  <DatePicker value={customToDate} onChange={setCustomToDate} placeholder="To date" />
-                </div>
-              </div>
-            ) : null}
-          </div>
-      </ResponsiveFilterModal>
     </div>
   )
 }

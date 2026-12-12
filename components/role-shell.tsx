@@ -58,7 +58,7 @@ export function RoleShell({
 
   if (isLoading) {
     return (
-      <div className="flex h-screen flex-col overflow-hidden bg-background">
+      <div className="flex h-dvh flex-col overflow-hidden bg-background">
         <header className="shrink-0 border-b border-border/70 px-4 py-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
@@ -68,7 +68,7 @@ export function RoleShell({
             <Skeleton className="h-9 w-9 rounded-full" />
           </div>
         </header>
-        <div className="flex min-h-0 flex-1">
+        <div className="flex min-h-0 flex-1 overflow-hidden">
           <aside className="hidden w-64 shrink-0 border-r border-border p-4 md:block">
             <div className="space-y-2">
               {Array.from({ length: 6 }).map((_, i) => (
@@ -111,7 +111,7 @@ export function RoleShell({
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
-      <header className="sticky top-0 z-30 shrink-0 border-b border-border/70 bg-background/85 backdrop-blur-xl">
+      <header className="z-30 shrink-0 border-b border-border/70 bg-background/85 backdrop-blur-xl">
         <div className="flex items-center justify-between px-4 py-3">
           <div className="flex items-center gap-3">
             <Button
@@ -227,7 +227,7 @@ export function RoleShell({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1">
+      <div className="flex min-h-0 flex-1 overflow-hidden">
         {isMobile && mobileOpen ? (
           <button
             className="fixed inset-0 z-40 bg-black/40 backdrop-blur-xs"
@@ -242,10 +242,10 @@ export function RoleShell({
               ? `fixed inset-y-0 left-0 z-50 w-64 transform border-r border-border bg-card transition-transform duration-200 ${
                   mobileOpen ? "translate-x-0" : "-translate-x-full"
                 }`
-              : `${desktopOpen ? "w-64 border-r border-border" : "w-0 overflow-hidden border-r-0"} shrink-0 bg-card transition-all duration-200`
-          } flex flex-col justify-between overflow-y-auto`}
+              : `${desktopOpen ? "h-full w-64 border-r border-border" : "w-0 overflow-hidden border-r-0 pointer-events-none"} shrink-0 bg-card transition-all duration-200`
+          } flex flex-col overflow-hidden`}
         >
-          <div className="p-4">
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">
             {isMobile && (
               <div className="mb-4 flex items-center justify-between">
                 <span className="font-display text-lg font-semibold">{portalTitle}</span>
@@ -280,7 +280,7 @@ export function RoleShell({
             </nav>
           </div>
 
-          <div className="border-t border-border/70 p-4">
+          <div className="shrink-0 border-t border-border/70 p-4">
             <Link
               href="/"
               className="flex items-center justify-center rounded-lg border border-border px-3 py-2 text-xs font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
@@ -290,7 +290,7 @@ export function RoleShell({
           </div>
         </aside>
 
-        <main className="min-w-0 flex-1 overflow-y-auto bg-background">
+        <main className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
           {isSidebarVisible || !isMobile ? children : children}
         </main>
       </div>

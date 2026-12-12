@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { getStatusRowClass } from "@/lib/status-styles"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { ArrowDown, ArrowUp, Plus, Upload, X } from "lucide-react"
@@ -388,7 +389,7 @@ export default function AdminStitchingServicesPage() {
               </TableHeader>
               <TableBody>
                 {filtered.map((service) => (
-                  <TableRow key={service.id}>
+                  <TableRow key={service.id} className={getStatusRowClass(service.isActive ? "ACTIVE" : "INACTIVE")}>
                     <TableCell>{service.category}</TableCell>
                     <TableCell className="font-medium">{service.name}</TableCell>
                     <TableCell>{service.key}</TableCell>

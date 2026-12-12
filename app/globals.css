@@ -288,9 +288,13 @@
   z-index: 1000;
 }
 
-/* Client Customizable Card, Input, and Button Styles */
+/* Client Customizable Card, Input, Select, Table, and Button Styles */
+input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
 [data-slot='input'],
-textarea {
+textarea,
+[data-slot='textarea'],
+select,
+[data-slot='select-trigger'] {
   background-color: color-mix(in oklab, var(--muted) 45%, var(--card) 55%);
   border-color: var(--input);
 }
@@ -312,12 +316,18 @@ html[data-card-style='glass'] [data-slot='card'] {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.06);
 }
 
-html[data-input-style='filled'] [data-slot='input'] {
-  background-color: color-mix(in oklab, var(--muted) 75%, transparent);
+html[data-input-style='filled'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+html[data-input-style='filled'] [data-slot='input'],
+html[data-input-style='filled'] textarea,
+html[data-input-style='filled'] [data-slot='textarea'] {
+  background-color: color-mix(in oklab, var(--muted) 80%, transparent);
   border-color: transparent;
 }
 
-html[data-input-style='underlined'] [data-slot='input'] {
+html[data-input-style='underlined'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
+html[data-input-style='underlined'] [data-slot='input'],
+html[data-input-style='underlined'] textarea,
+html[data-input-style='underlined'] [data-slot='textarea'] {
   border-top-width: 0;
   border-left-width: 0;
   border-right-width: 0;
@@ -327,15 +337,23 @@ html[data-input-style='underlined'] [data-slot='input'] {
   background-color: transparent;
 }
 
+html[data-input-style='blue'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
 html[data-input-style='blue'] [data-slot='input'],
-html[data-input-style='blue'] textarea {
+html[data-input-style='blue'] textarea,
+html[data-input-style='blue'] [data-slot='textarea'],
+html[data-input-style='blue'] select,
+html[data-input-style='blue'] [data-slot='select-trigger'] {
   background-color: #EFF6FF;
   border-color: #3B82F6;
   color: #1E3A8A;
 }
 
+html[data-input-style='red'] input:not([type='checkbox']):not([type='radio']):not([type='file']):not([type='range']),
 html[data-input-style='red'] [data-slot='input'],
-html[data-input-style='red'] textarea {
+html[data-input-style='red'] textarea,
+html[data-input-style='red'] [data-slot='textarea'],
+html[data-input-style='red'] select,
+html[data-input-style='red'] [data-slot='select-trigger'] {
   background-color: #FEF2F2;
   border-color: #EF4444;
   color: #7F1D1D;
@@ -343,7 +361,7 @@ html[data-input-style='red'] textarea {
 
 html[data-select-style='filled'] select,
 html[data-select-style='filled'] [data-slot='select-trigger'] {
-  background-color: color-mix(in oklab, var(--muted) 75%, transparent);
+  background-color: color-mix(in oklab, var(--muted) 80%, transparent);
   border-color: transparent;
 }
 
@@ -378,10 +396,12 @@ html[data-table-style='elevated'] table {
   box-shadow: 0 6px 20px -6px rgba(0, 0, 0, 0.08);
 }
 
+html[data-button-style='pill'] button,
 html[data-button-style='pill'] [data-slot='button'] {
   border-radius: 9999px;
 }
 
+html[data-button-style='sharp'] button,
 html[data-button-style='sharp'] [data-slot='button'] {
   border-radius: 0.25rem;
 }

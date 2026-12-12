@@ -232,6 +232,10 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
   }
 
   const images = Array.from(new Set([product.image, ...toStringArray(product.images)].filter(Boolean) as string[]))
+  const rawColorImages =
+    product.colorImages && typeof product.colorImages === "object" && !Array.isArray(product.colorImages)
+      ? (product.colorImages as Record<string, unknown>)
+      : {}
   const videos = toStringArray(product.videos)
   const colors = Array.from(
     new Set([
@@ -248,8 +252,10 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
   const highlights = toStringArray(product.highlights)
   const queryColor = (query.color || "").trim()
   const querySize = (query.size || "").trim()
-  const selectedColor = colors.includes(queryColor) ? queryColor : ""
-  const selectedSize = sizes.includes(querySize) ? querySize : ""
+  const selectedColor = colors.includes(queryColor) ? queryColor : colors[0] || ""
+  const selectedSize = sizes.includes(querySize) ? querySize : sizes[0] || ""
+  const selectedColorImages = selectedColor ? toStringArray(rawColorImages[selectedColor]) : []
+  const displayImages = selectedColorImages.length > 0 ? selectedColorImages : images
   const localizedName = getLocalizedText(product.name, lang, product.name)
   const localizedDescription = getLocalizedText(product.description, lang, product.description || dict.common.noDescription)
 
@@ -345,7 +351,7 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-7xl mx-auto px-4 py-10 space-y-10">
+      <section className="max-w-7xl mx-auto px-4 py-4 md:py-5 space-y-4">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }} />
         {faqSchema ? <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqSchema) }} /> : null}
@@ -374,24 +380,24 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
           </ol>
         </nav>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-6 xl:gap-8">
-          <Card className="p-4 md:p-5 shadow-sm">
-            <ProductMediaCarousel images={images} videos={videos} productName={localizedName} />
+        <div className="grid grid-cols-1 lg:grid-cols-[1.05fr_0.95fr] gap-5 items-start">
+          <Card className="p-3 md:p-4 shadow-sm">
+            <ProductMediaCarousel images={displayImages} videos={videos} productName={localizedName} />
           </Card>
 
-          <Card className="p-6 md:p-7 space-y-6 shadow-sm">
-            <div className="flex items-center gap-2 flex-wrap">
+          <Card className="p-4 md:p-5 space-y-4 shadow-sm">
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Badge variant="secondary">{localizeCatalogLabel(product.category, lang) || product.category}</Badge>
               {product.clothType ? <Badge variant="outline">{localizeCatalogLabel(product.clothType, lang) || product.clothType}</Badge> : null}
               {product.material ? <Badge variant="outline">{localizeCatalogLabel(product.material, lang) || product.material}</Badge> : null}
             </div>
 
-            <div className="space-y-2">
-              <h1 className="text-3xl md:text-4xl font-bold tracking-tight">{localizedName}</h1>
-              <p className="text-muted-foreground leading-relaxed">{localizedDescription}</p>
+            <div className="space-y-1">
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">{localizedName}</h1>
+              <p className="text-sm text-muted-foreground leading-relaxed">{localizedDescription}</p>
             </div>
 
-            <div className="rounded-lg border bg-muted/20 p-4 grid grid-cols-2 gap-3 text-sm">
+            <div className="rounded-lg border bg-muted/20 p-3 grid grid-cols-2 gap-2 text-sm">
               <p>{dict.common.material}: {localizeCatalogLabel(product.material, lang) || product.material || dict.common.na}</p>
               <p>{dict.common.color}: {localizeCatalogLabel(selectedColor || product.color, lang) || selectedColor || product.color || dict.common.na}</p>
               <p>{dict.common.size}: {selectedSize || product.size || dict.common.na}</p>
@@ -402,12 +408,6 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
               <div className="space-y-2">
                 <p className="text-sm font-medium">Choose Color</p>
                 <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={buildVariantHref({ color: "" })}
-                    className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${selectedColor ? "hover:bg-muted" : "bg-primary text-primary-foreground border-primary"}`}
-                  >
-                    Any
-                  </Link>
                   {colors.map((entry) => (
                     <Link
                       key={entry}
@@ -426,12 +426,6 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
               <div className="space-y-2">
                 <p className="text-sm font-medium">Choose Size</p>
                 <div className="flex flex-wrap gap-2">
-                  <Link
-                    href={buildVariantHref({ size: "" })}
-                    className={`px-3 py-1.5 text-xs rounded-full border transition-colors ${selectedSize ? "hover:bg-muted" : "bg-primary text-primary-foreground border-primary"}`}
-                  >
-                    Any
-                  </Link>
                   {sizes.map((entry) => (
                     <Link
                       key={entry}
@@ -462,10 +456,10 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
                   id={product.id}
                   name={localizedName}
                   price={product.price}
-                  image={images[0] || null}
+                  image={displayImages[0] || null}
                   stock={product.stock}
                 />
-                <WishlistToggleButton id={product.id} name={localizedName} price={product.price} image={images[0] || null} />
+                <WishlistToggleButton id={product.id} name={localizedName} price={product.price} image={displayImages[0] || null} />
               </div>
             </div>
           </Card>

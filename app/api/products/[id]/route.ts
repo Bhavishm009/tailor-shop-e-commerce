@@ -10,6 +10,18 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item) => item.length > 0)
 }
 
+const toColorImagesMap = (value: unknown): Record<string, string[]> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const result: Record<string, string[]> = {}
+  for (const [key, rawUrls] of Object.entries(value as Record<string, unknown>)) {
+    const cleanKey = key.trim()
+    if (!cleanKey) continue
+    const urls = toStringArray(rawUrls)
+    if (urls.length > 0) result[cleanKey] = urls
+  }
+  return result
+}
+
 const slugify = (value: string) =>
   value
     .toLowerCase()
@@ -86,6 +98,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       stock?: number
       image?: string | null
       images?: string[]
+      colorImages?: Record<string, string[]>
       videos?: string[]
       tags?: string[]
       highlights?: string[]
@@ -145,6 +158,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           stock: typeof body.stock === "number" && !Number.isNaN(body.stock) ? body.stock : existing.stock,
           image: body.image === undefined ? existing.image : body.image || null,
           images: body.images === undefined ? undefined : toStringArray(body.images),
+          colorImages: body.colorImages === undefined ? undefined : toColorImagesMap(body.colorImages),
           videos: body.videos === undefined ? undefined : toStringArray(body.videos),
           tags: body.tags === undefined ? undefined : toStringArray(body.tags),
           highlights: body.highlights === undefined ? undefined : toStringArray(body.highlights),

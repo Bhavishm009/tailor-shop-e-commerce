@@ -14,6 +14,14 @@ import { ALL_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import type { PermissionFlags, PermissionModuleRecord } from "@/lib/permissions"
 import { toast } from "sonner"
 import { KeyRound, Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, UserCheck } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 type MatrixResponse = {
   roles: AppRole[]
@@ -50,6 +58,7 @@ function AdminPermissionsInner() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [addModalOpen, setAddModalOpen] = useState(false)
   const [query, setQuery] = useState("")
 
   const [newLabel, setNewLabel] = useState("")
@@ -128,6 +137,7 @@ function AdminPermissionsInner() {
       setNewLabel("")
       setNewKey("")
       setNewDesc("")
+      setAddModalOpen(false)
       if (scopeMode === "role") await loadRoleMatrix()
       else await loadUserMatrix(selectedUserId || undefined)
     } finally {
@@ -307,6 +317,10 @@ function AdminPermissionsInner() {
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          <Button variant="outline" onClick={() => setAddModalOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Permission Module
+          </Button>
           <Button variant="outline" onClick={() => void resetDefaults()} disabled={saving || loading}>
             <RotateCcw className="mr-2 h-4 w-4" />
             {scopeMode === "role" ? "Reset Role Defaults" : "Revert to Role Defaults"}
@@ -318,59 +332,61 @@ function AdminPermissionsInner() {
         </div>
       </div>
 
-      {/* Quick Add Permission */}
-      <Card className="p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="h-5 w-5 text-accent" />
-          <h2 className="font-display text-lg font-semibold">Add New Permission Module</h2>
-        </div>
-        <form onSubmit={handleAddPermission} className="grid gap-4 md:grid-cols-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="perm-label">Permission Name</Label>
-            <Input
-              id="perm-label"
-              value={newLabel}
-              onChange={(e) => {
-                setNewLabel(e.target.value)
-                if (!newKey) {
-                  setNewKey(
-                    e.target.value
-                      .toLowerCase()
-                      .replace(/[^a-z0-9\s_-]/g, "")
-                      .replace(/[\s-]+/g, "_"),
-                  )
-                }
-              }}
-              placeholder="VIP Fitting Lounge"
-              required
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="perm-key">Module Key</Label>
-            <Input
-              id="perm-key"
-              value={newKey}
-              onChange={(e) => setNewKey(e.target.value)}
-              placeholder="vip_fitting"
-              required
-            />
-          </div>
-          <div className="space-y-1.5 md:col-span-2">
-            <Label htmlFor="perm-desc">Description</Label>
-            <div className="flex gap-2">
+      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add New Permission Module</DialogTitle>
+            <DialogDescription>Create a custom module key to manage View, Add, Edit, and Delete permissions.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleAddPermission} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="perm-label">Permission Name</Label>
+              <Input
+                id="perm-label"
+                value={newLabel}
+                onChange={(e) => {
+                  setNewLabel(e.target.value)
+                  if (!newKey) {
+                    setNewKey(
+                      e.target.value
+                        .toLowerCase()
+                        .replace(/[^a-z0-9\s_-]/g, "")
+                        .replace(/[\s-]+/g, "_"),
+                    )
+                  }
+                }}
+                placeholder="VIP Fitting Lounge"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="perm-key">Module Key</Label>
+              <Input
+                id="perm-key"
+                value={newKey}
+                onChange={(e) => setNewKey(e.target.value)}
+                placeholder="vip_fitting"
+                required
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="perm-desc">Description</Label>
               <Input
                 id="perm-desc"
                 value={newDesc}
                 onChange={(e) => setNewDesc(e.target.value)}
                 placeholder="Allow booking and managing private VIP fittings"
               />
-              <Button type="submit" disabled={adding} className="shrink-0">
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={adding}>
                 {adding ? "Adding..." : "Add Permission"}
               </Button>
-            </div>
-          </div>
-        </form>
-      </Card>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       {/* Mode Switch */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">

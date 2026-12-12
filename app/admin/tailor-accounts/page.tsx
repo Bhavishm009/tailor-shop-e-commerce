@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
+import { getStatusRowClass } from "@/lib/status-styles"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
@@ -304,7 +305,7 @@ export default function AdminTailorAccountsPage() {
                 placeholder="Search tailor/order/service"
                 className="w-full lg:max-w-2xl"
               />
-              <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen(true)}>
+              <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen((prev) => !prev)}>
                 Filters
                 {activeFiltersCount > 0 ? (
                   <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs text-primary-foreground">
@@ -327,7 +328,85 @@ export default function AdminTailorAccountsPage() {
                   Clear
                 </Button>
               ) : null}
+              <div className="ml-auto text-sm text-muted-foreground whitespace-nowrap">Total Records: <span className="font-medium text-foreground">{filteredRows.length}</span></div>
             </div>
+
+            <ResponsiveFilterModal
+              open={isFilterModalOpen}
+              onOpenChange={setIsFilterModalOpen}
+              title="Tailor Account Filters"
+              footer={
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => {
+                      setPayoutFilter("ALL")
+                      setOrderStatusFilter("ALL")
+                      setDatePreset("ALL")
+                      setDateFrom("")
+                      setDateTo("")
+                    }}
+                  >
+                    Clear
+                  </Button>
+                  <Button type="button" size="sm" onClick={() => setIsFilterModalOpen(false)}>
+                    Done
+                  </Button>
+                </>
+              }
+            >
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Payout Status</p>
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  value={payoutFilter}
+                  onChange={(event) => setPayoutFilter(event.target.value as "ALL" | "PENDING" | "APPROVED" | "PAID")}
+                >
+                  <option value="ALL">All Payout Status</option>
+                  <option value="PENDING">PENDING</option>
+                  <option value="APPROVED">APPROVED</option>
+                  <option value="PAID">PAID</option>
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Order Status</p>
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  value={orderStatusFilter}
+                  onChange={(event) => setOrderStatusFilter(event.target.value)}
+                >
+                  <option value="ALL">All Order Status</option>
+                  {uniqueOrderStatuses.map((status) => (
+                    <option key={status} value={status}>{status}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">Date Filter</p>
+                <select
+                  className="h-9 w-full rounded-md border bg-background px-3 text-sm"
+                  value={datePreset}
+                  onChange={(event) => setDatePreset(event.target.value as "ALL" | "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "CUSTOM")}
+                >
+                  <option value="ALL">All Dates</option>
+                  <option value="TODAY">Today</option>
+                  <option value="THIS_WEEK">This Week</option>
+                  <option value="THIS_MONTH">This Month</option>
+                  <option value="CUSTOM">Custom Range</option>
+                </select>
+              </div>
+              {datePreset === "CUSTOM" ? (
+                <div className="space-y-1.5">
+                  <p className="text-xs font-medium text-muted-foreground">Custom Date Range</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <DatePicker value={dateFrom} onChange={setDateFrom} placeholder="From date" />
+                    <DatePicker value={dateTo} onChange={setDateTo} placeholder="To date" />
+                  </div>
+                </div>
+              ) : null}
+            </ResponsiveFilterModal>
           </Card>
 
           <Card className="space-y-4 p-4">
@@ -403,7 +482,7 @@ export default function AdminTailorAccountsPage() {
                   {filteredRows.map((row) => {
                     const lastPayment = row.payments[0]
                     return (
-                      <tr key={row.id} className="border-t">
+                      <tr key={row.id} className={`border-t ${getStatusRowClass(row.payoutStatus)}`}>
                         <td className="px-3 py-2">
                           <p>{row.tailorName}</p>
                           <p className="text-xs text-muted-foreground">{row.tailorEmail}</p>
@@ -453,89 +532,6 @@ export default function AdminTailorAccountsPage() {
           </Card>
         </>
       ) : null}
-
-      <ResponsiveFilterModal
-        open={isFilterModalOpen}
-        onOpenChange={setIsFilterModalOpen}
-        title="Tailor Account Filters"
-        description="Apply payout, status, and date filters."
-        desktopContentClassName="sm:max-w-xl"
-        footer={
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                setPayoutFilter("ALL")
-                setOrderStatusFilter("ALL")
-                setDatePreset("ALL")
-                setDateFrom("")
-                setDateTo("")
-              }}
-            >
-              Clear
-            </Button>
-            <Button type="button" onClick={() => setIsFilterModalOpen(false)}>
-              Apply
-            </Button>
-          </>
-        }
-      >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Payout Status</p>
-              <select
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={payoutFilter}
-                onChange={(event) => setPayoutFilter(event.target.value as "ALL" | "PENDING" | "APPROVED" | "PAID")}
-              >
-                <option value="ALL">All Payout Status</option>
-                <option value="PENDING">PENDING</option>
-                <option value="APPROVED">APPROVED</option>
-                <option value="PAID">PAID</option>
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Order Status</p>
-              <select
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={orderStatusFilter}
-                onChange={(event) => setOrderStatusFilter(event.target.value)}
-              >
-                <option value="ALL">All Order Status</option>
-                {uniqueOrderStatuses.map((status) => (
-                  <option key={status} value={status}>{status}</option>
-                ))}
-              </select>
-            </div>
-
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Date Filter</p>
-              <select
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-                value={datePreset}
-                onChange={(event) => setDatePreset(event.target.value as "ALL" | "TODAY" | "THIS_WEEK" | "THIS_MONTH" | "CUSTOM")}
-              >
-                <option value="ALL">All Dates</option>
-                <option value="TODAY">Today</option>
-                <option value="THIS_WEEK">This Week</option>
-                <option value="THIS_MONTH">This Month</option>
-                <option value="CUSTOM">Custom Range</option>
-              </select>
-            </div>
-
-            {datePreset === "CUSTOM" ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Custom Date Range</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <DatePicker value={dateFrom} onChange={setDateFrom} placeholder="From date" />
-                  <DatePicker value={dateTo} onChange={setDateTo} placeholder="To date" />
-                </div>
-              </div>
-            ) : null}
-          </div>
-      </ResponsiveFilterModal>
     </div>
   )
 }

@@ -7,6 +7,15 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { Plus } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 type ProductMasterType = "CATEGORY" | "SUBCATEGORY" | "CLOTH_TYPE" | "MATERIAL" | "SIZE" | "COLOR"
 
@@ -50,6 +59,7 @@ export default function ProductMastersPage() {
   const categories = items.filter((item) => item.type === "CATEGORY" && item.isActive)
 
   const [creating, setCreating] = useState(false)
+  const [addModalOpen, setAddModalOpen] = useState(false)
 
   const create = async () => {
     setError("")
@@ -67,6 +77,7 @@ export default function ProductMastersPage() {
       }
       setName("")
       setParentId("")
+      setAddModalOpen(false)
       await load()
     } finally {
       setCreating(false)
@@ -89,49 +100,69 @@ export default function ProductMastersPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6">
-      <h1 className="text-2xl md:text-3xl font-bold">Product Masters</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-2xl md:text-3xl font-bold">Product Masters</h1>
+        <Button onClick={() => setAddModalOpen(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Add Master Value
+        </Button>
+      </div>
       <FeedbackToasts error={error} />
 
-      <Card className="p-4 space-y-3">
-        <h2 className="text-lg font-semibold">Add Master Value</h2>
-        <div className="grid md:grid-cols-4 gap-3">
-          <div className="space-y-1">
-            <label htmlFor="master-name" className="text-sm font-medium">Name</label>
-            <Input id="master-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" />
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="master-type" className="text-sm font-medium">Type</label>
-            <select id="master-type" className="h-10 w-full rounded-md border bg-background px-3" value={type} onChange={(e) => setType(e.target.value as ProductMasterType)}>
-              <option value="CATEGORY">CATEGORY</option>
-              <option value="SUBCATEGORY">SUBCATEGORY</option>
-              <option value="CLOTH_TYPE">CLOTH_TYPE</option>
-              <option value="MATERIAL">MATERIAL</option>
-              <option value="SIZE">SIZE</option>
-              <option value="COLOR">COLOR</option>
-            </select>
-          </div>
-          <div className="space-y-1">
-            <label htmlFor="master-parent-category" className="text-sm font-medium">Parent Category</label>
-            <select
-              id="master-parent-category"
-              className="h-10 w-full rounded-md border bg-background px-3"
-              value={parentId}
-              onChange={(e) => setParentId(e.target.value)}
-              disabled={type !== "SUBCATEGORY"}
-            >
-              <option value="">Parent Category</option>
-              {categories.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <Button type="button" onClick={create} disabled={creating || loading || !name.trim()}>
-            {creating ? "Adding..." : "Add"}
-          </Button>
-        </div>
-      </Card>
+      <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Add Master Value</DialogTitle>
+            <DialogDescription>Create a new category, subcategory, cloth type, material, size, or color.</DialogDescription>
+          </DialogHeader>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              void create()
+            }}
+            className="space-y-4"
+          >
+            <div className="space-y-1">
+              <label htmlFor="master-name" className="text-sm font-medium">Name</label>
+              <Input id="master-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required />
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="master-type" className="text-sm font-medium">Type</label>
+              <select id="master-type" className="h-10 w-full rounded-md border bg-background px-3" value={type} onChange={(e) => setType(e.target.value as ProductMasterType)}>
+                <option value="CATEGORY">CATEGORY</option>
+                <option value="SUBCATEGORY">SUBCATEGORY</option>
+                <option value="CLOTH_TYPE">CLOTH_TYPE</option>
+                <option value="MATERIAL">MATERIAL</option>
+                <option value="SIZE">SIZE</option>
+                <option value="COLOR">COLOR</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label htmlFor="master-parent-category" className="text-sm font-medium">Parent Category</label>
+              <select
+                id="master-parent-category"
+                className="h-10 w-full rounded-md border bg-background px-3"
+                value={parentId}
+                onChange={(e) => setParentId(e.target.value)}
+                disabled={type !== "SUBCATEGORY"}
+              >
+                <option value="">Parent Category</option>
+                {categories.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={creating || loading || !name.trim()}>
+                {creating ? "Adding..." : "Add"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card className="p-4">
         <div className="overflow-x-auto">

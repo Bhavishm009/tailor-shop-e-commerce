@@ -9,6 +9,18 @@ const toStringArray = (value: unknown): string[] => {
     .filter((item) => item.length > 0)
 }
 
+const toColorImagesMap = (value: unknown): Record<string, string[]> => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {}
+  const result: Record<string, string[]> = {}
+  for (const [key, rawUrls] of Object.entries(value as Record<string, unknown>)) {
+    const cleanKey = key.trim()
+    if (!cleanKey) continue
+    const urls = toStringArray(rawUrls)
+    if (urls.length > 0) result[cleanKey] = urls
+  }
+  return result
+}
+
 const slugify = (value: string) =>
   value
     .toLowerCase()
@@ -94,6 +106,7 @@ export async function POST(request: NextRequest) {
       price?: number
       image?: string | null
       images?: string[]
+      colorImages?: Record<string, string[]>
       videos?: string[]
       category?: string
       subcategory?: string | null
@@ -160,6 +173,7 @@ export async function POST(request: NextRequest) {
         price: body.price,
         image: body.image || null,
         images: toStringArray(body.images),
+        colorImages: toColorImagesMap(body.colorImages),
         videos: toStringArray(body.videos),
         category: categoryMaster?.name || categoryName,
         subcategory: body.subcategory?.trim() || null,

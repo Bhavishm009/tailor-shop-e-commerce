@@ -10,6 +10,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { getStatusRowClass } from "@/lib/status-styles"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { Upload } from "lucide-react"
 import {
@@ -190,9 +191,9 @@ export default function AdminFabricsPage() {
       <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
-        <div className="space-y-1">
-          <label htmlFor="fabric-search" className="text-sm font-medium">Search Fabrics</label>
-          <Input id="fabric-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search fabric name/type" />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <Input id="fabric-search" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search fabric name/type" className="w-full lg:max-w-2xl" />
+          <div className="ml-auto text-sm text-muted-foreground whitespace-nowrap">Total Records: <span className="font-medium text-foreground">{filtered.length}</span></div>
         </div>
         {loading ? (
           <div className="space-y-3">
@@ -223,7 +224,7 @@ export default function AdminFabricsPage() {
               </TableHeader>
               <TableBody>
                 {filtered.map((item) => (
-                  <TableRow key={item.id}>
+                  <TableRow key={item.id} className={getStatusRowClass(item.isActive ? "ACTIVE" : "INACTIVE")}>
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell>{item.clothType}</TableCell>
                     <TableCell>Rs. {item.buyRatePerMeter.toFixed(2)}</TableCell>

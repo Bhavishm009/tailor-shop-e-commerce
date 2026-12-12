@@ -11,6 +11,7 @@ import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { getStatusRowClass } from "@/lib/status-styles"
 import {
   Table,
   TableBody,
@@ -273,47 +274,98 @@ export default function ReviewsPage() {
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search customer/tailor/comment" className="w-full lg:max-w-2xl" />
-          <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen(true)}>
+          <Button type="button" variant="outline" onClick={() => setIsFilterModalOpen((prev) => !prev)}>
             Filters
             {activeFiltersCount > 0 ? (
               <span className="ml-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs text-primary-foreground">{activeFiltersCount}</span>
             ) : null}
           </Button>
           {activeFiltersCount > 0 ? <Button type="button" variant="ghost" onClick={clearFilters}>Clear Filters</Button> : null}
+          <div className="ml-auto text-sm text-muted-foreground whitespace-nowrap">
+            Total Records: <span className="font-medium text-foreground">{totalRecords}</span>
+          </div>
         </div>
 
+        <ResponsiveFilterModal
+          open={isFilterModalOpen}
+          onOpenChange={setIsFilterModalOpen}
+          title="Filter Reviews"
+          footer={
+            <>
+              <Button type="button" size="sm" variant="outline" onClick={clearFilters}>Clear</Button>
+              <Button type="button" size="sm" onClick={() => setIsFilterModalOpen(false)}>Done</Button>
+            </>
+          }
+        >
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Status</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | "APPROVED" | "PENDING")}>
+              <option value="ALL">All Status</option>
+              <option value="APPROVED">Approved</option>
+              <option value="PENDING">Pending</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Sort</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={sortBy} onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "rating_desc" | "rating_asc")}>
+              <option value="newest">Newest</option>
+              <option value="oldest">Oldest</option>
+              <option value="rating_desc">Rating High-Low</option>
+              <option value="rating_asc">Rating Low-High</option>
+            </select>
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-xs font-medium text-muted-foreground">Date Filter</p>
+            <select className="h-9 w-full rounded-md border bg-background px-3 text-sm" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
+              <option value="ALL">All Dates</option>
+              <option value="TODAY">Today</option>
+              <option value="YESTERDAY">Yesterday</option>
+              <option value="THIS_WEEK">This Week</option>
+              <option value="LAST_WEEK">Last Week</option>
+              <option value="CUSTOM">Custom</option>
+            </select>
+          </div>
+          {datePreset === "CUSTOM" ? (
+            <div className="space-y-1.5">
+              <p className="text-xs font-medium text-muted-foreground">Custom Date Range</p>
+              <div className="grid grid-cols-2 gap-2">
+                <DatePicker value={customFromDate} onChange={setCustomFromDate} placeholder="From date" />
+                <DatePicker value={customToDate} onChange={setCustomToDate} placeholder="To date" />
+              </div>
+            </div>
+          ) : null}
+          <div className="space-y-1.5 sm:col-span-2 lg:col-span-4">
+            <p className="text-xs font-medium text-muted-foreground">Ratings (Multi Select)</p>
+            <div className="flex flex-wrap gap-3 rounded-md border bg-background/60 p-2.5">
+              {["5", "4", "3", "2", "1"].map((category) => (
+                <label key={category} className="flex items-center gap-2 text-sm">
+                  <input type="checkbox" checked={selectedCategories.includes(category)} onChange={() => toggleCategory(category)} />
+                  <span>{category} stars</span>
+                </label>
+              ))}
+            </div>
+          </div>
+        </ResponsiveFilterModal>
+
         {selectedRowIds.length > 0 ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
-            <p>Selected: <span className="font-medium">{selectedRowIds.length}</span></p>
-            <div className="flex items-center gap-2">
-              <RowActionsMenu
-                triggerLabel="Bulk Actions"
-                items={[
-                  {
-                    label: bulkActionLoading === "approve" ? "Updating..." : "Approve Selected",
-                    onSelect: () => void runBulk("approve"),
-                    disabled: bulkActionLoading !== null,
-                  },
-                  {
-                    label: bulkActionLoading === "pending" ? "Updating..." : "Mark Pending",
-                    onSelect: () => void runBulk("pending"),
-                    disabled: bulkActionLoading !== null,
-                  },
-                  {
-                    label: bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected",
-                    onSelect: () => void runBulk("delete"),
-                    disabled: bulkActionLoading !== null,
-                    destructive: true,
-                    separatorBefore: true,
-                  },
-                ]}
-              />
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
+            <div className="font-medium text-foreground">
+              Selected: <span className="font-semibold">{selectedRowIds.length}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("approve")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "approve" ? "Updating..." : "Approve Selected"}
+              </Button>
+              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("pending")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "pending" ? "Updating..." : "Mark Pending"}
+              </Button>
+              <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
+                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+              </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>Clear Selection</Button>
             </div>
           </div>
-        ) : (
-          <div className="text-sm text-muted-foreground">Total Records: <span className="font-medium text-foreground">{totalRecords}</span></div>
-        )}
+        ) : null}
 
         {loading ? (
           <div className="rounded-md border p-3">
@@ -355,7 +407,7 @@ export default function ReviewsPage() {
                 </TableHeader>
                 <TableBody>
                   {paginatedReviews.map((review) => (
-                    <TableRow key={review.id}>
+                    <TableRow key={review.id} className={getStatusRowClass(review.isApproved ? "APPROVED" : "PENDING")}>
                       <TableCell><input type="checkbox" checked={selectedRowIds.includes(review.id)} onChange={() => toggleRowSelection(review.id)} aria-label={`Select row for ${review.customerName}`} /></TableCell>
                       <TableCell>
                         <div>
@@ -435,71 +487,6 @@ export default function ReviewsPage() {
           </>
         )}
       </Card>
-
-      <ResponsiveFilterModal
-        open={isFilterModalOpen}
-        onOpenChange={setIsFilterModalOpen}
-        title="Filter Reviews"
-        description="Apply one or more filters to narrow listing results."
-        desktopContentClassName="sm:max-w-2xl"
-        footer={
-          <>
-            <Button type="button" variant="outline" onClick={clearFilters}>Clear</Button>
-            <Button type="button" onClick={() => setIsFilterModalOpen(false)}>Apply Filters</Button>
-          </>
-        }
-      >
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Status</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "ALL" | "APPROVED" | "PENDING")}>
-                <option value="ALL">All Status</option>
-                <option value="APPROVED">Approved</option>
-                <option value="PENDING">Pending</option>
-              </select>
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Sort</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={sortBy} onChange={(e) => setSortBy(e.target.value as "newest" | "oldest" | "rating_desc" | "rating_asc")}>
-                <option value="newest">Newest</option>
-                <option value="oldest">Oldest</option>
-                <option value="rating_desc">Rating High-Low</option>
-                <option value="rating_asc">Rating Low-High</option>
-              </select>
-            </div>
-            <div className="space-y-2 md:col-span-2">
-              <p className="text-sm font-medium">Ratings (Multi Select)</p>
-              <div className="space-y-2 rounded-md border p-3">
-                {["5", "4", "3", "2", "1"].map((category) => (
-                  <label key={category} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={selectedCategories.includes(category)} onChange={() => toggleCategory(category)} />
-                    <span>{category} stars</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="space-y-2">
-              <p className="text-sm font-medium">Date Filter</p>
-              <select className="h-10 w-full rounded-md border bg-background px-3" value={datePreset} onChange={(e) => setDatePreset(e.target.value as DatePreset)}>
-                <option value="ALL">All Dates</option>
-                <option value="TODAY">Today</option>
-                <option value="YESTERDAY">Yesterday</option>
-                <option value="THIS_WEEK">This Week</option>
-                <option value="LAST_WEEK">Last Week</option>
-                <option value="CUSTOM">Custom</option>
-              </select>
-            </div>
-            {datePreset === "CUSTOM" ? (
-              <div className="space-y-2">
-                <p className="text-sm font-medium">Custom Date Range</p>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  <DatePicker value={customFromDate} onChange={setCustomFromDate} placeholder="From date" />
-                  <DatePicker value={customToDate} onChange={setCustomToDate} placeholder="To date" />
-                </div>
-              </div>
-            ) : null}
-          </div>
-      </ResponsiveFilterModal>
     </div>
   )
 }

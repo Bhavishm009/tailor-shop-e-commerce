@@ -38,12 +38,14 @@ type ProductApi = {
   image?: string | null
   videos?: unknown
   images?: unknown
+  colorImages?: Record<string, string[]> | null
   tags?: unknown
   highlights?: unknown
   seoTitle?: string | null
   seoDescription?: string | null
   seoKeywords?: string | null
   canonicalUrl?: string | null
+  colors?: unknown
   masterSelections?: Array<{ master: MasterItem }>
   faqs?: Array<{ faq: FaqItem }>
 }
@@ -80,6 +82,7 @@ export function ProductForm({ productId }: ProductFormProps) {
   const [canonicalUrl, setCanonicalUrl] = useState("")
   const [isActive, setIsActive] = useState(true)
   const [media, setMedia] = useState<MediaItem[]>([])
+  const [colorImages, setColorImages] = useState<Record<string, string[]>>({})
   const [faqSearch, setFaqSearch] = useState("")
   const [faqResults, setFaqResults] = useState<FaqItem[]>([])
   const [selectedFaqs, setSelectedFaqs] = useState<FaqItem[]>([])
@@ -88,6 +91,37 @@ export function ProductForm({ productId }: ProductFormProps) {
   const [creatingFaq, setCreatingFaq] = useState(false)
 
   const [masters, setMasters] = useState<MasterItem[]>([])
+  const [step, setStep] = useState(0)
+  const wizardSteps = [
+    { key: "basic", label: "1. Basic Details" },
+    { key: "variants", label: "2. Variants & Media" },
+    { key: "seo", label: "3. SEO & Tags" },
+    { key: "faqs", label: "4. FAQs & Save" },
+  ]
+
+  const goNextStep = () => {
+    setError("")
+    if (step === 0) {
+      if (!name.trim() || !price || !categoryId) {
+        setError("Please fill Product Name, Price, and Category before continuing.")
+        return
+      }
+    }
+    setStep((prev) => Math.min(wizardSteps.length - 1, prev + 1))
+  }
+
+  const [loadedColorNames, setLoadedColorNames] = useState<string[]>([])
+
+  useEffect(() => {
+    if (loadedColorNames.length === 0 || masters.length === 0) return
+    const colorMasters = masters.filter((item) => item.type === "COLOR")
+    const matchedIds = colorMasters
+      .filter((m) => loadedColorNames.some((n) => n.toLowerCase() === m.name.toLowerCase()))
+      .map((m) => m.id)
+    if (matchedIds.length > 0) {
+      setColorIds((prev) => Array.from(new Set([...prev, ...matchedIds])))
+    }
+  }, [loadedColorNames, masters])
 
   useEffect(() => {
     const loadMasters = async () => {
@@ -147,6 +181,7 @@ export function ProductForm({ productId }: ProductFormProps) {
       const selectedMasters = data.masterSelections?.map((item) => item.master) || []
       setSizeIds(selectedMasters.filter((item) => item.type === "SIZE").map((item) => item.id))
       setColorIds(selectedMasters.filter((item) => item.type === "COLOR").map((item) => item.id))
+      setLoadedColorNames(toStringArray(data.colors))
       const images = toStringArray(data.images)
       const videos = toStringArray(data.videos)
       const merged: MediaItem[] = [
@@ -155,6 +190,7 @@ export function ProductForm({ productId }: ProductFormProps) {
         ...videos.map((url) => ({ kind: "video" as const, url })),
       ]
       setMedia(Array.from(new Map(merged.map((item) => [`${item.kind}-${item.url}`, item])).values()))
+      setColorImages(data.colorImages && typeof data.colorImages === "object" && !Array.isArray(data.colorImages) ? data.colorImages : {})
       setLoading(false)
     }
     load()
@@ -167,6 +203,7 @@ export function ProductForm({ productId }: ProductFormProps) {
   const sizes = masters.filter((item) => item.type === "SIZE")
   const colors = masters.filter((item) => item.type === "COLOR")
 
+  const selectedColors = colors.filter((item) => colorIds.includes(item.id))
   const selectedFaqIds = useMemo(() => selectedFaqs.map((faq) => faq.id), [selectedFaqs])
 
   const toggleListItem = (id: string, list: string[], setList: (v: string[]) => void) => {
@@ -205,6 +242,14 @@ export function ProductForm({ productId }: ProductFormProps) {
       const method = isEdit ? "PATCH" : "POST"
       const images = media.filter((item) => item.kind === "image").map((item) => item.url)
       const videos = media.filter((item) => item.kind === "video").map((item) => item.url)
+      const activeColorNames = new Set(selectedColors.map((item) => item.name))
+      const sanitizedColorImages: Record<string, string[]> = {}
+      for (const [colorName, urls] of Object.entries(colorImages)) {
+        if (activeColorNames.has(colorName) && Array.isArray(urls) && urls.length > 0) {
+          sanitizedColorImages[colorName] = urls
+        }
+      }
+      const firstColorImage = Object.values(sanitizedColorImages)[0]?.[0] || null
 
       const response = await fetch(endpoint, {
         method,
@@ -220,8 +265,9 @@ export function ProductForm({ productId }: ProductFormProps) {
           materialId: materialId || null,
           sizeIds,
           colorIds,
-          image: images[0] || null,
+          image: images[0] || firstColorImage || null,
           images,
+          colorImages: sanitizedColorImages,
           videos,
           tags: tagsInput.split(",").map((item) => item.trim()).filter(Boolean),
           highlights: highlightsInput.split(",").map((item) => item.trim()).filter(Boolean),
@@ -270,6 +316,22 @@ export function ProductForm({ productId }: ProductFormProps) {
       <FeedbackToasts error={error} />
 
       <form onSubmit={onSubmit} className="space-y-6">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl border bg-card p-2">
+          {wizardSteps.map((item, idx) => (
+            <Button
+              key={item.key}
+              type="button"
+              size="sm"
+              variant={step === idx ? "default" : "ghost"}
+              onClick={() => setStep(idx)}
+              className="rounded-lg"
+            >
+              {item.label}
+            </Button>
+          ))}
+        </div>
+
+        {step === 0 && (
         <Card className="p-4 space-y-3">
           <h2 className="text-lg font-semibold">Basic Details</h2>
           <div className="grid md:grid-cols-2 gap-3">
@@ -319,40 +381,128 @@ export function ProductForm({ productId }: ProductFormProps) {
             <Textarea id="product-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Description" />
           </div>
         </Card>
+        )}
 
-        <Card className="p-4 space-y-3">
-          <h2 className="text-lg font-semibold">Variants</h2>
-          <div className="grid md:grid-cols-2 gap-4">
-            <div>
-              <p className="text-sm font-medium mb-2">Sizes (Multiple)</p>
-              <div className="max-h-44 overflow-y-auto rounded-md border p-2 space-y-2">
-                {sizes.map((item) => (
-                  <label key={item.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={sizeIds.includes(item.id)} onChange={() => toggleListItem(item.id, sizeIds, setSizeIds)} />
-                    {item.name}
-                  </label>
-                ))}
+        {step === 1 && (
+        <>
+        <Card className="p-4 space-y-4">
+          <h2 className="text-lg font-semibold">Variants (Multiple Sizes & Colors)</h2>
+          <div className="grid md:grid-cols-2 gap-6">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium">Sizes ({sizeIds.length} selected)</p>
+                <div className="flex gap-2 text-xs">
+                  <button type="button" onClick={() => setSizeIds(sizes.map((s) => s.id))} className="cursor-pointer text-primary underline">
+                    Select All
+                  </button>
+                  <button type="button" onClick={() => setSizeIds([])} className="cursor-pointer text-muted-foreground underline">
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 rounded-lg border border-border p-3">
+                {sizes.map((item) => {
+                  const selected = sizeIds.includes(item.id)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleListItem(item.id, sizeIds, setSizeIds)}
+                      className={`cursor-pointer rounded-md border px-3 py-1.5 text-xs font-medium transition ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : "border-border bg-background hover:bg-muted/60"
+                      }`}
+                    >
+                      {item.name}
+                    </button>
+                  )
+                })}
               </div>
             </div>
-            <div>
-              <p className="text-sm font-medium mb-2">Colors (Multiple)</p>
-              <div className="max-h-44 overflow-y-auto rounded-md border p-2 space-y-2">
-                {colors.map((item) => (
-                  <label key={item.id} className="flex items-center gap-2 text-sm">
-                    <input type="checkbox" checked={colorIds.includes(item.id)} onChange={() => toggleListItem(item.id, colorIds, setColorIds)} />
-                    {item.name}
-                  </label>
-                ))}
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium">Colors ({colorIds.length} selected)</p>
+                <div className="flex gap-2 text-xs">
+                  <button type="button" onClick={() => setColorIds(colors.map((c) => c.id))} className="cursor-pointer text-primary underline">
+                    Select All
+                  </button>
+                  <button type="button" onClick={() => setColorIds([])} className="cursor-pointer text-muted-foreground underline">
+                    Clear
+                  </button>
+                </div>
+              </div>
+              <div className="flex flex-wrap gap-2 rounded-lg border border-border p-3">
+                {colors.map((item) => {
+                  const selected = colorIds.includes(item.id)
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => toggleListItem(item.id, colorIds, setColorIds)}
+                      className={`cursor-pointer inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground shadow-xs"
+                          : "border-border bg-background hover:bg-muted/60"
+                      }`}
+                    >
+                      <span
+                        className="h-3 w-3 rounded-full border border-black/20"
+                        style={{ backgroundColor: item.name.toLowerCase() }}
+                      />
+                      {item.name}
+                    </button>
+                  )
+                })}
               </div>
             </div>
           </div>
         </Card>
 
         <Card className="p-4 space-y-3">
-          <h2 className="text-lg font-semibold">Media Upload (ImageKit)</h2>
+          <h2 className="text-lg font-semibold">Default Media Upload (ImageKit)</h2>
           <MediaUploader value={media} onChange={setMedia} folder="/tailorhub/products" />
         </Card>
 
+        {selectedColors.length > 0 && (
+          <Card className="p-4 space-y-4">
+            <div>
+              <h2 className="text-lg font-semibold">Color-Specific Images</h2>
+              <p className="text-xs text-muted-foreground">Upload images for each selected color. Storefront switches images automatically when a customer picks that color.</p>
+            </div>
+            <div className="space-y-4">
+              {selectedColors.map((colorItem) => {
+                const currentUrls = colorImages[colorItem.name] || []
+                const colorMediaItems: MediaItem[] = currentUrls.map((url) => ({ kind: "image", url }))
+                return (
+                  <div key={colorItem.id} className="rounded-lg border border-border p-3 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className="h-3.5 w-3.5 rounded-full border border-black/20"
+                        style={{ backgroundColor: colorItem.name.toLowerCase() }}
+                      />
+                      <span className="text-sm font-semibold">{colorItem.name}</span>
+                      <span className="text-xs text-muted-foreground">({currentUrls.length} images)</span>
+                    </div>
+                    <MediaUploader
+                      value={colorMediaItems}
+                      onChange={(nextItems) => {
+                        const nextUrls = nextItems.filter((item) => item.kind === "image").map((item) => item.url)
+                        setColorImages((prev) => ({ ...prev, [colorItem.name]: nextUrls }))
+                      }}
+                      folder="/tailorhub/products"
+                    />
+                  </div>
+                )
+              })}
+            </div>
+          </Card>
+        )}
+        </>
+        )}
+
+        {step === 2 && (
         <Card className="p-4 space-y-3">
           <h2 className="text-lg font-semibold">SEO</h2>
           <div className="space-y-1">
@@ -384,7 +534,9 @@ export function ProductForm({ productId }: ProductFormProps) {
             Active Product
           </label>
         </Card>
+        )}
 
+        {step === 3 && (
         <Card className="p-4 space-y-3">
           <h2 className="text-lg font-semibold">FAQs</h2>
           <div className="space-y-1">
@@ -392,9 +544,9 @@ export function ProductForm({ productId }: ProductFormProps) {
             <Input id="product-faq-search" value={faqSearch} onChange={(e) => setFaqSearch(e.target.value)} placeholder="Search existing FAQs..." />
           </div>
           <div className="grid md:grid-cols-2 gap-3">
-            <div className="max-h-56 overflow-y-auto rounded-md border p-2 space-y-2">
-              <p className="text-xs text-muted-foreground">Existing FAQs</p>
-              {faqResults.map((item) => (
+            <div className="rounded-md border p-2 space-y-2">
+              <p className="text-xs text-muted-foreground">Existing FAQs (showing up to 5)</p>
+              {faqResults.slice(0, 5).map((item) => (
                 <div key={item.id} className="rounded-md border p-2 space-y-1">
                   <p className="text-sm font-medium">{item.question}</p>
                   <p className="text-xs text-muted-foreground line-clamp-2">{item.answer}</p>
@@ -404,8 +556,8 @@ export function ProductForm({ productId }: ProductFormProps) {
                 </div>
               ))}
             </div>
-            <div className="max-h-56 overflow-y-auto rounded-md border p-2 space-y-2">
-              <p className="text-xs text-muted-foreground">Selected FAQs</p>
+            <div className="rounded-md border p-2 space-y-2">
+              <p className="text-xs text-muted-foreground">Selected FAQs ({selectedFaqs.length})</p>
               {selectedFaqs.map((item) => (
                 <div key={item.id} className="rounded-md border p-2 space-y-1">
                   <p className="text-sm font-medium">{item.question}</p>
@@ -432,12 +584,27 @@ export function ProductForm({ productId }: ProductFormProps) {
             </Button>
           </div>
         </Card>
+        )}
 
-        <div className="flex items-center justify-center gap-3 pt-2">
-          <Button type="submit" size="lg" className="min-w-40" disabled={saving}>
-            {saving ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Product" : "Create Product"}
-          </Button>
-          <Button type="button" variant="outline" size="lg" className="min-w-32" asChild><Link href="/admin/products">Cancel</Link></Button>
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t">
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" asChild><Link href="/admin/products">Cancel</Link></Button>
+            {step > 0 && (
+              <Button type="button" variant="outline" onClick={() => setStep((prev) => Math.max(0, prev - 1))}>
+                Previous
+              </Button>
+            )}
+          </div>
+          <div className="flex items-center gap-2">
+            {step < wizardSteps.length - 1 ? (
+              <Button type="button" onClick={goNextStep}>
+                Next
+              </Button>
+            ) : null}
+            <Button type="submit" disabled={saving}>
+              {saving ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Product" : "Create Product"}
+            </Button>
+          </div>
         </div>
       </form>
     </div>

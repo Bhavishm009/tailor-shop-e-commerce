@@ -10,6 +10,14 @@ import { Label } from "@/components/ui/label"
 import { ALL_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import { toast } from "sonner"
 import { KeyRound, Plus, Search, ShieldCheck } from "lucide-react"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
 
 type StaffUser = {
   id: string
@@ -26,6 +34,7 @@ export default function AdminRolesPage() {
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
   const [query, setQuery] = useState("")
   const [creating, setCreating] = useState(false)
+  const [createModalOpen, setCreateModalOpen] = useState(false)
 
   const [newName, setNewName] = useState("")
   const [newEmail, setNewEmail] = useState("")
@@ -79,6 +88,7 @@ export default function AdminRolesPage() {
       setNewEmail("")
       setNewPhone("")
       setNewPassword("")
+      setCreateModalOpen(false)
       await loadUsers()
     } finally {
       setCreating(false)
@@ -122,50 +132,58 @@ export default function AdminRolesPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6 p-4 md:p-8">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-accent">Access Control</p>
-        <h1 className="font-display text-3xl font-semibold tracking-tight">Role & Staff Management</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Provision Admins, Accountants, Customer Care agents, Tailors, and Customers with password credentials.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Access Control</p>
+          <h1 className="font-display text-3xl font-semibold tracking-tight">Role & Staff Management</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Provision Admins, Accountants, Customer Care agents, Tailors, and Customers with password credentials.
+          </p>
+        </div>
+        <Button onClick={() => setCreateModalOpen(true)}>
+          <Plus className="mr-2 h-4 w-4" />
+          Create Staff / User
+        </Button>
       </div>
 
-      <Card className="p-6">
-        <div className="mb-4 flex items-center gap-2">
-          <Plus className="h-5 w-5 text-primary" />
-          <h2 className="font-display text-lg font-semibold">Create Staff / User Account</h2>
-        </div>
-        <form onSubmit={handleCreateUser} className="grid gap-4 md:grid-cols-5">
-          <div className="space-y-1.5">
-            <Label htmlFor="new-name">Full Name</Label>
-            <Input id="new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Aarav Sharma" required />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-email">Email</Label>
-            <Input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="staff@tailorhub.com" required />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-phone">Phone (optional)</Label>
-            <Input id="new-phone" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="+9198..." />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-role">Role</Label>
-            <select
-              id="new-role"
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value as AppRole)}
-              className="w-full"
-            >
-              {ALL_ROLES.map((role) => (
-                <option key={role} value={role}>
-                  {ROLE_LABELS[role]}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="new-password">Password</Label>
-            <div className="flex gap-2">
+      <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Create Staff / User Account</DialogTitle>
+            <DialogDescription>Add a new staff member or customer account with a role and password.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleCreateUser} className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-name">Full Name</Label>
+                <Input id="new-name" value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Aarav Sharma" required />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-email">Email</Label>
+                <Input id="new-email" type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} placeholder="staff@tailorhub.com" required />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-phone">Phone (optional)</Label>
+                <Input id="new-phone" value={newPhone} onChange={(e) => setNewPhone(e.target.value)} placeholder="+9198..." />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-role">Role</Label>
+                <select
+                  id="new-role"
+                  value={newRole}
+                  onChange={(e) => setNewRole(e.target.value as AppRole)}
+                  className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+                >
+                  {ALL_ROLES.map((role) => (
+                    <option key={role} value={role}>
+                      {ROLE_LABELS[role]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="new-password">Password</Label>
               <Input
                 id="new-password"
                 type="password"
@@ -174,13 +192,16 @@ export default function AdminRolesPage() {
                 placeholder="Min 6 chars"
                 required
               />
-              <Button type="submit" disabled={creating} className="shrink-0">
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setCreateModalOpen(false)}>Cancel</Button>
+              <Button type="submit" disabled={creating}>
                 {creating ? "Saving..." : "Create"}
               </Button>
-            </div>
-          </div>
-        </form>
-      </Card>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <Card className="p-6">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

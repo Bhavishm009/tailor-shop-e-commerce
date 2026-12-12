@@ -6,6 +6,12 @@ import { buttonVariants } from "@/components/ui/button"
 import { cn } from "@/lib/utils"
 import { isValidImageFile, isValidVideoFile, uploadFile } from "@/lib/file-upload"
 import { FeedbackToasts } from "@/components/feedback-toasts"
+import {
+  autoProcessStudioImage,
+  STUDIO_BG_PRESETS,
+  STUDIO_BG_STORAGE_KEY,
+  STUDIO_OVERLAY_STORAGE_KEY,
+} from "@/components/studio-image-cropper"
 
 type MediaItem = {
   kind: "image" | "video"
@@ -20,6 +26,16 @@ type Props = {
 
 export function MediaUploader({ value, onChange, folder = "/tailorhub/products" }: Props) {
   const fileInputId = useId()
+  const studioInputId = useId()
+  const overlayInputId = useId()
+  const [studioBg, setStudioBg] = useState<string>(() => {
+    if (typeof window === "undefined") return "#F5F3EF"
+    return window.localStorage.getItem(STUDIO_BG_STORAGE_KEY) || "#F5F3EF"
+  })
+  const [overlayDataUrl, setOverlayDataUrl] = useState<string>(() => {
+    if (typeof window === "undefined") return ""
+    return window.localStorage.getItem(STUDIO_OVERLAY_STORAGE_KEY) || ""
+  })
   const [uploading, setUploading] = useState(false)
   const [progress, setProgress] = useState(0)
   const [currentFileName, setCurrentFileName] = useState("")
@@ -28,7 +44,7 @@ export function MediaUploader({ value, onChange, folder = "/tailorhub/products" 
   const [error, setError] = useState("")
   const [pendingPreviews, setPendingPreviews] = useState<MediaItem[]>([])
 
-  const onSelectFiles = async (event: ChangeEvent<HTMLInputElement>) => {
+  const onSelectFiles = async (event: ChangeEvent<HTMLInputElement>, autoStudio = false) => {
     const input = event.target
     const files = input.files
     if (!files || files.length === 0) {
@@ -73,7 +89,15 @@ export function MediaUploader({ value, onChange, folder = "/tailorhub/products" 
           continue
         }
         try {
-          const uploaded = await uploadFile(file, folder, (percent) => {
+          const fileToUpload =
+            autoStudio && isImage
+              ? await autoProcessStudioImage(file, {
+                  aspectKey: "3:4",
+                  bgColor: studioBg,
+                  overlayDataUrl,
+                })
+              : file
+          const uploaded = await uploadFile(fileToUpload, folder, (percent) => {
             const base = Math.floor((i / fileList.length) * 100)
             const normalized = Math.min(100, Math.floor(base + percent / fileList.length))
             setProgress(normalized)
@@ -114,6 +138,37 @@ export function MediaUploader({ value, onChange, folder = "/tailorhub/products" 
     }
   }
 
+  const handleStudioBgChange = (color: string) => {
+    setStudioBg(color)
+    if (typeof window !== "undefined") {
+      window.localStorage.setItem(STUDIO_BG_STORAGE_KEY, color)
+    }
+  }
+
+  const handleOverlaySelect = (event: ChangeEvent<HTMLInputElement>) => {
+    const png = event.target.files?.[0]
+    event.target.value = ""
+    if (!png) return
+    const reader = new FileReader()
+    reader.onload = () => {
+      const result = typeof reader.result === "string" ? reader.result : ""
+      if (result) {
+        setOverlayDataUrl(result)
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(STUDIO_OVERLAY_STORAGE_KEY, result)
+        }
+      }
+    }
+    reader.readAsDataURL(png)
+  }
+
+  const clearOverlay = () => {
+    setOverlayDataUrl("")
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem(STUDIO_OVERLAY_STORAGE_KEY)
+    }
+  }
+
   const remove = (item: MediaItem) => {
     onChange(value.filter((entry) => entry.url !== item.url || entry.kind !== item.kind))
   }
@@ -127,21 +182,82 @@ export function MediaUploader({ value, onChange, folder = "/tailorhub/products" 
         className="sr-only"
         multiple
         accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,video/quicktime"
-        onChange={onSelectFiles}
+        onChange={(e) => void onSelectFiles(e, false)}
         disabled={uploading}
         tabIndex={-1}
       />
-      <div className="flex items-center gap-2">
-        <label
-          htmlFor={fileInputId}
-          className={cn(
-            buttonVariants({ variant: "outline" }),
-            "cursor-pointer",
-            uploading && "pointer-events-none opacity-50"
-          )}
-        >
-          {uploading ? "Uploading..." : "Upload Images / Videos"}
-        </label>
+      <input
+        id={studioInputId}
+        type="file"
+        className="sr-only"
+        multiple
+        accept="image/jpeg,image/png,image/webp,image/gif"
+        onChange={(e) => void onSelectFiles(e, true)}
+        disabled={uploading}
+        tabIndex={-1}
+      />
+      <input
+        id={overlayInputId}
+        type="file"
+        className="sr-only"
+        accept="image/png"
+        onChange={handleOverlaySelect}
+        tabIndex={-1}
+      />
+
+      <div className="rounded-lg border border-border/70 bg-muted/25 p-3 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="font-medium text-foreground">Auto Studio Preset: 3:4 Portrait (900×1200) • Uniform Background</span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STUDIO_BG_PRESETS.map((bg) => (
+              <button
+                key={bg.color}
+                type="button"
+                onClick={() => handleStudioBgChange(bg.color)}
+                className={cn(
+                  "cursor-pointer inline-flex items-center gap-1 rounded border px-2 py-0.5 text-xs",
+                  studioBg === bg.color ? "border-primary ring-1 ring-primary font-medium" : "border-border",
+                )}
+              >
+                <span className="h-2.5 w-2.5 rounded-full border border-border" style={{ backgroundColor: bg.color }} />
+                {bg.label}
+              </button>
+            ))}
+            <label
+              htmlFor={overlayInputId}
+              className={cn(buttonVariants({ variant: "outline", size: "sm" }), "h-6 cursor-pointer px-2 text-xs")}
+            >
+              {overlayDataUrl ? "Change PNG Logo" : "+ PNG Logo"}
+            </label>
+            {overlayDataUrl ? (
+              <Button type="button" size="sm" variant="ghost" className="h-6 px-2 text-xs" onClick={clearOverlay}>
+                Remove PNG
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            htmlFor={studioInputId}
+            className={cn(
+              buttonVariants({ variant: "default" }),
+              "cursor-pointer",
+              uploading && "pointer-events-none opacity-50"
+            )}
+          >
+            {uploading ? "Processing & Uploading..." : "Auto Studio Multi-Upload (Images)"}
+          </label>
+          <label
+            htmlFor={fileInputId}
+            className={cn(
+              buttonVariants({ variant: "outline" }),
+              "cursor-pointer",
+              uploading && "pointer-events-none opacity-50"
+            )}
+          >
+            {uploading ? "Uploading..." : "Raw Upload (Images / Videos)"}
+          </label>
+        </div>
       </div>
       {uploading ? (
         <div className="space-y-1">
