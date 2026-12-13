@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { getServerDictionary } from "@/lib/i18n-server"
+import { BlurText, ShinyText, SpotlightCard } from "@/components/react-bits"
 
 export const metadata: Metadata = {
   title: "Custom Stitching & Premium Ready-Made Clothing",
@@ -52,12 +53,12 @@ export default async function Home() {
       <section className="relative overflow-hidden border-b border-border/60">
         <div className="mx-auto max-w-7xl px-4 py-16 md:py-24">
           <div className="mx-auto max-w-3xl text-center">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-accent shadow-xs">
-              <Sparkles className="h-3.5 w-3.5" />
-              Bespoke Atelier & Ready-Made Commerce
+            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold uppercase tracking-widest text-foreground shadow-xs">
+              <Sparkles className="h-3.5 w-3.5 text-accent" />
+              <ShinyText text="Bespoke Atelier & Ready-Made Commerce" />
             </div>
             <h1 className="font-display text-4xl font-semibold tracking-tight text-foreground sm:text-5xl md:text-6xl">
-              {dict.home.heroTitle}
+              <BlurText text={dict.home.heroTitle} />
             </h1>
             <p className="mx-auto mt-6 max-w-2xl text-base text-muted-foreground sm:text-lg leading-relaxed">
               {dict.home.heroDescription}
@@ -86,10 +87,10 @@ export default async function Home() {
               { value: "50+ Fabrics", label: "Curated Mills" },
               { value: "Live Chat", label: "Tailor & Care Desk" },
             ].map((stat) => (
-              <div key={stat.label} className="rounded-xl border border-border/70 bg-card/80 p-4 text-center backdrop-blur-xs">
+              <SpotlightCard key={stat.label} className="bg-card/85 p-4 text-center backdrop-blur-xs">
                 <p className="font-display text-2xl font-semibold text-foreground">{stat.value}</p>
                 <p className="mt-1 text-xs font-medium text-muted-foreground">{stat.label}</p>
-              </div>
+              </SpotlightCard>
             ))}
           </div>
         </div>

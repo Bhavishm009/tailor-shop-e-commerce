@@ -4,7 +4,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { useMemo, useState } from "react"
 import { ShoppingBag } from "lucide-react"
-import { Card } from "@/components/ui/card"
+import { SpotlightCard } from "@/components/react-bits"
 import { WishlistToggleButton } from "@/components/wishlist-toggle-button"
 import { getOptimizedImageUrl } from "@/lib/media-url"
 import { useI18n } from "@/components/i18n-provider"
@@ -44,7 +44,7 @@ export function ProductListingCard(props: ProductListingCardProps) {
 
   return (
     <Link href={`/products/${props.id}`} className="block group focus:outline-none">
-      <Card className="p-2.5 gap-2.5 overflow-hidden transition-all duration-200 hover:shadow-md hover:border-border group-focus-visible:ring-2 group-focus-visible:ring-ring">
+      <SpotlightCard className="p-2.5 flex flex-col gap-2.5 overflow-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring">
         <div className="relative rounded-md overflow-hidden aspect-[3/4] bg-muted/25">
           {primaryImage && !imgBroken ? (
             <Image
@@ -82,7 +82,7 @@ export function ProductListingCard(props: ProductListingCardProps) {
           <h2 className="font-semibold text-sm leading-snug line-clamp-1 text-foreground">{localizedName}</h2>
           <p className="text-sm font-bold text-foreground">Rs. {props.price.toFixed(0)}</p>
         </div>
-      </Card>
+      </SpotlightCard>
     </Link>
   )
 }

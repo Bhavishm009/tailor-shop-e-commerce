@@ -3,6 +3,21 @@
 import { useEffect } from "react"
 import type { SiteAppearanceConfig } from "@/lib/theme-types"
 
+export function syncPwaThemeColor(lightBg = "#FAFAF9") {
+  if (typeof document === "undefined") return
+  const isDark = document.documentElement.classList.contains("dark")
+  const color = isDark ? "#0B0A09" : lightBg
+  const metas = document.querySelectorAll('meta[name="theme-color"]')
+  if (metas.length === 0) {
+    const meta = document.createElement("meta")
+    meta.name = "theme-color"
+    meta.content = color
+    document.head.appendChild(meta)
+  } else {
+    metas.forEach((m) => m.setAttribute("content", color))
+  }
+}
+
 export function applyThemeToDocument(theme: SiteAppearanceConfig) {
   const root = document.documentElement
   root.style.setProperty("--custom-primary", theme.primaryColor)
@@ -18,6 +33,7 @@ export function applyThemeToDocument(theme: SiteAppearanceConfig) {
   root.setAttribute("data-button-style", theme.buttonStyle || "rounded")
   root.setAttribute("data-table-style", theme.tableStyle || "bordered")
   root.setAttribute("data-select-style", theme.selectStyle || "outlined")
+  syncPwaThemeColor(theme.backgroundColor || "#FAFAF9")
 }
 
 export function ThemeCustomizerProvider({ initialTheme }: { initialTheme?: SiteAppearanceConfig }) {
@@ -49,9 +65,17 @@ export function ThemeCustomizerProvider({ initialTheme }: { initialTheme?: SiteA
     }
 
     window.addEventListener("tailorhub:theme-updated", onUpdated)
+
+    const observer = new MutationObserver(() => {
+      const bg = getComputedStyle(document.documentElement).getPropertyValue("--custom-background").trim() || "#FAFAF9"
+      syncPwaThemeColor(bg)
+    })
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] })
+
     return () => {
       cancelled = true
       window.removeEventListener("tailorhub:theme-updated", onUpdated)
+      observer.disconnect()
     }
   }, [initialTheme])
 
