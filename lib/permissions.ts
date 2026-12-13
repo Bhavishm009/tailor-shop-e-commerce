@@ -1,4 +1,3 @@
-import { unstable_cache } from "next/cache"
 import { db } from "@/lib/db"
 import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
 
@@ -129,23 +128,16 @@ export async function ensurePermissionModules() {
 }
 
 export async function getPermissionModules(): Promise<PermissionModuleRecord[]> {
-  const cached = unstable_cache(
-    async () => {
-      let rows = await db.permissionModule.findMany({
-        orderBy: [{ isSystem: "desc" }, { label: "asc" }],
-      })
-      if (rows.length === 0) {
-        await ensurePermissionModules()
-        rows = await db.permissionModule.findMany({
-          orderBy: [{ isSystem: "desc" }, { label: "asc" }],
-        })
-      }
-      return rows
-    },
-    ["permission-modules"],
-    { revalidate: 300, tags: ["role-permissions"] },
-  )
-  return cached()
+  let rows = await db.permissionModule.findMany({
+    orderBy: [{ isSystem: "desc" }, { label: "asc" }],
+  })
+  if (rows.length === 0) {
+    await ensurePermissionModules()
+    rows = await db.permissionModule.findMany({
+      orderBy: [{ isSystem: "desc" }, { label: "asc" }],
+    })
+  }
+  return rows
 }
 
 export async function ensureDefaultPermissions(tenantId = "GLOBAL") {
@@ -223,12 +215,7 @@ export async function getPermissionsForRole(
   tenantId = "GLOBAL",
 ): Promise<Record<string, PermissionFlags>> {
   const resolvedTenant = tenantId || "GLOBAL"
-  const cached = unstable_cache(
-    () => fetchRolePermissionsUncached(role, resolvedTenant),
-    ["role-permissions", resolvedTenant, role],
-    { revalidate: 300, tags: ["role-permissions"] },
-  )
-  return cached()
+  return fetchRolePermissionsUncached(role, resolvedTenant)
 }
 
 export async function checkPermission(
@@ -250,29 +237,21 @@ export async function getEffectivePermissionsForUser(
   userId: string,
   role: AppRole,
 ): Promise<Record<string, PermissionFlags>> {
-  const cached = unstable_cache(
-    async () => {
-      const [rolePerms, overrides] = await Promise.all([
-        getPermissionsForRole(role, "GLOBAL"),
-        db.userPermission.findMany({ where: { userId } }),
-      ])
+  const [rolePerms, overrides] = await Promise.all([
+    getPermissionsForRole(role, "GLOBAL"),
+    db.userPermission.findMany({ where: { userId } }),
+  ])
 
-      const merged: Record<string, PermissionFlags> = { ...rolePerms }
-      for (const item of overrides) {
-        merged[item.moduleKey] = {
-          canView: item.canView,
-          canAdd: item.canAdd,
-          canEdit: item.canEdit,
-          canDelete: item.canDelete,
-        }
-      }
-      return merged
-    },
-    ["user-permissions", userId, role],
-    { revalidate: 300, tags: ["role-permissions", `user-permissions:${userId}`] },
-  )
-
-  return cached()
+  const merged: Record<string, PermissionFlags> = { ...rolePerms }
+  for (const item of overrides) {
+    merged[item.moduleKey] = {
+      canView: item.canView,
+      canAdd: item.canAdd,
+      canEdit: item.canEdit,
+      canDelete: item.canDelete,
+    }
+  }
+  return merged
 }
 
 export async function checkUserPermission(

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireAuth, requireRole } from "@/lib/api-auth"
+import { requireAuth, requirePermission } from "@/lib/api-auth"
 import { deleteManyImageKitFilesByUrls } from "@/lib/imagekit"
 
 const toStringArray = (value: unknown): string[] => {
@@ -74,7 +74,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("products", "edit")
     if (response) return response
 
     const { id } = await params
@@ -234,7 +234,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("products", "delete")
     if (response) return response
 
     const { id } = await params

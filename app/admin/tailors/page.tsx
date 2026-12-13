@@ -12,6 +12,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
   Table,
@@ -72,6 +73,10 @@ const getStartOfWeek = (date: Date) => {
 }
 
 export default function TailorsPage() {
+  const { can } = usePermissions()
+  const canEdit = can("tailor_assignments", "edit")
+  const canDelete = can("tailor_assignments", "delete")
+  const canBulk = canEdit || canDelete
   const [tailors, setTailors] = useState<TailorRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -455,21 +460,27 @@ export default function TailorsPage() {
           </div>
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canBulk ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("activate")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "activate" ? "Updating..." : "Set Active"}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("deactivate")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "deactivate" ? "Updating..." : "Set Inactive"}
-              </Button>
-              <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
-              </Button>
+              {canEdit ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("activate")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "activate" ? "Updating..." : "Set Active"}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("deactivate")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "deactivate" ? "Updating..." : "Set Inactive"}
+                  </Button>
+                </>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
+                  {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+                </Button>
+              ) : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>
                 Clear Selection
               </Button>
@@ -505,24 +516,28 @@ export default function TailorsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10">
-                      <input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" />
-                    </TableHead>
+                    {canBulk ? (
+                      <TableHead className="w-10">
+                        <input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" />
+                      </TableHead>
+                    ) : null}
                     <TableHead>Name</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>Specializations</TableHead>
                     <TableHead>Experience</TableHead>
                     <TableHead>Rating</TableHead>
                     <TableHead>Status</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canBulk ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedTailors.map((tailor) => (
                     <TableRow key={tailor.id} className={getStatusRowClass(tailor.isActive ? "ACTIVE" : "INACTIVE")}>
-                      <TableCell>
-                        <input type="checkbox" checked={selectedRowIds.includes(tailor.id)} onChange={() => toggleRowSelection(tailor.id)} aria-label={`Select row for ${tailor.name}`} />
-                      </TableCell>
+                      {canBulk ? (
+                        <TableCell>
+                          <input type="checkbox" checked={selectedRowIds.includes(tailor.id)} onChange={() => toggleRowSelection(tailor.id)} aria-label={`Select row for ${tailor.name}`} />
+                        </TableCell>
+                      ) : null}
                       <TableCell className="font-medium">{tailor.name}</TableCell>
                       <TableCell>{tailor.email}</TableCell>
                       <TableCell>{tailor.specializations || "-"}</TableCell>
@@ -531,25 +546,35 @@ export default function TailorsPage() {
                       <TableCell>
                         <Badge variant={tailor.isActive ? "default" : "secondary"}>{tailor.isActive ? "active" : "inactive"}</Badge>
                       </TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
-                          <RowActionsMenu
+                      {canBulk ? (
+                        <TableCell>
+                          <div className="flex items-center justify-end">
+                            <RowActionsMenu
                             items={[
-                              { label: "Manage Specs", onSelect: () => openSpecsDialog(tailor) },
-                              {
-                                label: tailor.isActive ? "Set Inactive" : "Set Active",
-                                onSelect: () => void runSingle(tailor.id, tailor.isActive ? "deactivate" : "activate"),
-                              },
-                              {
-                                label: "Delete",
-                                onSelect: () => void runSingle(tailor.id, "delete"),
-                                destructive: true,
-                                separatorBefore: true,
-                              },
+                              ...(canEdit
+                                ? [
+                                    { label: "Manage Specs", onSelect: () => openSpecsDialog(tailor) },
+                                    {
+                                      label: tailor.isActive ? "Set Inactive" : "Set Active",
+                                      onSelect: () => void runSingle(tailor.id, tailor.isActive ? "deactivate" : "activate"),
+                                    },
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: "Delete",
+                                      onSelect: () => void runSingle(tailor.id, "delete"),
+                                      destructive: true,
+                                      separatorBefore: canEdit,
+                                    },
+                                  ]
+                                : []),
                             ]}
                           />
                         </div>
                       </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

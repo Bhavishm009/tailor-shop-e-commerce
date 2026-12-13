@@ -1,13 +1,13 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import type { ClothType } from "@prisma/client"
 
 const CLOTH_TYPES: ClothType[] = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"]
 
 export async function GET() {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("fabrics", "view")
     if (response) return response
 
     const options = await db.fabricOption.findMany({
@@ -28,7 +28,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("fabrics", "add")
     if (response) return response
 
     const body = (await request.json()) as {

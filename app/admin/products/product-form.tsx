@@ -11,6 +11,7 @@ import { MediaUploader } from "@/components/media-uploader"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type ProductMasterType = "CATEGORY" | "SUBCATEGORY" | "CLOTH_TYPE" | "MATERIAL" | "SIZE" | "COLOR"
 type MasterItem = {
@@ -60,6 +61,8 @@ type MediaItem = { kind: "image" | "video"; url: string }
 export function ProductForm({ productId }: ProductFormProps) {
   const router = useRouter()
   const isEdit = Boolean(productId)
+  const { can, loading: permsLoading } = usePermissions()
+  const canSave = can("products", isEdit ? "edit" : "add")
   const [loading, setLoading] = useState(isEdit)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState("")
@@ -292,7 +295,7 @@ export function ProductForm({ productId }: ProductFormProps) {
     }
   }
 
-  if (loading) {
+  if (loading || permsLoading) {
     return (
       <div className="p-8">
         <Card className="space-y-3 p-6">
@@ -300,6 +303,22 @@ export function ProductForm({ productId }: ProductFormProps) {
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-44 w-full" />
+        </Card>
+      </div>
+    )
+  }
+
+  if (!canSave) {
+    return (
+      <div className="p-8">
+        <Card className="p-6 space-y-4 max-w-lg">
+          <h1 className="text-xl font-bold">Access Restricted</h1>
+          <p className="text-sm text-muted-foreground">
+            You do not have permission to {isEdit ? "edit" : "create"} products.
+          </p>
+          <Button type="button" variant="outline" asChild>
+            <Link href="/admin/products">Back to Products</Link>
+          </Button>
         </Card>
       </div>
     )
@@ -601,9 +620,11 @@ export function ProductForm({ productId }: ProductFormProps) {
                 Next
               </Button>
             ) : null}
-            <Button type="submit" disabled={saving}>
-              {saving ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Product" : "Create Product"}
-            </Button>
+            {canSave ? (
+              <Button type="submit" disabled={saving}>
+                {saving ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Product" : "Create Product"}
+              </Button>
+            ) : null}
           </div>
         </div>
       </form>

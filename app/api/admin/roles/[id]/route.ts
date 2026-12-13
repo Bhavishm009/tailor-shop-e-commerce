@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { emitToUser } from "@/lib/realtime-server"
 import { hashPassword } from "@/lib/auth-utils"
 import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
 
@@ -57,6 +58,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         },
         update: {},
       })
+    }
+
+    if (body.role) {
+      emitToUser(id, "permissions:updated", { scope: "user", userId: id })
     }
 
     return NextResponse.json(updated)

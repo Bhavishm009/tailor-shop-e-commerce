@@ -19,3 +19,9 @@ export function emitToUser(userId: string, event: string, payload: unknown) {
   if (!io) return
   io.to(`user:${userId}`).emit(event, payload)
 }
+
+export function emitToAll(event: string, payload: unknown) {
+  const io = getIoServer()
+  if (!io) return
+  io.emit(event, payload)
+}

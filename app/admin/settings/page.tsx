@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type NotificationPreferences = {
   notifyEmail: boolean
@@ -28,6 +29,8 @@ const managementLinks = [
 ]
 
 export default function AdminSettingsPage() {
+  const { can } = usePermissions()
+  const canEdit = can("settings", "edit")
   const [loadingPrefs, setLoadingPrefs] = useState(true)
   const [savingPrefs, setSavingPrefs] = useState(false)
   const [error, setError] = useState("")
@@ -144,9 +147,11 @@ export default function AdminSettingsPage() {
                 <Switch checked={prefs.notifyOffers} onCheckedChange={(checked) => setPrefs((prev) => ({ ...prev, notifyOffers: checked }))} />
               </div>
 
-              <Button type="submit" size="lg" className="min-w-44 mx-auto flex" disabled={savingPrefs}>
-                {savingPrefs ? <><Spinner className="mr-2" />Saving...</> : "Save Preferences"}
-              </Button>
+              {canEdit ? (
+                <Button type="submit" size="lg" className="min-w-44 mx-auto flex" disabled={savingPrefs}>
+                  {savingPrefs ? <><Spinner className="mr-2" />Saving...</> : "Save Preferences"}
+                </Button>
+              ) : null}
             </form>
           )}
         </Card>

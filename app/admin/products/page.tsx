@@ -12,6 +12,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -71,6 +72,11 @@ const getStartOfWeek = (date: Date) => {
 
 export default function AdminProductsPage() {
   const router = useRouter()
+  const { can } = usePermissions()
+  const canAdd = can("products", "add")
+  const canEdit = can("products", "edit")
+  const canDelete = can("products", "delete")
+  const canBulk = canEdit || canDelete
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -347,9 +353,11 @@ export default function AdminProductsPage() {
     <div className="p-2 md:p-8 space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Product Listing</h1>
-        <Button asChild>
-          <Link href="/admin/products/new">Create Product</Link>
-        </Button>
+        {canAdd ? (
+          <Button asChild>
+            <Link href="/admin/products/new">Create Product</Link>
+          </Button>
+        ) : null}
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -450,39 +458,45 @@ export default function AdminProductsPage() {
           </div>
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canBulk ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3.5 py-2.5 text-sm">
             <span className="text-primary font-medium">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
             </span>
             <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void onBulkToggleStatus(true)}
-                disabled={bulkActionLoading !== null}
-              >
-                {bulkActionLoading === "activate" ? "Updating..." : "Set Active"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => void onBulkToggleStatus(false)}
-                disabled={bulkActionLoading !== null}
-              >
-                {bulkActionLoading === "deactivate" ? "Updating..." : "Set Inactive"}
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                variant="destructive"
-                onClick={() => void onBulkDelete()}
-                disabled={bulkActionLoading !== null}
-              >
-                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
-              </Button>
+              {canEdit ? (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void onBulkToggleStatus(true)}
+                    disabled={bulkActionLoading !== null}
+                  >
+                    {bulkActionLoading === "activate" ? "Updating..." : "Set Active"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void onBulkToggleStatus(false)}
+                    disabled={bulkActionLoading !== null}
+                  >
+                    {bulkActionLoading === "deactivate" ? "Updating..." : "Set Inactive"}
+                  </Button>
+                </>
+              ) : null}
+              {canDelete ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="destructive"
+                  onClick={() => void onBulkDelete()}
+                  disabled={bulkActionLoading !== null}
+                >
+                  {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="ghost"
@@ -524,39 +538,45 @@ export default function AdminProductsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10">
-                      <input
-                        type="checkbox"
-                        checked={allPageSelected}
-                        onChange={toggleSelectAllPageRows}
-                        aria-label="Select all rows on current page"
-                      />
-                    </TableHead>
+                    {canBulk ? (
+                      <TableHead className="w-10">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleSelectAllPageRows}
+                          aria-label="Select all rows on current page"
+                        />
+                      </TableHead>
+                    ) : null}
                     <TableHead>Product</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead>Price</TableHead>
                     <TableHead>Stock</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canBulk ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedProducts.map((product) => (
                     <TableRow
                       key={product.id}
-                      className={`cursor-pointer ${getStatusRowClass(product.isActive ? "ACTIVE" : "INACTIVE")}`}
-                      onClick={() => router.push(`/admin/products/${product.id}/edit`)}
+                      className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(product.isActive ? "ACTIVE" : "INACTIVE")}`}
+                      onClick={() => {
+                        if (canEdit) router.push(`/admin/products/${product.id}/edit`)
+                      }}
                     >
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          checked={selectedRowIds.includes(product.id)}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={() => toggleRowSelection(product.id)}
-                          aria-label={`Select row for ${product.name}`}
-                        />
-                      </TableCell>
+                      {canBulk ? (
+                        <TableCell>
+                          <input
+                            type="checkbox"
+                            checked={selectedRowIds.includes(product.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={() => toggleRowSelection(product.id)}
+                            aria-label={`Select row for ${product.name}`}
+                          />
+                        </TableCell>
+                      ) : null}
                       <TableCell>
                         <div className="flex items-center gap-3">
                           {product.image ? (
@@ -579,31 +599,41 @@ export default function AdminProductsPage() {
                         <Badge variant={product.isActive ? "default" : "secondary"}>{product.isActive ? "Active" : "Inactive"}</Badge>
                       </TableCell>
                       <TableCell>{new Date(product.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
+                      {canBulk ? (
+                        <TableCell>
+                          <div className="flex items-center justify-end">
                           <RowActionsMenu
                             items={[
-                              {
-                                label: "Edit",
-                                onSelect: () => {
-                                  router.push(`/admin/products/${product.id}/edit`)
-                                },
-                              },
-                              {
-                                label: product.isActive ? "Set Inactive" : "Set Active",
-                                onSelect: () => void onToggleStatus(product),
-                              },
-                              {
-                                label: deletingId === product.id ? "Deleting..." : "Delete",
-                                onSelect: () => void onDeleteProduct(product.id),
-                                disabled: deletingId === product.id,
-                                destructive: true,
-                                separatorBefore: true,
-                              },
+                              ...(canEdit
+                                ? [
+                                    {
+                                      label: "Edit",
+                                      onSelect: () => {
+                                        router.push(`/admin/products/${product.id}/edit`)
+                                      },
+                                    },
+                                    {
+                                      label: product.isActive ? "Set Inactive" : "Set Active",
+                                      onSelect: () => void onToggleStatus(product),
+                                    },
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: deletingId === product.id ? "Deleting..." : "Delete",
+                                      onSelect: () => void onDeleteProduct(product.id),
+                                      disabled: deletingId === product.id,
+                                      destructive: true,
+                                      separatorBefore: canEdit,
+                                    },
+                                  ]
+                                : []),
                             ]}
                           />
                         </div>
                       </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

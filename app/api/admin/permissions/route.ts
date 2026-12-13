@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { emitToAll } from "@/lib/realtime-server"
 import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
 import {
   DEFAULT_ROLE_PERMISSIONS,
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
     })
 
     revalidateTag("role-permissions", "max")
+    emitToAll("permissions:updated", { scope: "all" })
     return NextResponse.json(created, { status: 201 })
   } catch (error) {
     console.error("[admin/permissions/post]", error)
@@ -160,6 +162,7 @@ export async function PUT(request: Request) {
     )
 
     revalidateTag("role-permissions", "max")
+    emitToAll("permissions:updated", { scope: "role", role })
     const updated = await getPermissionsForRole(role, "GLOBAL")
     return NextResponse.json({ ok: true, role, permissions: updated })
   } catch (error) {
@@ -194,6 +197,7 @@ export async function DELETE(request: Request) {
     ])
 
     revalidateTag("role-permissions", "max")
+    emitToAll("permissions:updated", { scope: "all" })
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error("[admin/permissions/delete]", error)

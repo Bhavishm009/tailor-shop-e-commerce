@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 
 export async function GET() {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("ready_made_orders", "view")
     if (response) return response
 
     const orders = await db.order.findMany({

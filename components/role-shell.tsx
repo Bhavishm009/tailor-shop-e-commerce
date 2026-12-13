@@ -1,9 +1,9 @@
 "use client"
 
 import type React from "react"
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import { usePathname, useRouter } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { LogOut, Menu, Scissors, Settings, User, X } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -50,8 +50,15 @@ export function RoleShell({
   children,
 }: RoleShellProps) {
   const pathname = usePathname() ?? ""
+  const router = useRouter()
   const { session, isLoading } = useAuth(requiredRole)
   const { permissions, can, loading: permsLoading } = usePermissions()
+
+  useEffect(() => {
+    const onRemoteSync = () => router.refresh()
+    window.addEventListener("tailorhub:permissions-remote-sync", onRemoteSync)
+    return () => window.removeEventListener("tailorhub:permissions-remote-sync", onRemoteSync)
+  }, [router])
   const isMobile = useIsMobile()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [desktopOpen, setDesktopOpen] = useState(true)
@@ -255,9 +262,14 @@ export function RoleShell({
               </div>
             )}
             <nav className="space-y-1">
-              {(userRole === "ADMIN" || permsLoading || Object.keys(permissions).length === 0
+              {(permsLoading || Object.keys(permissions).length === 0
                 ? navItems
-                : navItems.filter((item) => !item.permissionModule || can(item.permissionModule, "view"))
+                : navItems.filter(
+                    (item) =>
+                      !item.permissionModule ||
+                      (userRole === "ADMIN" && item.permissionModule === "roles_permissions") ||
+                      can(item.permissionModule, "view"),
+                  )
               ).map((item) => {
                   const Icon = item.icon
                   const active = pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`))
@@ -291,7 +303,36 @@ export function RoleShell({
         </aside>
 
         <main className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
-          {isSidebarVisible || !isMobile ? children : children}
+          {(() => {
+            if (permsLoading || Object.keys(permissions).length === 0) return children
+            const matchedItem = [...navItems]
+              .sort((a, b) => b.href.length - a.href.length)
+              .find((item) => pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))
+            const requiredMod = matchedItem?.permissionModule
+            const isProtected =
+              Boolean(requiredMod) &&
+              !(userRole === "ADMIN" && requiredMod === "roles_permissions") &&
+              !can(requiredMod!, "view")
+
+            if (isProtected) {
+              return (
+                <div className="p-6 md:p-10">
+                  <div className="mx-auto max-w-lg rounded-xl border border-border bg-card p-6 space-y-3">
+                    <h1 className="text-xl font-bold">Access Restricted</h1>
+                    <p className="text-sm text-muted-foreground">
+                      You do not have view permission for this module ({matchedItem?.label}). Contact your administrator if you need access.
+                    </p>
+                    <Button type="button" variant="outline" asChild>
+                      <Link href={navItems.find((item) => !item.permissionModule || can(item.permissionModule, "view"))?.href || "/"}>
+                        Go Back
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              )
+            }
+            return children
+          })()}
         </main>
       </div>
     </div>

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { generateSystemPasswordHash } from "@/lib/auth-utils"
 import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
 
 export async function GET(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("users", "view")
     if (response) return response
 
     const { searchParams } = new URL(request.url)
@@ -51,7 +51,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { session, response } = await requireRole("ADMIN")
+    const { session, response } = await requirePermission("users", "add")
     if (response || !session) return response
 
     const body = (await request.json()) as {

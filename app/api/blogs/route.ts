@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 
 function slugify(input: string) {
@@ -17,7 +17,7 @@ export async function GET(request: Request) {
     const includeAll = searchParams.get("all") === "1"
 
     if (includeAll) {
-      const { response } = await requireRole("ADMIN")
+      const { response } = await requirePermission("blogs", "view")
       if (response) return response
     }
 
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("blogs", "add")
     if (response) return response
 
     const body = (await request.json()) as {

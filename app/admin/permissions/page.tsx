@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ALL_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import type { PermissionFlags, PermissionModuleRecord } from "@/lib/permissions"
+import { invalidatePermissionsCache } from "@/hooks/use-permissions"
 import { toast } from "sonner"
 import { KeyRound, Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, UserCheck } from "lucide-react"
 import {
@@ -240,6 +241,7 @@ function AdminPermissionsInner() {
         const data = (await res.json()) as { permissions: Record<string, PermissionFlags> }
         setMatrix((prev) => (prev ? { ...prev, [selectedRole]: data.permissions } : prev))
         toast.success(`Saved ${ROLE_LABELS[selectedRole]} permissions`)
+        invalidatePermissionsCache()
       } else {
         if (!selectedUserId) return
         const res = await fetch("/api/admin/user-permissions", {
@@ -255,6 +257,7 @@ function AdminPermissionsInner() {
           return
         }
         toast.success("Saved individual user permissions")
+        invalidatePermissionsCache()
         await loadUserMatrix(selectedUserId)
       }
     } finally {
@@ -281,6 +284,7 @@ function AdminPermissionsInner() {
         const data = (await res.json()) as { permissions: Record<string, PermissionFlags> }
         setMatrix((prev) => (prev ? { ...prev, [selectedRole]: data.permissions } : prev))
         toast.success(`Reset ${ROLE_LABELS[selectedRole]} to defaults`)
+        invalidatePermissionsCache()
       } else {
         if (!selectedUserId) return
         const res = await fetch("/api/admin/user-permissions", {

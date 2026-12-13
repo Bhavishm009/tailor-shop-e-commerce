@@ -10,6 +10,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { format } from "date-fns"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type NotificationItem = {
   id: string
@@ -20,6 +21,8 @@ type NotificationItem = {
 }
 
 export default function AdminNotificationsPage() {
+  const { can } = usePermissions()
+  const canSend = can("settings", "add") || can("settings", "edit")
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
@@ -140,9 +143,11 @@ export default function AdminNotificationsPage() {
                   onChange={(e) => setBroadcast((prev) => ({ ...prev, link: e.target.value }))}
                 />
               </div>
-              <Button type="submit" size="lg" className="min-w-40" disabled={loading || !broadcast.title.trim() || !broadcast.message.trim()}>
-                {loading ? <><Spinner className="mr-2" />Sending...</> : "Send To All"}
-              </Button>
+              {canSend ? (
+                <Button type="submit" size="lg" className="min-w-40" disabled={loading || !broadcast.title.trim() || !broadcast.message.trim()}>
+                  {loading ? <><Spinner className="mr-2" />Sending...</> : "Send To All"}
+                </Button>
+              ) : null}
             </form>
           </Card>
 

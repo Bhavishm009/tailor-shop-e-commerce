@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
@@ -44,7 +44,7 @@ export async function GET(request: NextRequest) {
     const skip = (page - 1) * pageSize
 
     if (includeAll) {
-      const { response } = await requireRole("ADMIN")
+      const { response } = await requirePermission("products", "view")
       if (response) return response
     }
 
@@ -97,7 +97,7 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("products", "add")
     if (response) return response
 
     const body = (await request.json()) as {

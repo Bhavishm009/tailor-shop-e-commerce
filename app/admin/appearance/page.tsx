@@ -18,6 +18,7 @@ import {
 } from "@/lib/theme-types"
 import { toast } from "sonner"
 import { Palette, RotateCcw, Save, Scissors, Sparkles } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 
 const PRESETS: Array<{ name: string; patch: Partial<SiteAppearanceConfig> }> = [
   {
@@ -133,6 +134,8 @@ const PRESETS: Array<{ name: string; patch: Partial<SiteAppearanceConfig> }> = [
 ]
 
 export default function AppearanceCustomizerPage() {
+  const { can } = usePermissions()
+  const canEdit = can("settings", "edit")
   const [form, setForm] = useState<SiteAppearanceConfig>(DEFAULT_APPEARANCE)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -222,16 +225,18 @@ export default function AppearanceCustomizerPage() {
             Customize brand colors, card surfaces, input fields, button shapes, and corner radius live.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button variant="outline" onClick={() => void handleReset()} disabled={saving || loading}>
-            <RotateCcw className="mr-2 h-4 w-4" />
-            Reset Defaults
-          </Button>
-          <Button onClick={() => void handleSave()} disabled={saving || loading}>
-            <Save className="mr-2 h-4 w-4" />
-            {saving ? "Saving..." : "Save Appearance"}
-          </Button>
-        </div>
+        {canEdit ? (
+          <div className="flex flex-wrap gap-2">
+            <Button variant="outline" onClick={() => void handleReset()} disabled={saving || loading}>
+              <RotateCcw className="mr-2 h-4 w-4" />
+              Reset Defaults
+            </Button>
+            <Button onClick={() => void handleSave()} disabled={saving || loading}>
+              <Save className="mr-2 h-4 w-4" />
+              {saving ? "Saving..." : "Save Appearance"}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {/* Presets */}

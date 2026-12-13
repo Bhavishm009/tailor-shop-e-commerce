@@ -16,6 +16,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type Customer = {
   id: string
@@ -87,6 +88,8 @@ function createItem(): OrderItemForm {
 
 export default function AdminCreateCustomOrderPage() {
   const router = useRouter()
+  const { can, loading: permsLoading } = usePermissions()
+  const canAdd = can("custom_orders", "add")
   const [submitting, setSubmitting] = useState(false)
   const [loadingMeta, setLoadingMeta] = useState(true)
   const [error, setError] = useState("")
@@ -372,6 +375,22 @@ export default function AdminCreateCustomOrderPage() {
     return (
       <div className="p-4 md:p-8">
         <Card className="p-6 text-muted-foreground">Loading order form...</Card>
+      </div>
+    )
+  }
+
+  if (!permsLoading && !canAdd) {
+    return (
+      <div className="p-4 md:p-8">
+        <Card className="p-6 space-y-4 max-w-lg">
+          <h1 className="text-xl font-bold">Access Restricted</h1>
+          <p className="text-sm text-muted-foreground">
+            You do not have permission to create custom orders.
+          </p>
+          <Button type="button" variant="outline" asChild>
+            <Link href="/admin/custom-orders">Back to Custom Orders</Link>
+          </Button>
+        </Card>
       </div>
     )
   }

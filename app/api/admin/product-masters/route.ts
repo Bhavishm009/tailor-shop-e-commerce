@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { ProductMasterType } from "@prisma/client"
 
 const slugify = (value: string) =>
@@ -39,7 +39,7 @@ async function createUniqueSlug(type: ProductMasterType, name: string) {
 
 export async function GET(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("products", "view")
     if (response) return response
 
     const url = new URL(request.url)
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("products", "add")
     if (response) return response
 
     const body = (await request.json()) as {

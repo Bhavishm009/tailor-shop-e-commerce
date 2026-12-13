@@ -11,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { ArrowDown, ArrowUp, Plus, Upload, X } from "lucide-react"
@@ -95,6 +96,10 @@ function normalizeFieldKey(input: string) {
 }
 
 export default function AdminStitchingServicesPage() {
+  const { can } = usePermissions()
+  const canAdd = can("stitching_services", "add")
+  const canEdit = can("stitching_services", "edit")
+  const canDelete = can("stitching_services", "delete")
   const [services, setServices] = useState<StitchingService[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -331,7 +336,7 @@ export default function AdminStitchingServicesPage() {
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Stitching Services</h1>
-        <Button type="button" onClick={openCreate}>Add Service</Button>
+        {canAdd ? <Button type="button" onClick={openCreate}>Add Service</Button> : null}
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -403,13 +408,17 @@ export default function AdminStitchingServicesPage() {
                       <div className="flex items-center justify-end">
                         <RowActionsMenu
                           items={[
-                            { label: "Edit", onSelect: () => openEdit(service) },
-                            {
-                              label: "Delete",
-                              onSelect: () => void onDelete(service.id),
-                              destructive: true,
-                              separatorBefore: true,
-                            },
+                            ...(canEdit ? [{ label: "Edit", onSelect: () => openEdit(service) }] : []),
+                            ...(canDelete
+                              ? [
+                                  {
+                                    label: "Delete",
+                                    onSelect: () => void onDelete(service.id),
+                                    destructive: true,
+                                    separatorBefore: canEdit,
+                                  },
+                                ]
+                              : []),
                           ]}
                         />
                       </div>

@@ -1,6 +1,6 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { resolveMeasurementType } from "@/lib/measurement-presets"
 import type { ClothType } from "@prisma/client"
@@ -26,7 +26,7 @@ function asNumber(value: unknown) {
 
 export async function GET() {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("custom_orders", "view")
     if (response) return response
 
     const orders = await db.stitchingOrder.findMany({
@@ -83,7 +83,7 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const { session, response } = await requireRole("ADMIN")
+    const { session, response } = await requirePermission("custom_orders", "add")
     if (response || !session) return response
 
     const body = (await request.json()) as {

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { toast } from "sonner"
 import { MessageSquare } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type ComplaintRow = {
   id: string
@@ -22,6 +23,8 @@ type ComplaintRow = {
 }
 
 export default function CustomerCareComplaintsPage() {
+  const { can } = usePermissions()
+  const canEdit = can("complaints", "edit")
   const [complaints, setComplaints] = useState<ComplaintRow[]>([])
   const [loading, setLoading] = useState(true)
   const [notes, setNotes] = useState<Record<string, string>>({})
@@ -106,17 +109,19 @@ export default function CustomerCareComplaintsPage() {
                   placeholder="Resolution note for customer & tailor..."
                   className="flex-1"
                 />
-                <div className="flex flex-wrap gap-1.5">
-                  <Button size="sm" variant="outline" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "IN_REVIEW")}>
-                    In Review
-                  </Button>
-                  <Button size="sm" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "RESOLVED")}>
-                    Resolve
-                  </Button>
-                  <Button size="sm" variant="destructive" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "REJECTED")}>
-                    Reject
-                  </Button>
-                </div>
+                {canEdit ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button size="sm" variant="outline" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "IN_REVIEW")}>
+                      In Review
+                    </Button>
+                    <Button size="sm" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "RESOLVED")}>
+                      Resolve
+                    </Button>
+                    <Button size="sm" variant="destructive" onClick={() => void updateStatus(item.stitchingOrder.id, item.id, "REJECTED")}>
+                      Reject
+                    </Button>
+                  </div>
+                ) : null}
               </div>
             </Card>
           ))}

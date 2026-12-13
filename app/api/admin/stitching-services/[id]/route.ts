@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 
 const MEASUREMENT_TYPES = ["SHIRT", "PANT", "KURTA", "BLOUSE", "SALWAR", "CUSTOM"] as const
 
@@ -49,7 +49,7 @@ function normalizeMeasurementFields(fields: MeasurementFieldInput[] | undefined)
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("stitching_services", "edit")
     if (response) return response
 
     const { id } = await params
@@ -105,7 +105,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("stitching_services", "delete")
     if (response) return response
 
     const { id } = await params

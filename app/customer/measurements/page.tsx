@@ -12,6 +12,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Plus, Trash2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
+import { usePermissions } from "@/hooks/use-permissions"
 
 interface Measurement {
   id: string
@@ -47,6 +48,9 @@ type StitchingServiceOption = {
 }
 
 export default function MeasurementsPage() {
+  const { can } = usePermissions()
+  const canAdd = can("measurements", "add")
+  const canDelete = can("measurements", "delete")
   const [measurements, setMeasurements] = useState<Measurement[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -193,10 +197,12 @@ export default function MeasurementsPage() {
       <div className="max-w-4xl">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-6 md:mb-8">
           <h1 className="text-2xl md:text-3xl font-bold">Measurement Profiles</h1>
-          <Button onClick={() => setShowForm(!showForm)}>
-            <Plus className="w-4 h-4 mr-2" />
-            Add Measurement
-          </Button>
+          {canAdd ? (
+            <Button onClick={() => setShowForm(!showForm)}>
+              <Plus className="w-4 h-4 mr-2" />
+              Add Measurement
+            </Button>
+          ) : null}
         </div>
         <FeedbackToasts error={error} success={success} />
 
@@ -350,14 +356,16 @@ export default function MeasurementsPage() {
                     </div>
                     {measurement.notes && <p className="text-sm text-muted-foreground mt-4">{measurement.notes}</p>}
                   </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={deletingId === measurement.id}
-                    onClick={() => handleDelete(measurement.id)}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </Button>
+                  {canDelete ? (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={deletingId === measurement.id}
+                      onClick={() => handleDelete(measurement.id)}
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </Button>
+                  ) : null}
                 </div>
               </Card>
             ))}

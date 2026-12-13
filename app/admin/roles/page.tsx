@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { ALL_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { usePermissions } from "@/hooks/use-permissions"
 import { toast } from "sonner"
 import { KeyRound, Plus, Search, ShieldCheck } from "lucide-react"
 import {
@@ -29,6 +30,9 @@ type StaffUser = {
 }
 
 export default function AdminRolesPage() {
+  const { can } = usePermissions()
+  const canAdd = can("roles_permissions", "add")
+  const canEdit = can("roles_permissions", "edit")
   const [users, setUsers] = useState<StaffUser[]>([])
   const [loading, setLoading] = useState(true)
   const [roleFilter, setRoleFilter] = useState<string>("ALL")
@@ -140,10 +144,12 @@ export default function AdminRolesPage() {
             Provision Admins, Accountants, Customer Care agents, Tailors, and Customers with password credentials.
           </p>
         </div>
-        <Button onClick={() => setCreateModalOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Create Staff / User
-        </Button>
+        {canAdd ? (
+          <Button onClick={() => setCreateModalOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Create Staff / User
+          </Button>
+        ) : null}
       </div>
 
       <Dialog open={createModalOpen} onOpenChange={setCreateModalOpen}>
@@ -246,38 +252,40 @@ export default function AdminRolesPage() {
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={user.role}
-                    onChange={(e) => void handleRoleChange(user.id, e.target.value as AppRole)}
-                    aria-label={`Change role for ${user.name}`}
-                  >
-                    {ALL_ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {ROLE_LABELS[role]}
-                      </option>
-                    ))}
-                  </select>
+                {canEdit ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <select
+                      value={user.role}
+                      onChange={(e) => void handleRoleChange(user.id, e.target.value as AppRole)}
+                      aria-label={`Change role for ${user.name}`}
+                    >
+                      {ALL_ROLES.map((role) => (
+                        <option key={role} value={role}>
+                          {ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
 
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      type="password"
-                      value={passwordUpdates[user.id] || ""}
-                      onChange={(e) =>
-                        setPasswordUpdates((prev) => ({
-                          ...prev,
-                          [user.id]: e.target.value,
-                        }))
-                      }
-                      placeholder="New password"
-                      className="w-36 h-10"
-                    />
-                    <Button variant="outline" size="sm" onClick={() => void handlePasswordReset(user.id)}>
-                      <KeyRound className="mr-1.5 h-3.5 w-3.5" />
-                      Set
-                    </Button>
+                    <div className="flex items-center gap-1.5">
+                      <Input
+                        type="password"
+                        value={passwordUpdates[user.id] || ""}
+                        onChange={(e) =>
+                          setPasswordUpdates((prev) => ({
+                            ...prev,
+                            [user.id]: e.target.value,
+                          }))
+                        }
+                        placeholder="New password"
+                        className="w-36 h-10"
+                      />
+                      <Button variant="outline" size="sm" onClick={() => void handlePasswordReset(user.id)}>
+                        <KeyRound className="mr-1.5 h-3.5 w-3.5" />
+                        Set
+                      </Button>
+                    </div>
                   </div>
-                </div>
+                ) : null}
               </div>
             ))
           )}

@@ -1,17 +1,47 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
+import { io, type Socket } from "socket.io-client"
 import type { PermissionAction, PermissionFlags } from "@/lib/permissions"
 
 const PERM_TTL_MS = 60_000
+const FOCUS_THROTTLE_MS = 2_000
 const memoryCache = new Map<string, { data: Record<string, PermissionFlags>; expiresAt: number }>()
+const PERMS_UPDATED_EVENT = "tailorhub:permissions-updated"
+const PERMS_STORAGE_KEY = "tailorhub:permissions-version"
+
+let sharedSocket: Socket | null = null
+let sharedSocketUserId = ""
+let socketBootPromise: Promise<void> | null = null
+let lastFocusCheckAt = 0
+
+export function invalidatePermissionsCache() {
+  memoryCache.clear()
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(PERMS_UPDATED_EVENT))
+    try {
+      window.localStorage.setItem(PERMS_STORAGE_KEY, String(Date.now()))
+    } catch {
+      // Ignore storage quota errors
+    }
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        const ch = new BroadcastChannel("tailorhub:permissions")
+        ch.postMessage({ type: "updated", ts: Date.now() })
+        ch.close()
+      } catch {
+        // Ignore BroadcastChannel errors
+      }
+    }
+  }
+}
 
 export function usePermissions() {
   const { data: session, status } = useSession()
-  const cacheKey = session?.user?.id
-    ? `${session.user.id}:${session.user.role}:${session.user.tenantId || "GLOBAL"}`
-    : ""
+  const userId = session?.user?.id || ""
+  const userRole = session?.user?.role || ""
+  const cacheKey = userId ? `${userId}:${userRole}:${session?.user?.tenantId || "GLOBAL"}` : ""
 
   const [permissions, setPermissions] = useState<Record<string, PermissionFlags>>(() => {
     if (!cacheKey) return {}
@@ -23,26 +53,27 @@ export function usePermissions() {
   })
   const [loading, setLoading] = useState(() => (cacheKey ? !memoryCache.has(cacheKey) : true))
 
-  useEffect(() => {
-    if (status !== "authenticated" || !cacheKey) {
-      if (status !== "loading") setLoading(false)
-      return
-    }
+  const fetchPermissions = useCallback(
+    async (force = false) => {
+      if (status !== "authenticated" || !cacheKey) {
+        if (status !== "loading") setLoading(false)
+        return
+      }
 
-    const mem = memoryCache.get(cacheKey)
-    if (mem && mem.expiresAt > Date.now()) {
-      setPermissions(mem.data)
-      setLoading(false)
-      return
-    }
+      if (!force) {
+        const mem = memoryCache.get(cacheKey)
+        if (mem && mem.expiresAt > Date.now()) {
+          setPermissions(mem.data)
+          setLoading(false)
+          return
+        }
+      }
 
-    let cancelled = false
-    void (async () => {
       try {
-        const res = await fetch("/api/auth/permissions")
-        if (!res.ok || cancelled) return
+        const res = await fetch("/api/auth/permissions", { cache: "no-store" })
+        if (!res.ok) return
         const data = (await res.json()) as { permissions?: Record<string, PermissionFlags> }
-        if (!cancelled && data.permissions) {
+        if (data.permissions) {
           memoryCache.set(cacheKey, {
             data: data.permissions,
             expiresAt: Date.now() + PERM_TTL_MS,
@@ -50,14 +81,109 @@ export function usePermissions() {
           setPermissions(data.permissions)
         }
       } finally {
-        if (!cancelled) setLoading(false)
+        setLoading(false)
       }
-    })()
+    },
+    [cacheKey, status],
+  )
+
+  useEffect(() => {
+    void fetchPermissions(false)
+  }, [fetchPermissions])
+
+  useEffect(() => {
+    if (status !== "authenticated" || !cacheKey || !userId) return
+
+    const triggerRefresh = () => {
+      memoryCache.clear()
+      void fetchPermissions(true)
+    }
+
+    const onUpdated = () => triggerRefresh()
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === PERMS_STORAGE_KEY) triggerRefresh()
+    }
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== "visible") return
+      const now = Date.now()
+      if (now - lastFocusCheckAt < FOCUS_THROTTLE_MS) return
+      lastFocusCheckAt = now
+      void fetchPermissions(true)
+    }
+
+    window.addEventListener(PERMS_UPDATED_EVENT, onUpdated)
+    window.addEventListener("storage", onStorage)
+    window.addEventListener("focus", onFocusOrVisible)
+    document.addEventListener("visibilitychange", onFocusOrVisible)
+
+    let channel: BroadcastChannel | null = null
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        channel = new BroadcastChannel("tailorhub:permissions")
+        channel.onmessage = () => triggerRefresh()
+      } catch {
+        channel = null
+      }
+    }
+
+    // Event-driven Socket.IO listener: refreshes immediately when Admin changes a role or user permission
+    let cancelled = false
+    const onSocketPermUpdate = (payload?: { scope?: string; role?: string; userId?: string }) => {
+      const applies =
+        !payload ||
+        payload.scope === "all" ||
+        (payload.scope === "role" && (!payload.role || payload.role === userRole)) ||
+        (payload.scope === "user" && payload.userId === userId)
+
+      if (applies) {
+        triggerRefresh()
+        window.dispatchEvent(new CustomEvent("tailorhub:permissions-remote-sync"))
+      }
+    }
+
+    const connectSocket = async () => {
+      try {
+        if (!socketBootPromise) {
+          socketBootPromise = fetch("/api/socket/io", { cache: "no-store" })
+            .then(() => undefined)
+            .catch(() => {
+              socketBootPromise = null
+            })
+        }
+        await socketBootPromise
+        if (cancelled) return
+
+        if (!sharedSocket || sharedSocketUserId !== userId) {
+          sharedSocket?.disconnect()
+          sharedSocket = io({
+            path: "/api/socket/io",
+            addTrailingSlash: false,
+            transports: ["websocket", "polling"],
+            reconnection: true,
+          })
+          sharedSocketUserId = userId
+          sharedSocket.on("connect", () => {
+            sharedSocket?.emit("user:join", { userId })
+          })
+        }
+        sharedSocket.on("permissions:updated", onSocketPermUpdate)
+      } catch {
+        // Ignore socket fallback errors; BroadcastChannel and focus revalidation still work
+      }
+    }
+
+    void connectSocket()
 
     return () => {
       cancelled = true
+      window.removeEventListener(PERMS_UPDATED_EVENT, onUpdated)
+      window.removeEventListener("storage", onStorage)
+      window.removeEventListener("focus", onFocusOrVisible)
+      document.removeEventListener("visibilitychange", onFocusOrVisible)
+      channel?.close()
+      sharedSocket?.off("permissions:updated", onSocketPermUpdate)
     }
-  }, [cacheKey, status])
+  }, [cacheKey, fetchPermissions, status, userId, userRole])
 
   const can = (moduleKey: string, action: PermissionAction): boolean => {
     const flags = permissions[moduleKey]

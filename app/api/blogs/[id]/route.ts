@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { deleteManyImageKitFilesByUrls } from "@/lib/imagekit"
 
@@ -18,7 +18,7 @@ function collectBlogMediaUrls(post: { coverImage?: string | null; ogImage?: stri
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("blogs", "view")
     if (response) return response
 
     const { id } = await params
@@ -37,7 +37,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("blogs", "edit")
     if (response) return response
 
     const { id } = await params
@@ -132,7 +132,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("blogs", "delete")
     if (response) return response
 
     const { id } = await params

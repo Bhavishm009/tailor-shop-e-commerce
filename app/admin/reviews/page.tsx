@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import {
   Table,
   TableBody,
@@ -64,6 +65,10 @@ const getStartOfWeek = (date: Date) => {
 }
 
 export default function ReviewsPage() {
+  const { can } = usePermissions()
+  const canEdit = can("reviews", "edit")
+  const canDelete = can("reviews", "delete")
+  const canBulk = canEdit || canDelete
   const [reviews, setReviews] = useState<ReviewRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -347,21 +352,27 @@ export default function ReviewsPage() {
           </div>
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canBulk ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("approve")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "approve" ? "Updating..." : "Approve Selected"}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("pending")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "pending" ? "Updating..." : "Mark Pending"}
-              </Button>
-              <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
-              </Button>
+              {canEdit ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("approve")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "approve" ? "Updating..." : "Approve Selected"}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("pending")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "pending" ? "Updating..." : "Mark Pending"}
+                  </Button>
+                </>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
+                  {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+                </Button>
+              ) : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>Clear Selection</Button>
             </div>
           </div>
@@ -395,20 +406,20 @@ export default function ReviewsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead>
+                    {canBulk ? <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead> : null}
                     <TableHead>Customer</TableHead>
                     <TableHead>Tailor</TableHead>
                     <TableHead>Rating</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Comment</TableHead>
                     <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canBulk ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedReviews.map((review) => (
                     <TableRow key={review.id} className={getStatusRowClass(review.isApproved ? "APPROVED" : "PENDING")}>
-                      <TableCell><input type="checkbox" checked={selectedRowIds.includes(review.id)} onChange={() => toggleRowSelection(review.id)} aria-label={`Select row for ${review.customerName}`} /></TableCell>
+                      {canBulk ? <TableCell><input type="checkbox" checked={selectedRowIds.includes(review.id)} onChange={() => toggleRowSelection(review.id)} aria-label={`Select row for ${review.customerName}`} /></TableCell> : null}
                       <TableCell>
                         <div>
                           <p>{review.customerName}</p>
@@ -425,44 +436,54 @@ export default function ReviewsPage() {
                       <TableCell><Badge variant={review.isApproved ? "default" : "secondary"}>{review.isApproved ? "APPROVED" : "PENDING"}</Badge></TableCell>
                       <TableCell className="max-w-sm truncate">{review.comment || "-"}</TableCell>
                       <TableCell>{new Date(review.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
-                          <RowActionsMenu
+                      {canBulk ? (
+                        <TableCell>
+                          <div className="flex items-center justify-end">
+                            <RowActionsMenu
                             items={[
-                              {
-                                label: review.isApproved ? "Mark Pending" : "Approve",
-                                onSelect: async () => {
-                                  setError("")
-                                  setSuccess("")
-                                  const ok = await setReviewStatus(review.id, !review.isApproved)
-                                  if (ok) {
-                                    setSuccess("Review status updated.")
-                                    await loadReviews()
-                                  } else {
-                                    setError("Failed to update review status.")
-                                  }
-                                },
-                              },
-                              {
-                                label: "Delete",
-                                onSelect: async () => {
-                                  setError("")
-                                  setSuccess("")
-                                  const ok = await deleteReview(review.id)
-                                  if (ok) {
-                                    setSuccess("Review deleted.")
-                                    await loadReviews()
-                                  } else {
-                                    setError("Failed to delete review.")
-                                  }
-                                },
-                                destructive: true,
-                                separatorBefore: true,
-                              },
+                              ...(canEdit
+                                ? [
+                                    {
+                                      label: review.isApproved ? "Mark Pending" : "Approve",
+                                      onSelect: async () => {
+                                        setError("")
+                                        setSuccess("")
+                                        const ok = await setReviewStatus(review.id, !review.isApproved)
+                                        if (ok) {
+                                          setSuccess("Review status updated.")
+                                          await loadReviews()
+                                        } else {
+                                          setError("Failed to update review status.")
+                                        }
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: "Delete",
+                                      onSelect: async () => {
+                                        setError("")
+                                        setSuccess("")
+                                        const ok = await deleteReview(review.id)
+                                        if (ok) {
+                                          setSuccess("Review deleted.")
+                                          await loadReviews()
+                                        } else {
+                                          setError("Failed to delete review.")
+                                        }
+                                      },
+                                      destructive: true,
+                                      separatorBefore: canEdit,
+                                    },
+                                  ]
+                                : []),
                             ]}
                           />
                         </div>
                       </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

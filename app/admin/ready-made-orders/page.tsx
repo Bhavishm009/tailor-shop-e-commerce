@@ -10,6 +10,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
@@ -75,6 +76,8 @@ const getStartOfWeek = (date: Date) => {
 
 export default function ReadyMadeOrdersPage() {
   const router = useRouter()
+  const { can } = usePermissions()
+  const canEdit = can("ready_made_orders", "edit")
   const [orders, setOrders] = useState<ReadyMadeOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -314,7 +317,7 @@ export default function ReadyMadeOrdersPage() {
           ) : null}
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canEdit ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
@@ -364,7 +367,7 @@ export default function ReadyMadeOrdersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead>
+                    {canEdit ? <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead> : null}
                     <TableHead>Order</TableHead>
                     <TableHead>Customer</TableHead>
                     <TableHead>Status</TableHead>
@@ -376,7 +379,7 @@ export default function ReadyMadeOrdersPage() {
                 <TableBody>
                   {paginatedOrders.map((order) => (
                     <TableRow key={order.id} className={getStatusRowClass(order.status)}>
-                      <TableCell><input type="checkbox" checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell>
+                      {canEdit ? <TableCell><input type="checkbox" checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell> : null}
                       <TableCell className="font-medium">{order.orderNumber}</TableCell>
                       <TableCell>
                         <div>
@@ -391,27 +394,29 @@ export default function ReadyMadeOrdersPage() {
                         <div className="flex items-center justify-end">
                           <RowActionsMenu
                             items={[
-                              ...getStatusOptionsForOrder(order).map((status) => ({
-                                label: `Set ${status}`,
-                                onSelect: async () => {
-                                  setError("")
-                                  setSuccess("")
-                                  const ok = await updateOrderStatus(order, status)
-                                  if (!ok) {
-                                    setError("Failed to update order status.")
-                                    return
-                                  }
-                                  setSuccess("Order status updated.")
-                                  await loadOrders()
-                                },
-                                disabled: status === order.status,
-                              })),
+                              ...(canEdit
+                                ? getStatusOptionsForOrder(order).map((status) => ({
+                                    label: `Set ${status}`,
+                                    onSelect: async () => {
+                                      setError("")
+                                      setSuccess("")
+                                      const ok = await updateOrderStatus(order, status)
+                                      if (!ok) {
+                                        setError("Failed to update order status.")
+                                        return
+                                      }
+                                      setSuccess("Order status updated.")
+                                      await loadOrders()
+                                    },
+                                    disabled: status === order.status,
+                                  }))
+                                : []),
                               {
                                 label: "View Details",
                                 onSelect: () => {
                                   router.push(`/admin/ready-made-orders/${order.id}`)
                                 },
-                                separatorBefore: true,
+                                separatorBefore: canEdit,
                               },
                             ]}
                           />

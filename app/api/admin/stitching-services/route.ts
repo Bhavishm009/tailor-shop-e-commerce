@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { DEFAULT_STITCHING_SERVICES } from "@/lib/stitching-service-defaults"
 
 const MEASUREMENT_TYPES = ["SHIRT", "PANT", "KURTA", "BLOUSE", "SALWAR", "CUSTOM"] as const
@@ -57,7 +57,7 @@ function normalizeMeasurementFields(fields: MeasurementFieldInput[] | undefined)
 
 export async function GET() {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("stitching_services", "view")
     if (response) return response
 
     await ensureDefaultsIfEmpty()
@@ -74,7 +74,7 @@ export async function GET() {
 
 export async function POST(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("stitching_services", "add")
     if (response) return response
 
     const body = (await request.json()) as {

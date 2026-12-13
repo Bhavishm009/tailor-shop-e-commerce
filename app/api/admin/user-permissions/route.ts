@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { revalidateTag } from "next/cache"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { emitToUser } from "@/lib/realtime-server"
 import type { AppRole } from "@/lib/role-routes"
 import {
   getEffectivePermissionsForUser,
@@ -90,6 +91,7 @@ export async function PUT(request: Request) {
       await db.userPermission.deleteMany({ where: { userId } })
       revalidateTag(`user-permissions:${userId}`, "max")
       revalidateTag("role-permissions", "max")
+      emitToUser(userId, "permissions:updated", { scope: "user", userId })
       const effective = await getEffectivePermissionsForUser(userId, user.role as AppRole)
       return NextResponse.json({ ok: true, effective, overrides: {} })
     }
@@ -127,6 +129,7 @@ export async function PUT(request: Request) {
 
     revalidateTag(`user-permissions:${userId}`, "max")
     revalidateTag("role-permissions", "max")
+    emitToUser(userId, "permissions:updated", { scope: "user", userId })
     const effective = await getEffectivePermissionsForUser(userId, user.role as AppRole)
     return NextResponse.json({ ok: true, effective })
   } catch (error) {

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Plus } from "lucide-react"
 import {
   Dialog,
@@ -28,6 +29,10 @@ type MasterItem = {
 }
 
 export default function ProductMastersPage() {
+  const { can } = usePermissions()
+  const canAdd = can("products", "add")
+  const canEdit = can("products", "edit")
+  const canDelete = can("products", "delete")
   const [items, setItems] = useState<MasterItem[]>([])
   const [error, setError] = useState("")
   const [name, setName] = useState("")
@@ -102,10 +107,12 @@ export default function ProductMastersPage() {
     <div className="p-4 md:p-8 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Product Masters</h1>
-        <Button onClick={() => setAddModalOpen(true)}>
-          <Plus className="mr-2 h-4 w-4" />
-          Add Master Value
-        </Button>
+        {canAdd ? (
+          <Button onClick={() => setAddModalOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Master Value
+          </Button>
+        ) : null}
       </div>
       <FeedbackToasts error={error} />
 
@@ -199,16 +206,24 @@ export default function ProductMastersPage() {
                         <div className="flex justify-end">
                           <RowActionsMenu
                             items={[
-                              {
-                                label: item.isActive ? "Disable" : "Enable",
-                                onSelect: () => void toggleActive(item),
-                              },
-                              {
-                                label: "Delete",
-                                onSelect: () => void remove(item.id),
-                                destructive: true,
-                                separatorBefore: true,
-                              },
+                              ...(canEdit
+                                ? [
+                                    {
+                                      label: item.isActive ? "Disable" : "Enable",
+                                      onSelect: () => void toggleActive(item),
+                                    },
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: "Delete",
+                                      onSelect: () => void remove(item.id),
+                                      destructive: true,
+                                      separatorBefore: canEdit,
+                                    },
+                                  ]
+                                : []),
                             ]}
                           />
                         </div>

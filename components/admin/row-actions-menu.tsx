@@ -25,6 +25,7 @@ type RowActionsMenuProps = {
 }
 
 export function RowActionsMenu({ items, triggerLabel = "Actions", align = "end" }: RowActionsMenuProps) {
+  if (items.length === 0) return null
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

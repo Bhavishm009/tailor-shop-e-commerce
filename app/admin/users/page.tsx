@@ -12,6 +12,7 @@ import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
   Table,
@@ -152,6 +153,11 @@ const getStartOfWeek = (date: Date) => {
 
 export default function UsersPage() {
   const router = useRouter()
+  const { can } = usePermissions()
+  const canAdd = can("users", "add")
+  const canEdit = can("users", "edit")
+  const canDelete = can("users", "delete")
+  const canBulk = canEdit || canDelete
   const [users, setUsers] = useState<UserRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -835,9 +841,11 @@ export default function UsersPage() {
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Users Listing</h1>
-        <Button type="button" onClick={() => setIsAddCustomerOpen(true)}>
-          Add User
-        </Button>
+        {canAdd ? (
+          <Button type="button" onClick={() => setIsAddCustomerOpen(true)}>
+            Add User
+          </Button>
+        ) : null}
       </div>
 
       <Card className="p-4 md:p-6 space-y-4">
@@ -927,21 +935,27 @@ export default function UsersPage() {
           </div>
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canBulk ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("to-tailor")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "to-tailor" ? "Updating..." : "Set Tailor"}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("to-customer")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "to-customer" ? "Updating..." : "Set Customer"}
-              </Button>
-              <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
-              </Button>
+              {canEdit ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("to-tailor")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "to-tailor" ? "Updating..." : "Set Tailor"}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void runBulk("to-customer")} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "to-customer" ? "Updating..." : "Set Customer"}
+                  </Button>
+                </>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" size="sm" variant="destructive" onClick={() => void runBulk("delete")} disabled={bulkActionLoading !== null}>
+                  {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+                </Button>
+              ) : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>
                 Clear Selection
               </Button>
@@ -978,14 +992,16 @@ export default function UsersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10">
-                      <input
-                        type="checkbox"
-                        checked={allPageSelected}
-                        onChange={toggleSelectAllPageRows}
-                        aria-label="Select all rows on current page"
-                      />
-                    </TableHead>
+                    {canBulk ? (
+                      <TableHead className="w-10">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleSelectAllPageRows}
+                          aria-label="Select all rows on current page"
+                        />
+                      </TableHead>
+                    ) : null}
                     <TableHead>Name</TableHead>
                     <TableHead>Email</TableHead>
                     <TableHead>Mobile</TableHead>
@@ -993,21 +1009,23 @@ export default function UsersPage() {
                     <TableHead>Role</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Joined</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canBulk ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedUsers.map((user) => (
                     <TableRow key={user.id} className="cursor-pointer" onClick={() => router.push(`/admin/users/${user.id}`)}>
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          checked={selectedRowIds.includes(user.id)}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={() => toggleRowSelection(user.id)}
-                          aria-label={`Select row for ${user.name}`}
-                        />
-                      </TableCell>
+                      {canBulk ? (
+                        <TableCell>
+                          <input
+                            type="checkbox"
+                            checked={selectedRowIds.includes(user.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={() => toggleRowSelection(user.id)}
+                            aria-label={`Select row for ${user.name}`}
+                          />
+                        </TableCell>
+                      ) : null}
                       <TableCell className="font-medium">{user.name}</TableCell>
                       <TableCell>{user.email}</TableCell>
                       <TableCell>{user.phone || "-"}</TableCell>
@@ -1019,32 +1037,42 @@ export default function UsersPage() {
                         <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
                       </TableCell>
                       <TableCell>{new Date(user.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
-                          <RowActionsMenu
+                      {canBulk ? (
+                        <TableCell>
+                          <div className="flex items-center justify-end">
+                            <RowActionsMenu
                             items={[
-                              {
-                                label: user.role === "TAILOR" ? "Set Customer" : "Set Tailor",
-                                onSelect: () => void runSingle(user.id, user.role === "TAILOR" ? "to-customer" : "to-tailor"),
-                              },
-                              ...(user.role === "CUSTOMER"
+                              ...(canEdit
                                 ? [
                                     {
-                                      label: "Add Measurement",
-                                      onSelect: () => openAddMeasurement(user),
+                                      label: user.role === "TAILOR" ? "Set Customer" : "Set Tailor",
+                                      onSelect: () => void runSingle(user.id, user.role === "TAILOR" ? "to-customer" : "to-tailor"),
+                                    },
+                                    ...(user.role === "CUSTOMER"
+                                      ? [
+                                          {
+                                            label: "Add Measurement",
+                                            onSelect: () => openAddMeasurement(user),
+                                          },
+                                        ]
+                                      : []),
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: "Delete",
+                                      onSelect: () => void runSingle(user.id, "delete"),
+                                      destructive: true,
+                                      separatorBefore: canEdit,
                                     },
                                   ]
                                 : []),
-                              {
-                                label: "Delete",
-                                onSelect: () => void runSingle(user.id, "delete"),
-                                destructive: true,
-                                separatorBefore: true,
-                              },
                             ]}
                           />
                         </div>
                       </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

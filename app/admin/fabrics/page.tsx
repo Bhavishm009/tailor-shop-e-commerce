@@ -11,6 +11,7 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { Upload } from "lucide-react"
 import {
@@ -55,6 +56,10 @@ const initialForm = {
 }
 
 export default function AdminFabricsPage() {
+  const { can } = usePermissions()
+  const canAdd = can("fabrics", "add")
+  const canEdit = can("fabrics", "edit")
+  const canDelete = can("fabrics", "delete")
   const [fabrics, setFabrics] = useState<FabricRecord[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -185,7 +190,7 @@ export default function AdminFabricsPage() {
     <div className="p-4 md:p-8 space-y-6">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Fabric Rates</h1>
-        <Button onClick={openCreate}>Add Fabric</Button>
+        {canAdd ? <Button onClick={openCreate}>Add Fabric</Button> : null}
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -237,8 +242,10 @@ export default function AdminFabricsPage() {
                       <div className="flex justify-end">
                         <RowActionsMenu
                           items={[
-                            { label: "Edit", onSelect: () => openEdit(item) },
-                            { label: "Delete", onSelect: () => void onDelete(item.id), destructive: true, separatorBefore: true },
+                            ...(canEdit ? [{ label: "Edit", onSelect: () => openEdit(item) }] : []),
+                            ...(canDelete
+                              ? [{ label: "Delete", onSelect: () => void onDelete(item.id), destructive: true, separatorBefore: canEdit }]
+                              : []),
                           ]}
                         />
                       </div>

@@ -12,6 +12,7 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { isValidImageFile, uploadFile } from "@/lib/file-upload"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type BlogPost = {
   id: string
@@ -37,6 +38,8 @@ type BlogFormProps = {
 export function BlogForm({ blogId }: BlogFormProps) {
   const router = useRouter()
   const isEdit = Boolean(blogId)
+  const { can, loading: permsLoading } = usePermissions()
+  const canSave = can("blogs", isEdit ? "edit" : "add")
 
   const [loading, setLoading] = useState(isEdit)
   const [submitting, setSubmitting] = useState(false)
@@ -209,7 +212,7 @@ export function BlogForm({ blogId }: BlogFormProps) {
     }
   }
 
-  if (loading) {
+  if (loading || permsLoading) {
     return (
       <div className="p-8">
         <Card className="space-y-3 p-6">
@@ -217,6 +220,22 @@ export function BlogForm({ blogId }: BlogFormProps) {
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-10 w-full" />
           <Skeleton className="h-56 w-full" />
+        </Card>
+      </div>
+    )
+  }
+
+  if (!canSave) {
+    return (
+      <div className="p-8">
+        <Card className="p-6 space-y-4 max-w-lg">
+          <h1 className="text-xl font-bold">Access Restricted</h1>
+          <p className="text-sm text-muted-foreground">
+            You do not have permission to {isEdit ? "edit" : "create"} blog posts.
+          </p>
+          <Button type="button" variant="outline" asChild>
+            <Link href="/admin/blogs">Back to Blogs</Link>
+          </Button>
         </Card>
       </div>
     )
@@ -327,9 +346,11 @@ export function BlogForm({ blogId }: BlogFormProps) {
         </Card>
 
         <div className="flex items-center justify-center gap-3 mx-auto pt-2">
-          <Button type="submit" size="lg" className="min-w-40" disabled={submitting}>
-            {submitting ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Changes" : "Create Blog"}
-          </Button>
+          {canSave ? (
+            <Button type="submit" size="lg" className="min-w-40" disabled={submitting}>
+              {submitting ? <><Spinner className="mr-2" />Saving...</> : isEdit ? "Save Changes" : "Create Blog"}
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" size="lg" className="min-w-32" asChild>
             <Link href="/admin/blogs">Cancel</Link>
           </Button>

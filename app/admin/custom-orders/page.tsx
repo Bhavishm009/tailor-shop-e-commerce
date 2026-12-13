@@ -11,6 +11,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
@@ -96,6 +97,10 @@ const getStartOfWeek = (date: Date) => {
 
 export default function CustomOrdersPage() {
   const router = useRouter()
+  const { can } = usePermissions()
+  const canAdd = can("custom_orders", "add")
+  const canEdit = can("custom_orders", "edit")
+  const canAssign = can("tailor_assignments", "edit")
   const [orders, setOrders] = useState<CustomOrder[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -312,12 +317,14 @@ export default function CustomOrdersPage() {
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Custom Orders</h1>
-        <Button asChild>
-          <Link href="/admin/custom-orders/create">
-            <Plus className="mr-2 h-4 w-4" />
-            Create Order for Customer
-          </Link>
-        </Button>
+        {canAdd ? (
+          <Button asChild>
+            <Link href="/admin/custom-orders/create">
+              <Plus className="mr-2 h-4 w-4" />
+              Create Order for Customer
+            </Link>
+          </Button>
+        ) : null}
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -390,7 +397,7 @@ export default function CustomOrdersPage() {
           ) : null}
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canEdit ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
@@ -441,7 +448,7 @@ export default function CustomOrdersPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead>
+                    {canEdit ? <TableHead className="w-10"><input type="checkbox" checked={allPageSelected} onChange={toggleSelectAllPageRows} aria-label="Select all rows on current page" /></TableHead> : null}
                     <TableHead>Order</TableHead>
                     <TableHead>Customer</TableHead>
                     <TableHead>Service</TableHead>
@@ -459,7 +466,7 @@ export default function CustomOrdersPage() {
                       className={`cursor-pointer ${getStatusRowClass(order.status)}`}
                       onClick={() => router.push(`/admin/custom-orders/${order.id}`)}
                     >
-                      <TableCell><input type="checkbox" onClick={(event) => event.stopPropagation()} checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell>
+                      {canEdit ? <TableCell><input type="checkbox" onClick={(event) => event.stopPropagation()} checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell> : null}
                       <TableCell className="font-medium">{order.orderNumber}</TableCell>
                       <TableCell>
                         <div>
@@ -483,31 +490,33 @@ export default function CustomOrdersPage() {
                         <div className="flex items-center justify-end">
                           <RowActionsMenu
                             items={[
-                              ...getStatusOptionsForOrder(order).map((status) => ({
-                                label: `Set ${status}`,
-                                onSelect: async () => {
-                                  if (status === "ASSIGNED") {
-                                    await openAssignDialog(order.id)
-                                    return
-                                  }
-                                  setError("")
-                                  setSuccess("")
-                                  const ok = await updateOrderStatus(order, status)
-                                  if (!ok) {
-                                    setError("Failed to update custom order status.")
-                                    return
-                                  }
-                                  setSuccess("Custom order status updated.")
-                                  await loadOrders()
-                                },
-                                disabled: status === order.status,
-                              })),
-                              ...(order.status === "PENDING"
+                              ...(canEdit
+                                ? getStatusOptionsForOrder(order).map((status) => ({
+                                    label: `Set ${status}`,
+                                    onSelect: async () => {
+                                      if (status === "ASSIGNED") {
+                                        await openAssignDialog(order.id)
+                                        return
+                                      }
+                                      setError("")
+                                      setSuccess("")
+                                      const ok = await updateOrderStatus(order, status)
+                                      if (!ok) {
+                                        setError("Failed to update custom order status.")
+                                        return
+                                      }
+                                      setSuccess("Custom order status updated.")
+                                      await loadOrders()
+                                    },
+                                    disabled: status === order.status,
+                                  }))
+                                : []),
+                              ...(order.status === "PENDING" && canAssign
                                 ? [
                                     {
                                       label: "Assign Tailor",
                                       onSelect: () => void openAssignDialog(order.id),
-                                      separatorBefore: true,
+                                      separatorBefore: canEdit,
                                     },
                                   ]
                                 : []),

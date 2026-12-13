@@ -15,6 +15,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import {
   Table,
   TableBody,
@@ -68,6 +69,11 @@ const getStartOfWeek = (date: Date) => {
 
 export default function AdminBlogsPage() {
   const router = useRouter()
+  const { can } = usePermissions()
+  const canAdd = can("blogs", "add")
+  const canEdit = can("blogs", "edit")
+  const canDelete = can("blogs", "delete")
+  const canBulk = canEdit || canDelete
   const [posts, setPosts] = useState<BlogPost[]>([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState<string | null>(null)
@@ -346,9 +352,11 @@ export default function AdminBlogsPage() {
     <div className="p-2 md:p-8 space-y-8">
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Blog Listing</h1>
-        <Button asChild>
-          <Link href="/admin/blogs/new">Create Blog</Link>
-        </Button>
+        {canAdd ? (
+          <Button asChild>
+            <Link href="/admin/blogs/new">Create Blog</Link>
+          </Button>
+        ) : null}
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -448,21 +456,27 @@ export default function AdminBlogsPage() {
           </div>
         </ResponsiveFilterModal>
 
-        {selectedRowIds.length > 0 ? (
+        {selectedRowIds.length > 0 && canBulk ? (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border/70 bg-muted/25 px-3 py-2 text-sm">
             <div className="font-medium text-foreground">
               Selected: <span className="font-semibold">{selectedRowIds.length}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Button type="button" size="sm" variant="outline" onClick={() => void onBulkTogglePublish(true)} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "publish" ? "Publishing..." : "Publish Selected"}
-              </Button>
-              <Button type="button" size="sm" variant="outline" onClick={() => void onBulkTogglePublish(false)} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "unpublish" ? "Updating..." : "Unpublish Selected"}
-              </Button>
-              <Button type="button" size="sm" variant="destructive" onClick={() => void onBulkDelete()} disabled={bulkActionLoading !== null}>
-                {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
-              </Button>
+              {canEdit ? (
+                <>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void onBulkTogglePublish(true)} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "publish" ? "Publishing..." : "Publish Selected"}
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={() => void onBulkTogglePublish(false)} disabled={bulkActionLoading !== null}>
+                    {bulkActionLoading === "unpublish" ? "Updating..." : "Unpublish Selected"}
+                  </Button>
+                </>
+              ) : null}
+              {canDelete ? (
+                <Button type="button" size="sm" variant="destructive" onClick={() => void onBulkDelete()} disabled={bulkActionLoading !== null}>
+                  {bulkActionLoading === "delete" ? "Deleting..." : "Delete Selected"}
+                </Button>
+              ) : null}
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelectedRowIds([])} disabled={bulkActionLoading !== null}>
                 Clear Selection
               </Button>
@@ -489,37 +503,43 @@ export default function AdminBlogsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead className="w-10">
-                      <input
-                        type="checkbox"
-                        checked={allPageSelected}
-                        onChange={toggleSelectAllPageRows}
-                        aria-label="Select all rows on current page"
-                      />
-                    </TableHead>
+                    {canBulk ? (
+                      <TableHead className="w-10">
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={toggleSelectAllPageRows}
+                          aria-label="Select all rows on current page"
+                        />
+                      </TableHead>
+                    ) : null}
                     <TableHead>Blog</TableHead>
                     <TableHead>Category</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead>Created</TableHead>
-                    <TableHead className="text-right">Actions</TableHead>
+                    {canBulk ? <TableHead className="text-right">Actions</TableHead> : null}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {paginatedPosts.map((post) => (
                     <TableRow
                       key={post.id}
-                      className={`cursor-pointer ${getStatusRowClass(post.isPublished ? "ACTIVE" : "INACTIVE")}`}
-                      onClick={() => router.push(`/admin/blogs/${post.id}/edit`)}
+                      className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(post.isPublished ? "ACTIVE" : "INACTIVE")}`}
+                      onClick={() => {
+                        if (canEdit) router.push(`/admin/blogs/${post.id}/edit`)
+                      }}
                     >
-                      <TableCell>
-                        <input
-                          type="checkbox"
-                          checked={selectedRowIds.includes(post.id)}
-                          onClick={(event) => event.stopPropagation()}
-                          onChange={() => toggleRowSelection(post.id)}
-                          aria-label={`Select row for ${post.title}`}
-                        />
-                      </TableCell>
+                      {canBulk ? (
+                        <TableCell>
+                          <input
+                            type="checkbox"
+                            checked={selectedRowIds.includes(post.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            onChange={() => toggleRowSelection(post.id)}
+                            aria-label={`Select row for ${post.title}`}
+                          />
+                        </TableCell>
+                      ) : null}
                       <TableCell>
                         <div className="flex items-center gap-3">
                           {post.coverImage ? (
@@ -545,29 +565,39 @@ export default function AdminBlogsPage() {
                         <Badge variant={post.isPublished ? "default" : "secondary"}>{post.isPublished ? "Published" : "Draft"}</Badge>
                       </TableCell>
                       <TableCell>{new Date(post.createdAt).toLocaleDateString()}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center justify-end">
+                      {canBulk ? (
+                        <TableCell>
+                          <div className="flex items-center justify-end">
                           <RowActionsMenu
                             items={[
-                              {
-                                label: "Edit",
-                                onSelect: () => router.push(`/admin/blogs/${post.id}/edit`),
-                              },
-                              {
-                                label: post.isPublished ? "Unpublish" : "Publish",
-                                onSelect: () => void onTogglePublish(post),
-                              },
-                              {
-                                label: deletingId === post.id ? "Deleting..." : "Delete",
-                                onSelect: () => void onDeletePost(post.id),
-                                disabled: deletingId === post.id,
-                                destructive: true,
-                                separatorBefore: true,
-                              },
+                              ...(canEdit
+                                ? [
+                                    {
+                                      label: "Edit",
+                                      onSelect: () => router.push(`/admin/blogs/${post.id}/edit`),
+                                    },
+                                    {
+                                      label: post.isPublished ? "Unpublish" : "Publish",
+                                      onSelect: () => void onTogglePublish(post),
+                                    },
+                                  ]
+                                : []),
+                              ...(canDelete
+                                ? [
+                                    {
+                                      label: deletingId === post.id ? "Deleting..." : "Delete",
+                                      onSelect: () => void onDeletePost(post.id),
+                                      disabled: deletingId === post.id,
+                                      destructive: true,
+                                      separatorBefore: canEdit,
+                                    },
+                                  ]
+                                : []),
                             ]}
                           />
                         </div>
                       </TableCell>
+                      ) : null}
                     </TableRow>
                   ))}
                 </TableBody>

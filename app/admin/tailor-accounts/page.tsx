@@ -9,6 +9,7 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
+import { usePermissions } from "@/hooks/use-permissions"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
@@ -67,6 +68,8 @@ type TailorAccountsResponse = {
 }
 
 export default function AdminTailorAccountsPage() {
+  const { can } = usePermissions()
+  const canPay = can("tailor_payouts", "edit") || can("tailor_payouts", "add")
   const [data, setData] = useState<TailorAccountsResponse | null>(null)
   const [loading, setLoading] = useState(true)
   const [query, setQuery] = useState("")
@@ -435,25 +438,27 @@ export default function AdminTailorAccountsPage() {
                       <td className="px-3 py-2 text-right">Rs. {tailor.advancePaid.toFixed(2)}</td>
                       <td className="px-3 py-2 text-right font-medium">Rs. {tailor.pending.toFixed(2)}</td>
                       <td className="px-3 py-2">
-                        <div className="flex min-w-[220px] items-center gap-2">
-                          <Input
-                            type="number"
-                            min="1"
-                            step="1"
-                            value={advanceInputs[tailor.id] ?? ""}
-                            onChange={(event) =>
-                              setAdvanceInputs((prev) => ({ ...prev, [tailor.id]: event.target.value }))
-                            }
-                            placeholder="Advance amount"
-                          />
-                          <Button
-                            size="sm"
-                            onClick={() => void payAdvance(tailor)}
-                            disabled={actionLoadingId === `advance-${tailor.id}`}
-                          >
-                            {actionLoadingId === `advance-${tailor.id}` ? "Paying..." : "Pay"}
-                          </Button>
-                        </div>
+                        {canPay ? (
+                          <div className="flex min-w-[220px] items-center gap-2">
+                            <Input
+                              type="number"
+                              min="1"
+                              step="1"
+                              value={advanceInputs[tailor.id] ?? ""}
+                              onChange={(event) =>
+                                setAdvanceInputs((prev) => ({ ...prev, [tailor.id]: event.target.value }))
+                              }
+                              placeholder="Advance amount"
+                            />
+                            <Button
+                              size="sm"
+                              onClick={() => void payAdvance(tailor)}
+                              disabled={actionLoadingId === `advance-${tailor.id}`}
+                            >
+                              {actionLoadingId === `advance-${tailor.id}` ? "Paying..." : "Pay"}
+                            </Button>
+                          </div>
+                        ) : <span className="text-xs text-muted-foreground">View only</span>}
                       </td>
                     </tr>
                   ))}
@@ -501,24 +506,26 @@ export default function AdminTailorAccountsPage() {
                         <td className="px-3 py-2 text-right">Rs. {row.paidAmount.toFixed(2)}</td>
                         <td className="px-3 py-2 text-right font-medium">Rs. {row.pendingAmount.toFixed(2)}</td>
                         <td className="px-3 py-2">
-                          <div className="flex items-center gap-2 min-w-[210px]">
-                            <Input
-                              type="number"
-                              min="0"
-                              step="0.01"
-                              value={amountInputs[row.id] ?? ""}
-                              onChange={(event) =>
-                                setAmountInputs((prev) => ({ ...prev, [row.id]: event.target.value }))
-                              }
-                            />
-                            <Button
-                              size="sm"
-                              disabled={row.pendingAmount <= 0 || actionLoadingId === row.id}
-                              onClick={() => void payAmount(row)}
-                            >
-                              {actionLoadingId === row.id ? "Paying..." : "Pay"}
-                            </Button>
-                          </div>
+                          {canPay ? (
+                            <div className="flex items-center gap-2 min-w-[210px]">
+                              <Input
+                                type="number"
+                                min="0"
+                                step="0.01"
+                                value={amountInputs[row.id] ?? ""}
+                                onChange={(event) =>
+                                  setAmountInputs((prev) => ({ ...prev, [row.id]: event.target.value }))
+                                }
+                              />
+                              <Button
+                                size="sm"
+                                disabled={row.pendingAmount <= 0 || actionLoadingId === row.id}
+                                onClick={() => void payAmount(row)}
+                              >
+                                {actionLoadingId === row.id ? "Paying..." : "Pay"}
+                              </Button>
+                            </div>
+                          ) : <span className="text-xs text-muted-foreground">View only</span>}
                         </td>
                         <td className="px-3 py-2 text-xs text-muted-foreground">
                           {lastPayment ? `${new Date(lastPayment.createdAt).toLocaleDateString()} (Rs. ${lastPayment.amount.toFixed(2)})` : "-"}

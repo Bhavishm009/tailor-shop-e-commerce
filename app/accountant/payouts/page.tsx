@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
 import { toast } from "sonner"
 import { CheckCircle2, Search, Wallet } from "lucide-react"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type PayoutRow = {
   id: string
@@ -26,6 +27,8 @@ type PayoutRow = {
 }
 
 export default function AccountantPayoutsPage() {
+  const { can } = usePermissions()
+  const canEdit = can("tailor_payouts", "edit") || can("tailor_payouts", "add")
   const [rows, setRows] = useState<PayoutRow[]>([])
   const [loading, setLoading] = useState(true)
   const [statusFilter, setStatusFilter] = useState<string>("ALL")
@@ -121,19 +124,21 @@ export default function AccountantPayoutsPage() {
                 </p>
               </div>
 
-              <div className="flex flex-wrap gap-2">
-                {row.payoutStatus === "PENDING" && (
-                  <Button size="sm" variant="outline" onClick={() => void updatePayout(row.id, "APPROVED")}>
-                    Approve
-                  </Button>
-                )}
-                {row.payoutStatus !== "PAID" && (
-                  <Button size="sm" onClick={() => void updatePayout(row.id, "PAID")}>
-                    <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
-                    Mark Paid
-                  </Button>
-                )}
-              </div>
+              {canEdit ? (
+                <div className="flex flex-wrap gap-2">
+                  {row.payoutStatus === "PENDING" && (
+                    <Button size="sm" variant="outline" onClick={() => void updatePayout(row.id, "APPROVED")}>
+                      Approve
+                    </Button>
+                  )}
+                  {row.payoutStatus !== "PAID" && (
+                    <Button size="sm" onClick={() => void updatePayout(row.id, "PAID")}>
+                      <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                      Mark Paid
+                    </Button>
+                  )}
+                </div>
+              ) : null}
             </Card>
           ))}
         </div>
