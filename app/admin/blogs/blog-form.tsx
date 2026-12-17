@@ -258,7 +258,9 @@ export function BlogForm({ blogId }: BlogFormProps) {
         <Card className="p-6 space-y-4">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="blog-title" className="text-sm font-medium">Title</label>
+              <label htmlFor="blog-title" className="text-sm font-medium">
+                Title <span className="text-destructive">*</span>
+              </label>
               <Input id="blog-title" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Title" required />
             </div>
             <div className="space-y-1">

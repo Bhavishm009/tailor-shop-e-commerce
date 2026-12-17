@@ -33,8 +33,8 @@ export async function POST(request: Request) {
     const verification = await verifyAuthenticationResponse({
       response: body.response,
       expectedChallenge: challenge.challenge,
-      expectedOrigin: getExpectedOrigins(),
-      expectedRPID: getRpId(),
+      expectedOrigin: getExpectedOrigins(request),
+      expectedRPID: getRpId(request),
       authenticator: {
         credentialID: isoBase64URL.toBuffer(passkey.credential_id),
         credentialPublicKey: isoBase64URL.toBuffer(passkey.public_key),

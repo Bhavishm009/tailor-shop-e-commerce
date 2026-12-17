@@ -315,16 +315,23 @@ export default function CustomOrdersPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Custom Orders</h1>
-        {canAdd ? (
-          <Button asChild>
-            <Link href="/admin/custom-orders/create">
-              <Plus className="mr-2 h-4 w-4" />
-              Create Order for Customer
-            </Link>
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canEdit ? (
+            <Button variant="outline" asChild>
+              <Link href="/admin/custom-orders/scan">Scan QR (Receive)</Link>
+            </Button>
+          ) : null}
+          {canAdd ? (
+            <Button asChild>
+              <Link href="/admin/custom-orders/create">
+                <Plus className="mr-2 h-4 w-4" />
+                Create Order for Customer
+              </Link>
+            </Button>
+          ) : null}
+        </div>
       </div>
 
       <FeedbackToasts error={error} success={success} />
@@ -463,8 +470,12 @@ export default function CustomOrdersPage() {
                   {paginatedOrders.map((order) => (
                     <TableRow
                       key={order.id}
-                      className={`cursor-pointer ${getStatusRowClass(order.status)}`}
-                      onClick={() => router.push(`/admin/custom-orders/${order.id}`)}
+                      className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(order.status)}`}
+                      onClick={(e) => {
+                        if (!canEdit) return
+                        if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                        router.push(`/admin/custom-orders/${order.id}`)
+                      }}
                     >
                       {canEdit ? <TableCell><input type="checkbox" onClick={(event) => event.stopPropagation()} checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell> : null}
                       <TableCell className="font-medium">{order.orderNumber}</TableCell>

@@ -17,9 +17,11 @@ datasource db {
 
 enum UserRole {
   ADMIN
+  MANAGER
   ACCOUNTANT
   CUSTOMER_CARE
   TAILOR
+  CUTTER
   CUSTOMER
 }
 
@@ -110,7 +112,7 @@ enum TenantStatus {
 ////////////////////////////////////////////////////////////
 
 model Tenant {
-  id               String       @id @default(cuid())
+  id               String       @id @default(uuid(7))
   name             String
   slug             String       @unique
   plan             TenantPlan   @default(PRO)
@@ -131,16 +133,17 @@ model Tenant {
 }
 
 model User {
-  id           String   @id @default(cuid())
+  id           String   @id @default(uuid(7))
   tenantId     String?
   email        String   @unique
   name         String
   password     String
   role         UserRole @default(CUSTOMER)
   profileImage String?
-  phone        String?
-  dateOfBirth  DateTime?
-  notifyEmail  Boolean  @default(true)
+  phone              String?
+  dateOfBirth        DateTime?
+  mustChangePassword Boolean  @default(false)
+  notifyEmail        Boolean  @default(true)
   notifyPush   Boolean  @default(false)
   notifyOrders Boolean  @default(true)
   notifyOffers Boolean  @default(false)
@@ -178,7 +181,7 @@ model User {
 }
 
 model TailorProfile {
-  id              String   @id @default(cuid())
+  id              String   @id @default(uuid(7))
   userId          String   @unique
   bio             String?
   specializations String?
@@ -200,7 +203,7 @@ model TailorProfile {
 }
 
 model StitchingService {
-  id            String   @id @default(cuid())
+  id            String   @id @default(uuid(7))
   key           String   @unique
   category      String
   name          String
@@ -209,6 +212,7 @@ model StitchingService {
   measurementGuideImage String?
   customerPrice Float
   tailorRate    Float
+  cutterRate    Float    @default(0)
   isActive      Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
@@ -218,7 +222,7 @@ model StitchingService {
 }
 
 model FabricOption {
-  id               String   @id @default(cuid())
+  id               String   @id @default(uuid(7))
   name             String
   clothType        ClothType
   buyRatePerMeter  Float
@@ -234,7 +238,7 @@ model FabricOption {
 }
 
 model Address {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid(7))
   userId     String
   street     String
   city       String
@@ -252,7 +256,7 @@ model Address {
 }
 
 model Measurement {
-  id            String   @id @default(cuid())
+  id            String   @id @default(uuid(7))
   userId        String
   name          String
   isVerified    Boolean  @default(false)
@@ -278,7 +282,7 @@ model Measurement {
 }
 
 model Product {
-  id             String   @id @default(cuid())
+  id             String   @id @default(uuid(7))
   name           String
   slug           String?  @unique
   description    String?
@@ -329,7 +333,7 @@ model Product {
 }
 
 model ProductMaster {
-  id        String            @id @default(cuid())
+  id        String            @id @default(uuid(7))
   name      String
   slug      String
   type      ProductMasterType
@@ -353,7 +357,7 @@ model ProductMaster {
 }
 
 model ProductMasterSelection {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   productId String
   masterId  String
   createdAt DateTime @default(now())
@@ -367,7 +371,7 @@ model ProductMasterSelection {
 }
 
 model Faq {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   question  String
   answer    String
   category  String?
@@ -382,7 +386,7 @@ model Faq {
 }
 
 model ProductFaq {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   productId String
   faqId     String
   order     Int      @default(0)
@@ -397,7 +401,7 @@ model ProductFaq {
 }
 
 model BlogPost {
-  id                    String   @id @default(cuid())
+  id                    String   @id @default(uuid(7))
   title                 String
   slug                  String   @unique
   excerpt               String
@@ -423,7 +427,7 @@ model BlogPost {
 }
 
 model Order {
-  id            String        @id @default(cuid())
+  id            String        @id @default(uuid(7))
   customerId    String
   addressId     String
   orderNumber   String        @unique
@@ -447,7 +451,7 @@ model Order {
 }
 
 model OrderItem {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   orderId   String
   productId String
   quantity  Int
@@ -462,7 +466,7 @@ model OrderItem {
 }
 
 model StitchingOrder {
-  id               String      @id @default(cuid())
+  id               String      @id @default(uuid(7))
   customerId       String
   measurementId    String
   clothType        ClothType
@@ -484,6 +488,11 @@ model StitchingOrder {
   addressPostalCode String?
   addressCountry   String?
   notes            String?
+  cutterId         String?
+  cutterName       String?
+  cutAt            DateTime?
+  receivedBackAt   DateTime?
+  deliveryMethod   String      @default("PICKUP")
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   deliveredAt      DateTime?
@@ -501,7 +510,7 @@ model StitchingOrder {
 }
 
 model Assignment {
-  id               String    @id @default(cuid())
+  id               String    @id @default(uuid(7))
   stitchingOrderId String    @unique
   tailorId         String
   payoutRate       Float     @default(0)
@@ -523,7 +532,7 @@ model Assignment {
 }
 
 model Review {
-  id               String   @id @default(cuid())
+  id               String   @id @default(uuid(7))
   customerId       String
   tailorId         String
   tailorProfileId  String
@@ -544,7 +553,7 @@ model Review {
 }
 
 model ProductReview {
-  id         String   @id @default(cuid())
+  id         String   @id @default(uuid(7))
   productId  String
   customerId String
   orderId    String
@@ -567,7 +576,7 @@ model ProductReview {
 }
 
 model Payment {
-  id               String        @id @default(cuid())
+  id               String        @id @default(uuid(7))
   orderId          String?
   stitchingOrderId String?       @unique
   customerId       String
@@ -588,7 +597,7 @@ model Payment {
 }
 
 model Notification {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   userId    String
   title     String
   message   String
@@ -606,7 +615,7 @@ model Notification {
 }
 
 model PushSubscription {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   userId    String
   endpoint  String   @unique
   p256dh    String
@@ -621,7 +630,7 @@ model PushSubscription {
 }
 
 model OrderConversation {
-  id              String   @id @default(cuid())
+  id              String   @id @default(uuid(7))
   stitchingOrderId String  @unique
   customerId      String
   tailorId        String?
@@ -638,7 +647,7 @@ model OrderConversation {
 }
 
 model OrderMessage {
-  id             String         @id @default(cuid())
+  id             String         @id @default(uuid(7))
   conversationId String
   stitchingOrderId String
   senderId       String
@@ -658,7 +667,7 @@ model OrderMessage {
 }
 
 model ReturnComplaint {
-  id               String          @id @default(cuid())
+  id               String          @id @default(uuid(7))
   stitchingOrderId String
   raisedById       String
   messageId        String?         @unique
@@ -681,7 +690,7 @@ model ReturnComplaint {
 }
 
 model PermissionModule {
-  id          String   @id @default(cuid())
+  id          String   @id @default(uuid(7))
   key         String   @unique
   label       String
   description String   @default("")
@@ -691,7 +700,7 @@ model PermissionModule {
 }
 
 model RolePermission {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   tenantId  String   @default("GLOBAL")
   role      UserRole
   moduleKey String
@@ -707,7 +716,7 @@ model RolePermission {
 }
 
 model UserPermission {
-  id        String   @id @default(cuid())
+  id        String   @id @default(uuid(7))
   userId    String
   moduleKey String
   canView   Boolean  @default(false)

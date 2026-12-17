@@ -6,14 +6,14 @@ import { getRpId, getRpName } from "@/lib/passkey-config"
 import { issuePasskeyChallenge } from "@/lib/passkey-challenge-store"
 import { listUserPasskeys } from "@/lib/passkey-db"
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const { session, response } = await requireAuth()
     if (response || !session) return response
 
     const passkeys = await listUserPasskeys(session.user.id)
     const options = await generateRegistrationOptions({
-      rpID: getRpId(),
+      rpID: getRpId(request),
       rpName: getRpName(),
       userID: session.user.id,
       userName: session.user.email || `${session.user.id}@tailorhub.local`,

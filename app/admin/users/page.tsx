@@ -30,6 +30,15 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog"
+import { Check, Copy, MessageCircle } from "lucide-react"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { validateEmail, validateIndianMobile } from "@/lib/validation"
@@ -185,6 +194,19 @@ export default function UsersPage() {
   const [fabricOptions, setFabricOptions] = useState<FabricOption[]>([])
   const [loadingFabrics, setLoadingFabrics] = useState(false)
   const [newUserFormSubmitted, setNewUserFormSubmitted] = useState(false)
+  const [createdCredentials, setCreatedCredentials] = useState<{
+    name: string
+    email: string
+    phone: string
+    defaultPassword: string
+    loginUrl: string
+    embeddedLoginUrl: string
+    emailSent: boolean
+    whatsappUrl: string
+    whatsappSent: boolean
+    whatsappSender: string
+  } | null>(null)
+  const [copiedCredentials, setCopiedCredentials] = useState(false)
   const [measurementTargetUser, setMeasurementTargetUser] = useState<{ id: string; name: string } | null>(null)
   const [measurementForm, setMeasurementForm] = useState(createInitialMeasurementForm)
   const [newUser, setNewUser] = useState(createInitialUserForm)
@@ -214,7 +236,7 @@ export default function UsersPage() {
   const isNewUserNameValid = newUser.name.trim().length >= 2
   const isNewUserEmailValid = validateEmail(newUser.email)
   const isNewUserPhoneValid = validateIndianMobile(newUser.phone)
-  const isNewUserDobValid = Boolean(newUser.dateOfBirth)
+  const isNewUserDobValid = !newUser.dateOfBirth || !Number.isNaN(new Date(newUser.dateOfBirth).getTime())
   const isNewUserStreetValid = !newUser.addAddress || newUser.street.trim().length > 0
   const isNewUserCityValid = !newUser.addAddress || newUser.city.trim().length > 0
   const isNewUserStateValid = !newUser.addAddress || newUser.state.trim().length > 0
@@ -255,7 +277,7 @@ export default function UsersPage() {
 
   const loadUsers = async () => {
     try {
-      const response = await fetch("/api/admin/users", { cache: "no-store" })
+      const response = await fetch("/api/admin/users?role=CUSTOMER", { cache: "no-store" })
       if (!response.ok) {
         setUsers([])
         setError("Failed to load users.")
@@ -590,6 +612,8 @@ export default function UsersPage() {
     }
 
     setCreatingUser(true)
+    // Pre-open tab synchronously on user click so browser popup blocker allows WhatsApp Web auto-launch
+    const waWindow = typeof window !== "undefined" ? window.open("about:blank", "_blank") : null
 
     try {
       const measurementData = Object.entries(newUser.measurementValues).reduce<Record<string, number | string | null>>(
@@ -635,16 +659,63 @@ export default function UsersPage() {
 
       const data = (await response.json()) as {
         id?: string
+        name?: string
+        email?: string
+        phone?: string
         createdMeasurementId?: string | null
+        defaultPassword?: string
+        loginUrl?: string
+        embeddedLoginUrl?: string
+        emailSent?: boolean
+        whatsappUrl?: string
+        whatsappMobileUrl?: string
+        whatsappSent?: boolean
+        whatsappSender?: string
         error?: string
       }
 
       if (!response.ok) {
+        waWindow?.close()
         setError(data.error || "Failed to create customer.")
         return
       }
 
-      setSuccess("User added successfully.")
+      const isMobileDevice =
+        typeof navigator !== "undefined" && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)
+      const targetWhatsappUrl =
+        isMobileDevice ? (data.whatsappMobileUrl || data.whatsappUrl || "") : (data.whatsappUrl || data.whatsappMobileUrl || "")
+
+      if (targetWhatsappUrl && !data.whatsappSent && waWindow && !waWindow.closed) {
+        waWindow.location.href = targetWhatsappUrl
+        waWindow.focus()
+      } else if (waWindow && !waWindow.closed) {
+        waWindow.close()
+      }
+
+      setSuccess(
+        data.whatsappSent
+          ? "User added and credentials sent."
+          : data.emailSent
+            ? "User added, email sent, and WhatsApp opened in a new tab."
+            : "User added and WhatsApp opened in a new tab.",
+      )
+      if (data.defaultPassword) {
+        setCreatedCredentials({
+          name: data.name || newUser.name,
+          email: data.email || newUser.email,
+          phone: data.phone || newUser.phone,
+          defaultPassword: data.defaultPassword,
+          loginUrl: data.loginUrl || `${window.location.origin}/login`,
+          embeddedLoginUrl:
+            data.embeddedLoginUrl ||
+            `${window.location.origin}/login?email=${encodeURIComponent(data.email || newUser.email)}&password=${encodeURIComponent(data.defaultPassword)}`,
+          emailSent: Boolean(data.emailSent),
+          whatsappUrl: targetWhatsappUrl,
+          whatsappSent: Boolean(data.whatsappSent),
+          whatsappSender: data.whatsappSender || "9970538195",
+        })
+        setCopiedCredentials(false)
+      }
       if (
         newUser.role === "CUSTOMER" &&
         newUser.measurementEnabled &&
@@ -708,6 +779,9 @@ export default function UsersPage() {
       setIsAddCustomerOpen(false)
       await loadUsers()
     } finally {
+      if (waWindow && waWindow.location.href === "about:blank") {
+        waWindow.close()
+      }
       setCreatingUser(false)
     }
   }
@@ -840,10 +914,10 @@ export default function UsersPage() {
   return (
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
       <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl md:text-3xl font-bold">Users Listing</h1>
+        <h1 className="text-2xl md:text-3xl font-bold">Customers</h1>
         {canAdd ? (
           <Button type="button" onClick={() => setIsAddCustomerOpen(true)}>
-            Add User
+            Add Customer
           </Button>
         ) : null}
       </div>
@@ -1014,7 +1088,15 @@ export default function UsersPage() {
                 </TableHeader>
                 <TableBody>
                   {paginatedUsers.map((user) => (
-                    <TableRow key={user.id} className="cursor-pointer" onClick={() => router.push(`/admin/users/${user.id}`)}>
+                    <TableRow
+                      key={user.id}
+                      className={canEdit ? "cursor-pointer" : undefined}
+                      onClick={(e) => {
+                        if (!canEdit) return
+                        if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                        router.push(`/admin/users/${user.id}`)
+                      }}
+                    >
                       {canBulk ? (
                         <TableCell>
                           <input
@@ -1121,34 +1203,43 @@ export default function UsersPage() {
       >
         <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-0">
           <SheetHeader>
-            <SheetTitle>Add User</SheetTitle>
-            <SheetDescription>Create a customer, tailor, or admin account directly from the admin panel.</SheetDescription>
+            <SheetTitle>Add Customer</SheetTitle>
+            <SheetDescription>Create a customer account. Fields marked with * are required.</SheetDescription>
           </SheetHeader>
 
           <div className="grid grid-cols-1 gap-3 px-4 pb-4">
+            {error ? <p className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive">{error}</p> : null}
             <div className="space-y-1">
-              <label htmlFor="add-user-name" className="text-sm font-medium">Full Name</label>
+              <label htmlFor="add-user-name" className="text-sm font-medium">
+                Full Name <span className="text-destructive">*</span>
+              </label>
               <Input
                 id="add-user-name"
                 placeholder="Full name"
+                aria-invalid={!isNewUserNameValid && (Boolean(newUser.name) || newUserFormSubmitted)}
                 value={newUser.name}
                 onChange={(e) => setNewUser((prev) => ({ ...prev, name: e.target.value }))}
               />
             </div>
-            {!isNewUserNameValid && (newUser.name || newUserFormSubmitted) ? <p className="text-xs text-red-600">Name is too short</p> : null}
+            {!isNewUserNameValid && (newUser.name || newUserFormSubmitted) ? <p className="text-xs text-red-600">Name is required (min 2 characters)</p> : null}
             <div className="space-y-1">
-              <label htmlFor="add-user-email" className="text-sm font-medium">Email</label>
+              <label htmlFor="add-user-email" className="text-sm font-medium">
+                Email <span className="text-destructive">*</span>
+              </label>
               <Input
                 id="add-user-email"
                 type="email"
                 placeholder="Email"
+                aria-invalid={!isNewUserEmailValid && (Boolean(newUser.email) || newUserFormSubmitted)}
                 value={newUser.email}
                 onChange={(e) => setNewUser((prev) => ({ ...prev, email: e.target.value }))}
               />
             </div>
-            {!isNewUserEmailValid && (newUser.email || newUserFormSubmitted) ? <p className="text-xs text-red-600">Invalid email</p> : null}
+            {!isNewUserEmailValid && (newUser.email || newUserFormSubmitted) ? <p className="text-xs text-red-600">Valid email is required</p> : null}
             <div className="space-y-1">
-              <label htmlFor="add-user-phone" className="text-sm font-medium">Phone</label>
+              <label htmlFor="add-user-phone" className="text-sm font-medium">
+                Phone <span className="text-destructive">*</span>
+              </label>
               <PhoneInputWithContact
                 id="add-user-phone"
                 value={newUser.phone}
@@ -1161,13 +1252,15 @@ export default function UsersPage() {
               />
             </div>
             {!isNewUserPhoneValid && (newUser.phone || newUserFormSubmitted) ? (
-              <p className="text-xs text-red-600">Enter valid Indian mobile (starts with 6-9)</p>
+              <p className="text-xs text-red-600">Valid 10-digit Indian mobile is required (starts with 6-9)</p>
             ) : null}
             <div className="space-y-1">
-              <label htmlFor="add-user-role" className="text-sm font-medium">Role</label>
+              <label htmlFor="add-user-role" className="text-sm font-medium">
+                Role <span className="text-destructive">*</span>
+              </label>
               <select
                 id="add-user-role"
-                className="h-10 rounded-md border bg-background  w-full"
+                className="h-10 rounded-md border bg-background w-full px-3"
                 value={newUser.role}
                 onChange={(e) =>
                   setNewUser((prev) => ({ ...prev, role: e.target.value as "ADMIN" | "TAILOR" | "CUSTOMER" }))
@@ -1175,18 +1268,20 @@ export default function UsersPage() {
               >
                 <option value="CUSTOMER">Customer</option>
                 <option value="TAILOR">Tailor</option>
+                <option value="CUSTOMER_CARE">Customer Care</option>
+                <option value="ACCOUNTANT">Accountant</option>
                 <option value="ADMIN">Admin</option>
               </select>
             </div>
             <div className="space-y-1">
-              <label className="text-sm font-medium">Date Of Birth</label>
+              <label className="text-sm font-medium">Date Of Birth (Optional)</label>
               <DatePicker
                 value={newUser.dateOfBirth}
                 onChange={(value) => setNewUser((prev) => ({ ...prev, dateOfBirth: value }))}
                 placeholder="Date of birth"
               />
             </div>
-            {!isNewUserDobValid && newUserFormSubmitted ? <p className="text-xs text-red-600">Date of birth is required</p> : null}
+            {!isNewUserDobValid && newUserFormSubmitted ? <p className="text-xs text-red-600">Invalid date of birth</p> : null}
 
             {!newUser.addAddress ? (
               <div className="rounded-md border border-dashed p-3">
@@ -1555,13 +1650,108 @@ export default function UsersPage() {
             >
               Cancel
             </Button>
-            <Button type="button" size="lg" className="min-w-40" onClick={createUser} disabled={!canCreateUser}>
+            <Button type="button" size="lg" className="min-w-40" onClick={createUser} disabled={creatingUser}>
               {creatingUser ? <><Spinner className="mr-2" />Creating...</> : "Create User"}
             </Button>
             </div>
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      <Dialog
+        open={Boolean(createdCredentials)}
+        onOpenChange={(open) => {
+          if (!open) setCreatedCredentials(null)
+        }}
+      >
+        <DialogContent className="w-[calc(100vw-2rem)] sm:max-w-lg overflow-hidden bg-background">
+          <DialogHeader className="min-w-0">
+            <DialogTitle>User Credentials &amp; WhatsApp</DialogTitle>
+            <DialogDescription className="break-words">
+              {createdCredentials?.whatsappSent
+                ? `WhatsApp credentials were sent automatically from ${createdCredentials.whatsappSender} to ${createdCredentials.phone}.`
+                : `Share login details on WhatsApp (from ${createdCredentials?.whatsappSender || "9970538195"} to ${createdCredentials?.phone || ""}). User will be asked to change password on first login.`}
+            </DialogDescription>
+          </DialogHeader>
+          {createdCredentials ? (
+            <div className="min-w-0 w-full space-y-3 rounded-lg border bg-muted/40 p-3 text-sm">
+              <div className="min-w-0 space-y-1">
+                <span className="block text-xs text-muted-foreground">Normal Login URL</span>
+                <a
+                  href={createdCredentials.loginUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full break-all rounded border bg-background px-2 py-1 font-mono text-xs font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  {createdCredentials.loginUrl}
+                </a>
+              </div>
+              <div className="min-w-0 space-y-1">
+                <span className="block text-xs text-muted-foreground">Auto-Fill Login URL</span>
+                <a
+                  href={createdCredentials.embeddedLoginUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block w-full break-all rounded border bg-background px-2 py-1 font-mono text-xs font-medium text-primary underline-offset-2 hover:underline"
+                >
+                  {createdCredentials.embeddedLoginUrl}
+                </a>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-muted-foreground">Email Delivery</span>
+                <span className="text-xs font-medium">
+                  {createdCredentials.emailSent ? "Sent automatically" : "SMTP not configured"}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">Username / Email</span>
+                <span className="break-all font-mono text-xs font-medium">{createdCredentials.email}</span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">Default Password</span>
+                <span className="rounded bg-background px-2 py-0.5 font-mono text-xs font-semibold">
+                  {createdCredentials.defaultPassword}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-muted-foreground">User Phone</span>
+                <span className="font-mono text-xs">{createdCredentials.phone}</span>
+              </div>
+            </div>
+          ) : null}
+          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                if (!createdCredentials) return
+                const text = [
+                  `Quick Auto-Fill Login: ${createdCredentials.embeddedLoginUrl}`,
+                  `Normal Login URL: ${createdCredentials.loginUrl}`,
+                  `Email: ${createdCredentials.email}`,
+                  `Default Password: ${createdCredentials.defaultPassword}`,
+                ].join("\n")
+                navigator.clipboard?.writeText(text)
+                setCopiedCredentials(true)
+              }}
+            >
+              {copiedCredentials ? <Check className="mr-2 h-4 w-4" /> : <Copy className="mr-2 h-4 w-4" />}
+              {copiedCredentials ? "Copied" : "Copy Credentials"}
+            </Button>
+            {createdCredentials?.whatsappUrl ? (
+              <Button
+                type="button"
+                onClick={() => {
+                  window.open(createdCredentials.whatsappUrl, "_blank", "noopener,noreferrer")
+                }}
+              >
+                <MessageCircle className="mr-2 h-4 w-4" />
+                Send via WhatsApp
+              </Button>
+            ) : null}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Sheet
         open={isAddMeasurementOpen}

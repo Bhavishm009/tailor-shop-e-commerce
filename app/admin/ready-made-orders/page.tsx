@@ -378,7 +378,15 @@ export default function ReadyMadeOrdersPage() {
                 </TableHeader>
                 <TableBody>
                   {paginatedOrders.map((order) => (
-                    <TableRow key={order.id} className={getStatusRowClass(order.status)}>
+                    <TableRow
+                      key={order.id}
+                      className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(order.status)}`}
+                      onClick={(e) => {
+                        if (!canEdit) return
+                        if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                        router.push(`/admin/ready-made-orders/${order.id}`)
+                      }}
+                    >
                       {canEdit ? <TableCell><input type="checkbox" checked={selectedRowIds.includes(order.id)} onChange={() => toggleRowSelection(order.id)} aria-label={`Select row for ${order.orderNumber}`} /></TableCell> : null}
                       <TableCell className="font-medium">{order.orderNumber}</TableCell>
                       <TableCell>

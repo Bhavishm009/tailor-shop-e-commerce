@@ -344,7 +344,7 @@ function AdminPermissionsInner() {
           </DialogHeader>
           <form onSubmit={handleAddPermission} className="space-y-4">
             <div className="space-y-1.5">
-              <Label htmlFor="perm-label">Permission Name</Label>
+              <Label htmlFor="perm-label">Permission Name <span className="text-destructive">*</span></Label>
               <Input
                 id="perm-label"
                 value={newLabel}
@@ -364,7 +364,7 @@ function AdminPermissionsInner() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="perm-key">Module Key</Label>
+              <Label htmlFor="perm-key">Module Key <span className="text-destructive">*</span></Label>
               <Input
                 id="perm-key"
                 value={newKey}

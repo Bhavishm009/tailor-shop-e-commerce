@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
-import { createOrderNotification } from "@/lib/notifications"
+import { notifyOrderLifecycle } from "@/lib/order-notifications"
 
 type TailorStatus = "STITCHING" | "COMPLETED"
 
@@ -62,15 +62,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return order
     })
 
-    await createOrderNotification({
-      userId: assignment.stitchingOrder.customerId,
-      title: "Custom order progress updated",
-      message: `Your ${assignment.stitchingOrder.stitchingService} order is now ${body.status}.`,
+    const orderCode = `ST-${id.slice(-6).toUpperCase()}`
+    const siteUrl = new URL(request.url).origin
+    const notifyResult = await notifyOrderLifecycle({
       type: "CUSTOM_ORDER_STATUS_UPDATED",
-      link: "/customer/orders",
+      title: `Order ${orderCode} marked ${body.status}`,
+      message: `${assignment.stitchingOrder.stitchingService} (${orderCode}) stage updated to ${body.status}.`,
+      targetUserIds: [assignment.stitchingOrder.customerId, session.user.id],
+      includeStaff: true,
+      link: `/customer/orders/custom/${id}`,
+      siteUrl,
     })
 
-    return NextResponse.json(updated)
+    return NextResponse.json({
+      ...updated,
+      whatsappLinks: notifyResult.whatsappLinks,
+    })
   } catch (error) {
     console.error("[tailor/orders/status]", error)
     return NextResponse.json({ error: "Failed to update order status" }, { status: 500 })

@@ -229,7 +229,15 @@ export default function AdminFabricsPage() {
               </TableHeader>
               <TableBody>
                 {filtered.map((item) => (
-                  <TableRow key={item.id} className={getStatusRowClass(item.isActive ? "ACTIVE" : "INACTIVE")}>
+                  <TableRow
+                    key={item.id}
+                    className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(item.isActive ? "ACTIVE" : "INACTIVE")}`}
+                    onClick={(e) => {
+                      if (!canEdit) return
+                      if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                      openEdit(item)
+                    }}
+                  >
                     <TableCell className="font-medium">{item.name}</TableCell>
                     <TableCell>{item.clothType}</TableCell>
                     <TableCell>Rs. {item.buyRatePerMeter.toFixed(2)}</TableCell>
@@ -267,7 +275,9 @@ export default function AdminFabricsPage() {
 
           <form className="space-y-4 px-4 pb-4" onSubmit={onSubmit}>
             <div className="space-y-1">
-              <label htmlFor="fabric-name" className="text-sm font-medium">Fabric Name</label>
+              <label htmlFor="fabric-name" className="text-sm font-medium">
+                Fabric Name <span className="text-destructive">*</span>
+              </label>
               <Input id="fabric-name" value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Fabric name" required />
             </div>
             <div className="space-y-1">
@@ -284,15 +294,21 @@ export default function AdminFabricsPage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label htmlFor="fabric-buy-rate" className="text-sm font-medium">Buy Rate Per Meter</label>
+                <label htmlFor="fabric-buy-rate" className="text-sm font-medium">
+                  Buy Rate Per Meter <span className="text-destructive">*</span>
+                </label>
                 <Input id="fabric-buy-rate" value={form.buyRatePerMeter} onChange={(e) => setForm((prev) => ({ ...prev, buyRatePerMeter: e.target.value }))} type="number" min="0" step="0.01" placeholder="Buy rate per meter" required />
               </div>
               <div className="space-y-1">
-                <label htmlFor="fabric-sell-rate" className="text-sm font-medium">Sell Rate Per Meter</label>
+                <label htmlFor="fabric-sell-rate" className="text-sm font-medium">
+                  Sell Rate Per Meter <span className="text-destructive">*</span>
+                </label>
                 <Input id="fabric-sell-rate" value={form.sellRatePerMeter} onChange={(e) => setForm((prev) => ({ ...prev, sellRatePerMeter: e.target.value }))} type="number" min="0" step="0.01" placeholder="Sell rate per meter" required />
               </div>
               <div className="space-y-1">
-                <label htmlFor="fabric-stock-meters" className="text-sm font-medium">Stock (Meters)</label>
+                <label htmlFor="fabric-stock-meters" className="text-sm font-medium">
+                  Stock (Meters) <span className="text-destructive">*</span>
+                </label>
                 <Input id="fabric-stock-meters" value={form.stockMeters} onChange={(e) => setForm((prev) => ({ ...prev, stockMeters: e.target.value }))} type="number" min="0" step="0.01" placeholder="Stock in meters" required />
               </div>
             </div>

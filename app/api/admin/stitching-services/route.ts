@@ -86,21 +86,29 @@ export async function POST(request: Request) {
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
       tailorRate?: number
+      cutterRate?: number
       isActive?: boolean
     }
 
     const name = body.name?.trim()
     const category = body.category?.trim()
-    const key = normalizeKey(body.key?.trim() || name || "")
+    const baseKey = normalizeKey(body.key?.trim() || name || "service") || "service"
+    let key = baseKey
+    let suffix = 2
+    while (await db.stitchingService.findUnique({ where: { key }, select: { id: true } })) {
+      key = `${baseKey}-${suffix}`
+      suffix += 1
+    }
     const customerPrice = Number(body.customerPrice)
     const tailorRate = Number(body.tailorRate)
+    const cutterRate = Number.isFinite(Number(body.cutterRate)) ? Number(body.cutterRate) : 0
     const measurementType = body.measurementType && MEASUREMENT_TYPES.includes(body.measurementType as (typeof MEASUREMENT_TYPES)[number])
       ? body.measurementType
       : "CUSTOM"
     const measurementFields = normalizeMeasurementFields(body.measurementFields)
 
-    if (!name || !category || !key || Number.isNaN(customerPrice) || Number.isNaN(tailorRate) || measurementFields.length === 0) {
-      return NextResponse.json({ error: "Invalid input data" }, { status: 400 })
+    if (!name || !category || Number.isNaN(customerPrice) || Number.isNaN(tailorRate)) {
+      return NextResponse.json({ error: "Category, service name, customer price, and tailor rate are required." }, { status: 400 })
     }
 
     const created = await db.stitchingService.create({
@@ -113,6 +121,7 @@ export async function POST(request: Request) {
         measurementFields,
         customerPrice,
         tailorRate,
+        cutterRate,
         isActive: typeof body.isActive === "boolean" ? body.isActive : true,
       },
     })

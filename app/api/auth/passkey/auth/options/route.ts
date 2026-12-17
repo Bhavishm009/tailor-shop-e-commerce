@@ -3,10 +3,10 @@ import { generateAuthenticationOptions } from "@simplewebauthn/server"
 import { getRpId } from "@/lib/passkey-config"
 import { issuePasskeyChallenge } from "@/lib/passkey-challenge-store"
 
-export async function POST() {
+export async function POST(request: Request) {
   try {
     const options = await generateAuthenticationOptions({
-      rpID: getRpId(),
+      rpID: getRpId(request),
       userVerification: "preferred",
       allowCredentials: [],
     })

@@ -62,6 +62,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
       tailorRate?: number
+      cutterRate?: number
       isActive?: boolean
     }
 
@@ -92,6 +93,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             : existing.measurementFields ?? undefined,
         customerPrice: typeof body.customerPrice === "number" ? body.customerPrice : existing.customerPrice,
         tailorRate: typeof body.tailorRate === "number" ? body.tailorRate : existing.tailorRate,
+        cutterRate: typeof body.cutterRate === "number" && Number.isFinite(body.cutterRate) ? body.cutterRate : existing.cutterRate,
         isActive: typeof body.isActive === "boolean" ? body.isActive : existing.isActive,
       },
     })

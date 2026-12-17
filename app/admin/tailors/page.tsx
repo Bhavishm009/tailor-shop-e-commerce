@@ -532,7 +532,15 @@ export default function TailorsPage() {
                 </TableHeader>
                 <TableBody>
                   {paginatedTailors.map((tailor) => (
-                    <TableRow key={tailor.id} className={getStatusRowClass(tailor.isActive ? "ACTIVE" : "INACTIVE")}>
+                    <TableRow
+                      key={tailor.id}
+                      className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(tailor.isActive ? "ACTIVE" : "INACTIVE")}`}
+                      onClick={(e) => {
+                        if (!canEdit) return
+                        if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                        openSpecsDialog(tailor)
+                      }}
+                    >
                       {canBulk ? (
                         <TableCell>
                           <input type="checkbox" checked={selectedRowIds.includes(tailor.id)} onChange={() => toggleRowSelection(tailor.id)} aria-label={`Select row for ${tailor.name}`} />

@@ -79,3 +79,91 @@ export async function sendBirthdayWishEmail(email: string, name: string) {
     html: `<p>Happy Birthday <strong>${name}</strong>!</p><p>Wishing you a wonderful day from Team TailorHub.</p>`,
   })
 }
+
+export async function sendUserCredentialsEmail(params: {
+  to: string
+  name: string
+  defaultPassword: string
+  loginUrl: string
+  embeddedLoginUrl: string
+}) {
+  const smtpConfig = getSmtpConfig()
+  if (!smtpConfig) {
+    console.info(`[auth/credentials] SMTP not configured for ${params.to}`)
+    return false
+  }
+
+  const text = [
+    `Hello ${params.name},`,
+    ``,
+    `Your TailorHub account has been created.`,
+    `Quick Auto-Fill Login: ${params.embeddedLoginUrl}`,
+    `Normal Login URL: ${params.loginUrl}`,
+    `Username / Email: ${params.to}`,
+    `Default Password: ${params.defaultPassword}`,
+    ``,
+    `You will be asked to change your default password on your first login (or you can skip for later).`,
+  ].join("\n")
+
+  const html = `
+    <p>Hello <strong>${params.name}</strong>,</p>
+    <p>Your TailorHub account has been created.</p>
+    <ul>
+      <li><strong>Quick Auto-Fill Login:</strong> <a href="${params.embeddedLoginUrl}">Click here to open login with email &amp; password filled</a></li>
+      <li><strong>Normal Login URL:</strong> <a href="${params.loginUrl}">${params.loginUrl}</a></li>
+      <li><strong>Username / Email:</strong> ${params.to}</li>
+      <li><strong>Default Password:</strong> <code>${params.defaultPassword}</code></li>
+    </ul>
+    <p>You will be asked to change your default password on your first login (or you can skip for later).</p>
+  `
+
+  return sendEmail({
+    to: params.to,
+    subject: "Your TailorHub Login Credentials",
+    text,
+    html,
+  })
+}
+
+export async function sendOrderUpdateEmail(params: {
+  to: string
+  name?: string | null
+  subject: string
+  title: string
+  message: string
+  orderUrl?: string
+}) {
+  const smtpConfig = getSmtpConfig()
+  if (!smtpConfig) {
+    console.info(`[order/email] SMTP not configured for ${params.to}: ${params.subject}`)
+    return false
+  }
+
+  const greeting = params.name ? `Hello ${params.name},` : "Hello,"
+  const text = [
+    greeting,
+    "",
+    params.title,
+    params.message,
+    params.orderUrl ? `\nView Order: ${params.orderUrl}` : "",
+    "",
+    "- TailorHub",
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  const html = `
+    <p>${greeting}</p>
+    <h3>${params.title}</h3>
+    <p>${params.message}</p>
+    ${params.orderUrl ? `<p><a href="${params.orderUrl}">View Order Details</a></p>` : ""}
+    <p>- TailorHub</p>
+  `
+
+  return sendEmail({
+    to: params.to,
+    subject: params.subject,
+    text,
+    html,
+  })
+}

@@ -47,7 +47,20 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Custom order not found" }, { status: 404 })
     }
 
-    return NextResponse.json(order)
+    const service = await db.stitchingService.findFirst({
+      where: {
+        OR: [{ key: order.serviceKey || "" }, { name: order.stitchingService }],
+      },
+      select: {
+        tailorRate: true,
+        cutterRate: true,
+      },
+    })
+
+    return NextResponse.json({
+      ...order,
+      serviceRates: service || { tailorRate: 0, cutterRate: 0 },
+    })
   } catch (error) {
     console.error("[admin/custom-orders/id/get]", error)
     return NextResponse.json({ error: "Failed to load custom order details" }, { status: 500 })

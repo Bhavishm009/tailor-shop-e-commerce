@@ -243,7 +243,22 @@ export default function OrdersPage() {
                         <p className="font-semibold">{order.stitchingService}</p>
                         <p className="text-sm text-muted-foreground">Tailor: {order.assignment?.tailor?.name || "Waiting for assignment"}</p>
                       </div>
-                      <Badge className={statusColors[order.status]}>{statusLabels[order.status]}</Badge>
+                      <div className="flex items-center gap-2">
+                        {order.status !== "PENDING" && order.status !== "CANCELLED" ? (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              router.push(`/customer/orders/custom/${order.id}/invoice`)
+                            }}
+                          >
+                            Invoice
+                          </Button>
+                        ) : null}
+                        <Badge className={statusColors[order.status]}>{statusLabels[order.status]}</Badge>
+                      </div>
                     </div>
                   </Card>
                 ))

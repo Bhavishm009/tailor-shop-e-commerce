@@ -269,8 +269,13 @@ export default function CustomerCustomOrderDetailPage() {
             <h1 className="text-2xl md:text-3xl font-bold">Order ST-{order.id.slice(-6).toUpperCase()}</h1>
             <p className="text-sm text-muted-foreground mt-1">Created {new Date(order.createdAt).toLocaleString()}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge className={statusTone[order.status]}>{statusLabel[order.status]}</Badge>
+            {order.status !== "PENDING" && order.status !== "CANCELLED" ? (
+              <Button variant="default" asChild>
+                <Link href={`/customer/orders/custom/${order.id}/invoice`}>View / Print Invoice</Link>
+              </Button>
+            ) : null}
             <Button variant="outline" onClick={onDownloadBill} disabled={downloading}>
               <Download className="mr-2 h-4 w-4" />
               {downloading ? "Generating..." : "Download Bill"}

@@ -19,20 +19,24 @@ export async function GET() {
 
     await ensureDefaultPermissions("GLOBAL")
 
-    const [modules, admin, accountant, customerCare, tailor, customer] = await Promise.all([
+    const [modules, admin, manager, accountant, customerCare, tailor, cutter, customer] = await Promise.all([
       getPermissionModules(),
       getPermissionsForRole("ADMIN", "GLOBAL"),
+      getPermissionsForRole("MANAGER", "GLOBAL"),
       getPermissionsForRole("ACCOUNTANT", "GLOBAL"),
       getPermissionsForRole("CUSTOMER_CARE", "GLOBAL"),
       getPermissionsForRole("TAILOR", "GLOBAL"),
+      getPermissionsForRole("CUTTER", "GLOBAL"),
       getPermissionsForRole("CUSTOMER", "GLOBAL"),
     ])
 
     const matrix: Record<AppRole, Record<string, PermissionFlags>> = {
       ADMIN: admin,
+      MANAGER: manager,
       ACCOUNTANT: accountant,
       CUSTOMER_CARE: customerCare,
       TAILOR: tailor,
+      CUTTER: cutter,
       CUSTOMER: customer,
     }
 

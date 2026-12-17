@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
 import QRCode from "qrcode"
-import { jsPDF } from "jspdf"
+import { downloadSlipAsPdf, type SlipExportConfig } from "@/lib/slip-export"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -14,6 +14,7 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { OrderChatPanel } from "@/components/order-chat-panel"
 import { ContactActions } from "@/components/contact-actions"
 import { SearchableSelect } from "@/components/ui/searchable-select"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type AdminOrderDetail = {
   id: string
@@ -136,6 +137,11 @@ function blobToDataUrl(blob: Blob) {
 }
 
 export default function AdminCustomOrderDetailPage() {
+  const { can } = usePermissions()
+  const canViewCustomerInvoice = can("slip_customer_invoice", "view")
+  const canViewCutterSlip = can("slip_cutter", "view")
+  const canViewTailorSlip = can("slip_tailor", "view")
+  const canViewAnySlip = canViewCustomerInvoice || canViewCutterSlip || canViewTailorSlip
   const params = useParams<{ id: string }>()
   const orderId = typeof params?.id === "string" ? params.id : ""
   const [order, setOrder] = useState<AdminOrderDetail | null>(null)
@@ -262,136 +268,122 @@ export default function AdminCustomOrderDetailPage() {
     }
   }
 
-  const onDownloadCustomerReceipt = async () => {
-    if (!order) return
-    const doc = new jsPDF()
-    let y = 16
-    const logo = await getLogoDataUrl()
-    if (logo) doc.addImage(logo, "PNG", 14, 10, 18, 18)
-
-    doc.setFontSize(18)
-    doc.text("Customer Receipt", 38, 20)
-    doc.setFontSize(10)
-    doc.text(`Order: ${code}`, 14, 34)
-    doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, 40)
-    doc.text(`Status: ${order.status}`, 14, 46)
-
-    y = 56
-    doc.setFontSize(12)
-    doc.text("Customer Details", 14, y)
-    y += 6
-    doc.setFontSize(10)
-    doc.text(`Name: ${order.customer.name}`, 14, y); y += 5
-    doc.text(`Email: ${order.customer.email}`, 14, y); y += 5
-    doc.text(`Phone: ${order.contactPhone || order.customer.phone || "-"}`, 14, y); y += 5
-    doc.text(`Address: ${formatAddress(order) || "-"}`, 14, y, { maxWidth: 180 }); y += 12
-
-    doc.setFontSize(12)
-    doc.text("Bill Table", 14, y); y += 6
-    doc.setFontSize(10)
-    doc.text("Particular", 16, y)
-    doc.text("Amount (Rs.)", 170, y, { align: "right" })
-    y += 2
-    doc.line(14, y, 196, y)
-    y += 6
-    doc.text(`${order.stitchingService} (${order.clothType})`, 16, y)
-    doc.text((order.stitchingPrice ?? order.price).toFixed(2), 170, y, { align: "right" })
-    y += 6
-    doc.text(`Cloth ${order.clothSource === "FROM_US" ? `(From TailorHub${order.clothName ? ` - ${order.clothName}` : ""})` : "(Own Cloth)"}`, 16, y)
-    doc.text((order.clothPrice ?? 0).toFixed(2), 170, y, { align: "right" })
-    y += 6
-    doc.text("Advance Received", 16, y)
-    doc.text(customerAdvance.toFixed(2), 170, y, { align: "right" })
-    y += 6
-    doc.line(14, y, 196, y)
-    y += 6
-    doc.setFont("helvetica", "bold")
-    doc.text("Balance Due", 16, y)
-    doc.text(customerBalance.toFixed(2), 170, y, { align: "right" })
-    doc.setFont("helvetica", "normal")
-    y += 10
-
-    if (qrCodeUrl) {
-      doc.setFontSize(10)
-      doc.text("Scan QR to open order", 140, y - 2)
-      doc.addImage(qrCodeUrl, "PNG", 140, y, 50, 50)
-    }
-    y += 56
-
-    if (measurementItems.length > 0) {
-      doc.setFontSize(12)
-      doc.text("Measurements", 14, y); y += 6
-      doc.setFontSize(10)
-      for (const item of measurementItems) {
-        if (y > 275) { doc.addPage(); y = 20 }
-        doc.text(`${item.label}: ${item.value}`, 14, y)
-        y += 5
+  const buildSlipConfig = (type: "CUSTOMER" | "CUTTER" | "TAILOR"): SlipExportConfig | null => {
+    if (!order) return null
+    const orderDate = new Date(order.createdAt).toLocaleDateString()
+    if (type === "CUSTOMER") {
+      return {
+        type: "INVOICE",
+        orderCode: code,
+        qrDataUrl: qrCodeUrl,
+        metaLeft: `Invoice No : ${code}`,
+        metaMid: `Invoice Date : ${orderDate}`,
+        metaRight: `Status : ${order.status}`,
+        leftBoxTitle: "BILL TO",
+        leftBoxLines: [
+          order.contactName || order.customer.name,
+          order.contactPhone || order.customer.phone || "-",
+          order.customer.email || "-",
+        ],
+        rightBoxTitle: "DELIVERY / PICKUP",
+        rightBoxLines: [
+          formatAddress(order) || "Direct Studio Pickup",
+        ],
+        columns: [
+          { label: "QTY", widthRatio: 0.1 },
+          { label: "DESCRIPTION", widthRatio: 0.5 },
+          { label: "UNIT PRICE", widthRatio: 0.2, align: "right" },
+          { label: "TOTAL", widthRatio: 0.2, align: "right" },
+        ],
+        rows: [
+          [
+            "1",
+            `${order.stitchingService} (Custom Stitching)`,
+            `Rs. ${(order.stitchingPrice ?? order.price).toFixed(2)}`,
+            `Rs. ${(order.stitchingPrice ?? order.price).toFixed(2)}`,
+          ],
+          (order.clothPrice ?? 0) > 0
+            ? [
+                "1",
+                `Fabric: ${order.clothName || order.clothType}`,
+                `Rs. ${(order.clothPrice ?? 0).toFixed(2)}`,
+                `Rs. ${(order.clothPrice ?? 0).toFixed(2)}`,
+              ]
+            : ["1", `Cloth Type: ${order.clothType} (${order.clothSource})`, "Rs. 0.00", "Rs. 0.00"],
+        ],
+        footerLeftTitle: "Thank You",
+        totals: [
+          { label: "SUB TOTAL", value: `Rs. ${order.price.toFixed(2)}` },
+          { label: "ADVANCE PAID", value: `Rs. ${customerAdvance.toFixed(2)}` },
+          { label: "BALANCE DUE", value: `Rs. ${customerBalance.toFixed(2)}`, bold: true },
+        ],
       }
     }
 
-    doc.save(`customer-receipt-${code}.pdf`)
+    const measurementRows = measurementItems.map((m, idx) => [
+      String(idx + 1),
+      m.label,
+      String(m.value),
+      "in",
+    ])
+
+    if (type === "CUTTER") {
+      return {
+        type: "CUTTER SLIP",
+        orderCode: code,
+        qrDataUrl: qrCodeUrl,
+        metaLeft: `Slip No : ${code}`,
+        metaMid: `Date : ${orderDate}`,
+        metaRight: `Status : ${order.status}`,
+        leftBoxTitle: "GARMENT & FABRIC",
+        leftBoxLines: [
+          order.stitchingService,
+          `Cloth: ${order.clothName || order.clothType} (${order.clothSource})`,
+          `Customer Ref: ${order.contactName || order.customer.name}`,
+        ],
+        rightBoxTitle: "CUTTING INSTRUCTIONS",
+        rightBoxLines: [order.measurement?.notes || order.notes || "Standard atelier cutting fit."],
+        columns: [
+          { label: "SR", widthRatio: 0.1 },
+          { label: "MEASUREMENT", widthRatio: 0.5 },
+          { label: "VALUE", widthRatio: 0.22, align: "right" },
+          { label: "UNIT", widthRatio: 0.18, align: "right" },
+        ],
+        rows: measurementRows,
+        footerLeftSub: "Step 1: Cutter Scan Required First  •  Cutter Sign: __________________",
+      }
+    }
+
+    return {
+      type: "TAILOR SLIP",
+      orderCode: code,
+      qrDataUrl: qrCodeUrl,
+      metaLeft: `Slip No : ${code}`,
+      metaMid: `Date : ${orderDate}`,
+      metaRight: `Tailor : ${order.assignment?.tailor?.name || "Scan QR"}`,
+      leftBoxTitle: "STITCHING JOB",
+      leftBoxLines: [
+        order.stitchingService,
+        `Cloth: ${order.clothName || order.clothType}`,
+        `Customer Ref: ${order.contactName || order.customer.name}`,
+      ],
+      rightBoxTitle: "STITCHING NOTES",
+      rightBoxLines: [order.notes || order.measurement?.notes || "Follow standard finishing checklist."],
+      columns: [
+        { label: "SR", widthRatio: 0.1 },
+        { label: "MEASUREMENT", widthRatio: 0.5 },
+        { label: "VALUE", widthRatio: 0.22, align: "right" },
+        { label: "UNIT", widthRatio: 0.18, align: "right" },
+      ],
+      rows: measurementRows,
+      footerLeftSub: "Step 2: Tailor Scan After Cutter  •  Tailor Sign: __________________",
+    }
   }
 
-  const onDownloadTailorReceipt = async () => {
-    if (!order) return
-    const doc = new jsPDF()
-    let y = 16
-    const logo = await getLogoDataUrl()
-    const admin = await getAdminContactBlock()
-    if (logo) doc.addImage(logo, "PNG", 14, 10, 18, 18)
-
-    doc.setFontSize(18)
-    doc.text("Tailor Job Slip", 38, 20)
-    doc.setFontSize(10)
-    doc.text(`Order: ${code}`, 14, 34)
-    doc.text(`Date: ${new Date().toLocaleDateString()}`, 14, 40)
-    doc.text(`Tailor: ${order.assignment?.tailor?.name || "-"}`, 14, 46)
-
-    y = 56
-    doc.setFontSize(12)
-    doc.text("Work Details", 14, y); y += 6
-    doc.setFontSize(10)
-    doc.text(`Customer Name: ${order.customer.name}`, 14, y); y += 5
-    doc.text(`Service: ${order.stitchingService}`, 14, y); y += 5
-    doc.text(`Cloth Type: ${order.clothType}`, 14, y); y += 5
-    doc.text(`Cloth Source: ${order.clothSource === "FROM_US" ? `From TailorHub${order.clothName ? ` (${order.clothName})` : ""}` : "Own Cloth"}`, 14, y); y += 5
-    doc.text(`Status: ${order.status}`, 14, y); y += 8
-
-    doc.setFontSize(12)
-    doc.text("Tailor Payout", 14, y); y += 6
-    doc.setFontSize(10)
-    doc.text(`Total Payout: Rs. ${tailorPayout.toFixed(2)}`, 14, y); y += 5
-    doc.text(`Paid: Rs. ${payoutPaid.toFixed(2)}`, 14, y); y += 5
-    doc.text(`Due: Rs. ${payoutDue.toFixed(2)}`, 14, y); y += 8
-    doc.text(`Customer Advance: Rs. ${customerAdvance.toFixed(2)}`, 14, y); y += 8
-
-    doc.setFontSize(12)
-    doc.text("Admin Contact", 14, y); y += 6
-    doc.setFontSize(10)
-    doc.text(`Name: ${admin.name || "-"}`, 14, y); y += 5
-    doc.text(`Phone: ${admin.phone || "-"}`, 14, y); y += 5
-    doc.text(`Email: ${admin.email || "-"}`, 14, y); y += 5
-    doc.text(`Address: ${admin.address || "-"}`, 14, y, { maxWidth: 120 }); y += 8
-
-    if (measurementItems.length > 0) {
-      doc.setFontSize(12)
-      doc.text("Measurements", 14, y); y += 6
-      doc.setFontSize(10)
-      for (const item of measurementItems) {
-        if (y > 275) { doc.addPage(); y = 20 }
-        doc.text(`${item.label}: ${item.value}`, 14, y)
-        y += 5
-      }
-    }
-
-    if (qrCodeUrl) {
-      const qrY = Math.min(y + 6, 230)
-      doc.setFontSize(10)
-      doc.text("Scan QR to open order", 140, qrY - 4)
-      doc.addImage(qrCodeUrl, "PNG", 140, qrY, 50, 50)
-    }
-
-    doc.save(`tailor-slip-${code}.pdf`)
+  const onDownloadSlip = async (type: "CUSTOMER" | "CUTTER" | "TAILOR") => {
+    const config = buildSlipConfig(type)
+    if (!config) return
+    await downloadSlipAsPdf(config, `${type.toLowerCase()}-slip-${code}.pdf`)
   }
 
   const onAssign = async () => {
@@ -456,15 +448,30 @@ export default function AdminCustomOrderDetailPage() {
             Back to Custom Orders
           </Link>
         </Button>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" onClick={() => void onDownloadCustomerReceipt()}>
-            <Download className="mr-2 h-4 w-4" />
-            Customer Receipt
-          </Button>
-          <Button variant="outline" onClick={() => void onDownloadTailorReceipt()}>
-            <Download className="mr-2 h-4 w-4" />
-            Tailor Slip
-          </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canViewCustomerInvoice ? (
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUSTOMER")}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Customer Invoice
+            </Button>
+          ) : null}
+          {canViewCutterSlip ? (
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUTTER")}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Cutter Slip
+            </Button>
+          ) : null}
+          {canViewTailorSlip ? (
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("TAILOR")}>
+              <Download className="mr-1.5 h-4 w-4" />
+              Tailor Slip
+            </Button>
+          ) : null}
+          {canViewAnySlip ? (
+            <Button size="sm" asChild>
+              <Link href={`/admin/custom-orders/${order.id}/slip`}>Print / Image</Link>
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -527,7 +534,14 @@ export default function AdminCustomOrderDetailPage() {
         </Card>
 
         <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">QR + Payment Summary</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-semibold">QR + Payment Summary</h2>
+            {canViewAnySlip ? (
+              <Button type="button" size="sm" variant="outline" asChild>
+                <Link href={`/admin/custom-orders/${order.id}/slip`}>Print PDF Slip (QR)</Link>
+              </Button>
+            ) : null}
+          </div>
           <p className="text-sm text-muted-foreground">
             Advance is customer payment received. Tailor payout is managed from Tailor Accounts.
           </p>

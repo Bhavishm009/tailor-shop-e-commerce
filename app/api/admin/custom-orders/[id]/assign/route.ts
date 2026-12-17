@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
-import { createOrderNotification } from "@/lib/notifications"
+import { requirePermission } from "@/lib/api-auth"
+import { notifyOrderLifecycle } from "@/lib/order-notifications"
 
 function parseSpecializations(specializations: string | null | undefined) {
   if (!specializations) return []
@@ -22,7 +22,7 @@ function specializationMatches(specializations: string | null | undefined, servi
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("tailor_assignments", "edit")
     if (response) return response
 
     const { id } = await params
@@ -59,7 +59,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!selectedTailorId) {
       const eligibleTailors = await db.user.findMany({
         where: {
-          role: "TAILOR",
+          role: { in: ["TAILOR", "CUTTER"] },
           tailorProfile: {
             is: {
               isActive: true,
@@ -112,9 +112,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       include: { tailorProfile: true },
     })
 
-    if (!tailor || tailor.role !== "TAILOR") {
-      return NextResponse.json({ error: "Tailor not found" }, { status: 404 })
+    if (!tailor || (tailor.role !== "TAILOR" && tailor.role !== "CUTTER")) {
+      return NextResponse.json({ error: "Tailor or Cutter not found" }, { status: 404 })
     }
+
+    const payoutRate = tailor.role === "CUTTER" ? (service.cutterRate || service.tailorRate) : service.tailorRate
 
     const updated = await db.$transaction(async (tx) => {
       const updatedOrder = await tx.stitchingOrder.update({
@@ -128,15 +130,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           stitchingOrderId: order.id,
           tailorId: tailor.id,
           tailorProfileId: tailor.tailorProfile?.id,
-          payoutRate: service.tailorRate,
-          payoutAmount: service.tailorRate,
+          payoutRate,
+          payoutAmount: payoutRate,
           payoutStatus: "PENDING",
         },
         update: {
           tailorId: tailor.id,
           tailorProfileId: tailor.tailorProfile?.id,
-          payoutRate: service.tailorRate,
-          payoutAmount: service.tailorRate,
+          payoutRate,
+          payoutAmount: payoutRate,
           payoutStatus: "PENDING",
           paidAt: null,
           assignedAt: new Date(),
@@ -147,24 +149,22 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return { updatedOrder, assignment }
     })
 
-    await Promise.all([
-      createOrderNotification({
-        userId: tailor.id,
-        title: "New custom order assigned",
-        message: `You were assigned ${order.stitchingService} for ${order.customer.name}.`,
-        type: "CUSTOM_ORDER_ASSIGNED",
-        link: "/tailor/orders",
-      }),
-      createOrderNotification({
-        userId: order.customerId,
-        title: "Tailor assigned",
-        message: `Your ${order.stitchingService} order has been assigned to ${tailor.name}.`,
-        type: "CUSTOM_ORDER_ASSIGNED",
-        link: "/customer/orders",
-      }),
-    ])
+    const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
+    const siteUrl = new URL(request.url).origin
+    const notifyResult = await notifyOrderLifecycle({
+      type: "CUSTOM_ORDER_ASSIGNED",
+      title: `Order ${orderCode} assigned to ${tailor.role === "CUTTER" ? "Cutter" : "Tailor"}`,
+      message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} has been assigned to ${tailor.name}.`,
+      targetUserIds: [tailor.id, order.customerId],
+      includeStaff: true,
+      link: "/tailor/orders",
+      siteUrl,
+    })
 
-    return NextResponse.json(updated)
+    return NextResponse.json({
+      ...updated,
+      whatsappLinks: notifyResult.whatsappLinks,
+    })
   } catch (error) {
     console.error("[admin/custom-orders/assign]", error)
     return NextResponse.json({ error: "Failed to assign tailor" }, { status: 500 })

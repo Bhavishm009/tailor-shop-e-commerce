@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
-import { generateSystemPasswordHash } from "@/lib/auth-utils"
+import { generateDefaultUserPassword, hashPassword } from "@/lib/auth-utils"
+import { sendUserCredentialsEmail } from "@/lib/email"
+import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
 import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
 
 export async function GET(request: Request) {
@@ -58,7 +60,7 @@ export async function POST(request: Request) {
       name?: string
       email?: string
       phone?: string
-      role?: "ADMIN" | "TAILOR" | "CUSTOMER"
+      role?: "ADMIN" | "MANAGER" | "TAILOR" | "CUTTER" | "CUSTOMER" | "ACCOUNTANT" | "CUSTOMER_CARE"
       dateOfBirth?: string
       address?: {
         street?: string
@@ -85,7 +87,10 @@ export async function POST(request: Request) {
     const name = body.name?.trim() || ""
     const email = body.email?.trim().toLowerCase() || ""
     const phone = body.phone?.trim() || ""
-    const role = body.role === "ADMIN" || body.role === "TAILOR" ? body.role : "CUSTOMER"
+    const validRoles = ["ADMIN", "MANAGER", "TAILOR", "CUTTER", "CUSTOMER", "ACCOUNTANT", "CUSTOMER_CARE"] as const
+    const role = validRoles.includes(body.role as (typeof validRoles)[number])
+      ? (body.role as (typeof validRoles)[number])
+      : "CUSTOMER"
 
     if (!name || !email || !phone) {
       return NextResponse.json({ error: "Name, email and phone are required" }, { status: 400 })
@@ -95,13 +100,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Valid Indian mobile number is required" }, { status: 400 })
     }
 
-    if (!body.dateOfBirth) {
-      return NextResponse.json({ error: "Date of birth is required" }, { status: 400 })
-    }
-
-    const parsedDob = new Date(body.dateOfBirth)
-    if (Number.isNaN(parsedDob.getTime())) {
-      return NextResponse.json({ error: "Invalid date of birth" }, { status: 400 })
+    let parsedDob: Date | null = null
+    if (body.dateOfBirth) {
+      parsedDob = new Date(body.dateOfBirth)
+      if (Number.isNaN(parsedDob.getTime())) {
+        return NextResponse.json({ error: "Invalid date of birth" }, { status: 400 })
+      }
     }
 
     const address = body.address || {}
@@ -132,7 +136,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Email already registered" }, { status: 400 })
     }
 
-    const hashedPassword = await generateSystemPasswordHash()
+    const defaultPassword = generateDefaultUserPassword()
+    const hashedPassword = await hashPassword(defaultPassword)
     const user = await db.$transaction(async (tx) => {
       const asNumber = (value: unknown) => {
         const parsed = Number(value)
@@ -148,6 +153,7 @@ export async function POST(request: Request) {
           phone: normalizeIndianPhone(phone),
           role,
           dateOfBirth: parsedDob,
+          mustChangePassword: true,
         },
         select: {
           id: true,
@@ -212,7 +218,63 @@ export async function POST(request: Request) {
       }
     })
 
-    return NextResponse.json(user, { status: 201 })
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim()
+    const forwardedHost =
+      request.headers.get("x-forwarded-host")?.split(",")[0]?.trim() ||
+      request.headers.get("host")?.trim()
+    const requestOrigin = forwardedHost
+      ? `${forwardedProto || (forwardedHost.startsWith("localhost") || forwardedHost.startsWith("127.0.0.1") ? "http" : "https")}://${forwardedHost}`
+      : new URL(request.url).origin
+    const siteUrl = (
+      requestOrigin ||
+      process.env.NEXT_PUBLIC_SITE_URL ||
+      process.env.NEXTAUTH_URL ||
+      ""
+    ).replace(/\/+$/, "")
+    const loginUrl = `${siteUrl}/login`
+    const encodedCreds = Buffer.from(
+      JSON.stringify({ e: user.email, p: defaultPassword }),
+      "utf8",
+    ).toString("base64url")
+    const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
+
+    const [whatsappResult, emailSent] = await Promise.all([
+      sendWhatsAppCredentialsMessage({
+        toPhone: user.phone || phone,
+        name: user.name,
+        email: user.email,
+        defaultPassword,
+        loginUrl,
+        embeddedLoginUrl,
+      }),
+      sendUserCredentialsEmail({
+        to: user.email,
+        name: user.name,
+        defaultPassword,
+        loginUrl,
+        embeddedLoginUrl,
+      }).catch((err) => {
+        console.error("[admin/users/email]", err)
+        return false
+      }),
+    ])
+
+    return NextResponse.json(
+      {
+        ...user,
+        defaultPassword,
+        loginUrl,
+        embeddedLoginUrl,
+        emailSent: Boolean(emailSent),
+        whatsappUrl: whatsappResult.whatsappUrl,
+        whatsappMobileUrl: whatsappResult.whatsappMobileUrl,
+        whatsappSent: whatsappResult.sent,
+        whatsappProvider: whatsappResult.provider,
+        whatsappSender: whatsappResult.senderNumber,
+        whatsappMessage: whatsappResult.message,
+      },
+      { status: 201 },
+    )
   } catch (error) {
     console.error("[admin/users/post]", error)
     return NextResponse.json({ error: "Failed to create user" }, { status: 500 })

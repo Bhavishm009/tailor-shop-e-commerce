@@ -35,11 +35,25 @@ const INITIAL_MODULES: PermissionModuleRecord[] = [
   { key: "blogs", label: "Blogs & Editorial", description: "Editorial posts and SEO content", isSystem: true },
   { key: "reviews", label: "Product & Tailor Reviews", description: "Customer ratings and review moderation", isSystem: true },
   { key: "settings", label: "System Settings", description: "Platform configuration and notifications", isSystem: true },
+  { key: "slip_customer_invoice", label: "Customer Invoice Slip", description: "View and download customer invoices", isSystem: true },
+  { key: "slip_cutter", label: "Cutter Slip", description: "View and download cutter job slips (no pricing)", isSystem: true },
+  { key: "slip_tailor", label: "Tailor Slip", description: "View and download tailor job slips (no pricing)", isSystem: true },
 ]
 
 export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, PermissionFlags>> = {
   ADMIN: Object.fromEntries(
     INITIAL_MODULES.map((m) => [m.key, { canView: true, canAdd: true, canEdit: true, canDelete: true }]),
+  ),
+  MANAGER: Object.fromEntries(
+    INITIAL_MODULES.map((m) => [
+      m.key,
+      {
+        canView: !m.key.startsWith("slip_"),
+        canAdd: m.key !== "roles_permissions" && !m.key.startsWith("slip_"),
+        canEdit: m.key !== "roles_permissions" && !m.key.startsWith("slip_"),
+        canDelete: false,
+      },
+    ]),
   ),
   CUSTOMER_CARE: {
     dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
@@ -58,6 +72,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, Permission
     blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
     reviews: { canView: true, canAdd: false, canEdit: false, canDelete: false },
     settings: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_customer_invoice: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    slip_cutter: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_tailor: { canView: false, canAdd: false, canEdit: false, canDelete: false },
   },
   ACCOUNTANT: {
     dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
@@ -76,6 +93,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, Permission
     blogs: { canView: false, canAdd: false, canEdit: false, canDelete: false },
     reviews: { canView: false, canAdd: false, canEdit: false, canDelete: false },
     settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    slip_customer_invoice: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    slip_cutter: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_tailor: { canView: false, canAdd: false, canEdit: false, canDelete: false },
   },
   TAILOR: {
     dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
@@ -94,6 +114,30 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, Permission
     blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
     reviews: { canView: true, canAdd: false, canEdit: false, canDelete: false },
     settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    slip_customer_invoice: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_cutter: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_tailor: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+  },
+  CUTTER: {
+    dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    users: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    roles_permissions: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    products: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    custom_orders: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    ready_made_orders: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    tailor_assignments: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    tailor_payouts: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    fabrics: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    stitching_services: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    measurements: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    chats: { canView: true, canAdd: true, canEdit: false, canDelete: false },
+    complaints: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    reviews: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    slip_customer_invoice: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_cutter: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    slip_tailor: { canView: false, canAdd: false, canEdit: false, canDelete: false },
   },
   CUSTOMER: {
     dashboard: { canView: true, canAdd: false, canEdit: false, canDelete: false },
@@ -112,6 +156,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<AppRole, Record<string, Permission
     blogs: { canView: true, canAdd: false, canEdit: false, canDelete: false },
     reviews: { canView: true, canAdd: true, canEdit: true, canDelete: false },
     settings: { canView: true, canAdd: false, canEdit: true, canDelete: false },
+    slip_customer_invoice: { canView: true, canAdd: false, canEdit: false, canDelete: false },
+    slip_cutter: { canView: false, canAdd: false, canEdit: false, canDelete: false },
+    slip_tailor: { canView: false, canAdd: false, canEdit: false, canDelete: false },
   },
 }
 
@@ -128,16 +175,10 @@ export async function ensurePermissionModules() {
 }
 
 export async function getPermissionModules(): Promise<PermissionModuleRecord[]> {
-  let rows = await db.permissionModule.findMany({
+  await ensurePermissionModules()
+  return db.permissionModule.findMany({
     orderBy: [{ isSystem: "desc" }, { label: "asc" }],
   })
-  if (rows.length === 0) {
-    await ensurePermissionModules()
-    rows = await db.permissionModule.findMany({
-      orderBy: [{ isSystem: "desc" }, { label: "asc" }],
-    })
-  }
-  return rows
 }
 
 export async function ensureDefaultPermissions(tenantId = "GLOBAL") {
@@ -183,13 +224,14 @@ async function fetchRolePermissionsUncached(role: AppRole, tenantId: string): Pr
     where: { tenantId, role },
   })
 
-  if (records.length === 0) {
+  if (records.length < modules.length) {
     await ensureDefaultPermissions(tenantId)
     records = await db.rolePermission.findMany({
       where: { tenantId, role },
     })
   }
 
+  const roleDefaults = DEFAULT_ROLE_PERMISSIONS[role] || {}
   const map: Record<string, PermissionFlags> = {}
   for (const mod of modules) {
     const found = records.find((r) => r.moduleKey === mod.key)
@@ -200,7 +242,7 @@ async function fetchRolePermissionsUncached(role: AppRole, tenantId: string): Pr
           canEdit: found.canEdit,
           canDelete: found.canDelete,
         }
-      : {
+      : roleDefaults[mod.key] ?? {
           canView: false,
           canAdd: false,
           canEdit: false,

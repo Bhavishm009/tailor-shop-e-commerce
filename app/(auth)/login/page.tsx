@@ -43,6 +43,36 @@ export default function LoginPage() {
   const [providers, setProviders] = useState<{ google: boolean; facebook: boolean }>({ google: false, facebook: false })
 
   useEffect(() => {
+    if (typeof window === "undefined") return
+    const params = new URLSearchParams(window.location.search)
+    let emailParam = params.get("email") || ""
+    let passwordParam = params.get("password") || ""
+    const packed = params.get("c")
+    if (packed) {
+      try {
+        const base64 = packed.replace(/-/g, "+").replace(/_/g, "/")
+        const padded = base64 + "===".slice((base64.length + 3) % 4)
+        const parsed = JSON.parse(atob(padded)) as { e?: string; p?: string }
+        if (parsed.e) emailParam = parsed.e
+        if (parsed.p) passwordParam = parsed.p
+      } catch {
+        // ignore invalid token
+      }
+    }
+    if (emailParam) {
+      setEmail(emailParam)
+    }
+    if (passwordParam) {
+      setPassword(passwordParam)
+      setAuthMode("password")
+      setInfo("Credentials auto-filled. Click Sign In to continue.")
+    }
+    if (emailParam || passwordParam || packed) {
+      window.history.replaceState({}, "", "/login")
+    }
+  }, [])
+
+  useEffect(() => {
     void (async () => {
       const response = await fetch("/api/auth/providers", { cache: "no-store" })
       if (!response.ok) return

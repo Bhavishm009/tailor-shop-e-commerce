@@ -355,15 +355,21 @@ export function ProductForm({ productId }: ProductFormProps) {
           <h2 className="text-lg font-semibold">Basic Details</h2>
           <div className="grid md:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label htmlFor="product-name" className="text-sm font-medium">Product Name</label>
+              <label htmlFor="product-name" className="text-sm font-medium">
+                Product Name <span className="text-destructive">*</span>
+              </label>
               <Input id="product-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Product Name" required />
             </div>
             <div className="space-y-1">
-              <label htmlFor="product-price" className="text-sm font-medium">Price</label>
+              <label htmlFor="product-price" className="text-sm font-medium">
+                Price <span className="text-destructive">*</span>
+              </label>
               <Input id="product-price" value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Price" type="number" min="0" required />
             </div>
             <div className="space-y-1">
-              <label htmlFor="product-stock" className="text-sm font-medium">Stock</label>
+              <label htmlFor="product-stock" className="text-sm font-medium">
+                Stock <span className="text-destructive">*</span>
+              </label>
               <Input id="product-stock" value={stock} onChange={(e) => setStock(e.target.value)} placeholder="Stock" type="number" min="0" required />
             </div>
             <div className="space-y-1">

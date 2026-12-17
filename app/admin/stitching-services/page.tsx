@@ -49,13 +49,13 @@ type StitchingService = {
   measurementFields?: MeasurementField[] | null
   customerPrice: number
   tailorRate: number
+  cutterRate?: number
   isActive: boolean
   createdAt: string
 }
 
 type ServiceFormState = {
   id: string
-  key: string
   category: string
   name: string
   measurementType: string
@@ -63,6 +63,7 @@ type ServiceFormState = {
   measurementFields: Array<{ clientId: string; key: string; label: string; unit?: string; image?: string | null }>
   customerPrice: string
   tailorRate: string
+  cutterRate: string
   isActive: boolean
 }
 
@@ -75,7 +76,6 @@ function createClientId() {
 
 const initialForm: ServiceFormState = {
   id: "",
-  key: "",
   category: "",
   name: "",
   measurementType: "CUSTOM",
@@ -83,6 +83,7 @@ const initialForm: ServiceFormState = {
   measurementFields: [{ clientId: createClientId(), key: "measurement_1", label: "", unit: "in", image: null }],
   customerPrice: "",
   tailorRate: "",
+  cutterRate: "",
   isActive: true,
 }
 
@@ -167,7 +168,6 @@ export default function AdminStitchingServicesPage() {
         : [{ clientId: createClientId(), key: "measurement_1", label: "", unit: "in", image: null }]
     setForm({
       id: service.id,
-      key: service.key,
       category: service.category,
       name: service.name,
       measurementType: service.measurementType || "CUSTOM",
@@ -175,6 +175,7 @@ export default function AdminStitchingServicesPage() {
       measurementFields: fields,
       customerPrice: String(service.customerPrice),
       tailorRate: String(service.tailorRate),
+      cutterRate: String(service.cutterRate ?? 0),
       isActive: service.isActive,
     })
     setPanelOpen(true)
@@ -286,7 +287,6 @@ export default function AdminStitchingServicesPage() {
     setSubmitting(true)
     try {
       const payload = {
-        key: form.key,
         category: form.category,
         name: form.name,
         measurementType: form.measurementType,
@@ -294,6 +294,7 @@ export default function AdminStitchingServicesPage() {
         measurementFields,
         customerPrice: Number(form.customerPrice),
         tailorRate: Number(form.tailorRate),
+        cutterRate: form.cutterRate.trim() ? Number(form.cutterRate) : 0,
         isActive: form.isActive,
       }
 
@@ -394,7 +395,15 @@ export default function AdminStitchingServicesPage() {
               </TableHeader>
               <TableBody>
                 {filtered.map((service) => (
-                  <TableRow key={service.id} className={getStatusRowClass(service.isActive ? "ACTIVE" : "INACTIVE")}>
+                  <TableRow
+                    key={service.id}
+                    className={`${canEdit ? "cursor-pointer " : ""}${getStatusRowClass(service.isActive ? "ACTIVE" : "INACTIVE")}`}
+                    onClick={(e) => {
+                      if (!canEdit) return
+                      if ((e.target as HTMLElement).closest("button,a,input,select,[role='menuitem']")) return
+                      openEdit(service)
+                    }}
+                  >
                     <TableCell>{service.category}</TableCell>
                     <TableCell className="font-medium">{service.name}</TableCell>
                     <TableCell>{service.key}</TableCell>
@@ -436,35 +445,43 @@ export default function AdminStitchingServicesPage() {
           <SheetHeader>
             <SheetTitle>{form.id ? "Edit Service" : "Add Service"}</SheetTitle>
             <SheetDescription>
-              Configure service, upload a guide image, and define measurement inputs in the exact sequence.
+              Configure service, upload a guide image, and define measurement inputs. Fields marked with * are required.
             </SheetDescription>
           </SheetHeader>
 
           <form onSubmit={onSubmit} className="space-y-4 px-4 pb-4">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div className="space-y-1">
-                <label htmlFor="service-category" className="text-sm font-medium">Category</label>
+                <label htmlFor="service-category" className="text-sm font-medium">
+                  Category <span className="text-destructive">*</span>
+                </label>
                 <Input id="service-category" value={form.category} onChange={(e) => setForm((prev) => ({ ...prev, category: e.target.value }))} placeholder="Category (e.g. Shirt)" required />
               </div>
               <div className="space-y-1">
-                <label htmlFor="service-name" className="text-sm font-medium">Service Name</label>
+                <label htmlFor="service-name" className="text-sm font-medium">
+                  Service Name <span className="text-destructive">*</span>
+                </label>
                 <Input id="service-name" value={form.name} onChange={(e) => setForm((prev) => ({ ...prev, name: e.target.value }))} placeholder="Service name" required />
               </div>
               <div className="space-y-1">
-                <label htmlFor="service-key" className="text-sm font-medium">Unique Key</label>
-                <Input id="service-key" value={form.key} onChange={(e) => setForm((prev) => ({ ...prev, key: e.target.value }))} placeholder="Unique key" required />
-              </div>
-              <div className="space-y-1">
                 <label htmlFor="service-measurement-type" className="text-sm font-medium">Measurement Type Tag</label>
-                <Input id="service-measurement-type" value={form.measurementType} onChange={(e) => setForm((prev) => ({ ...prev, measurementType: e.target.value.toUpperCase() }))} placeholder="Measurement type tag (e.g. SHIRT)" required />
+                <Input id="service-measurement-type" value={form.measurementType} onChange={(e) => setForm((prev) => ({ ...prev, measurementType: e.target.value.toUpperCase() }))} placeholder="Optional (e.g. SHIRT)" />
               </div>
               <div className="space-y-1">
-                <label htmlFor="service-customer-price" className="text-sm font-medium">Customer Price</label>
+                <label htmlFor="service-customer-price" className="text-sm font-medium">
+                  Customer Price <span className="text-destructive">*</span>
+                </label>
                 <Input id="service-customer-price" value={form.customerPrice} onChange={(e) => setForm((prev) => ({ ...prev, customerPrice: e.target.value }))} type="number" min="0" step="0.01" placeholder="Customer price" required />
               </div>
               <div className="space-y-1">
-                <label htmlFor="service-tailor-rate" className="text-sm font-medium">Tailor Rate</label>
+                <label htmlFor="service-tailor-rate" className="text-sm font-medium">
+                  Tailor Rate <span className="text-destructive">*</span>
+                </label>
                 <Input id="service-tailor-rate" value={form.tailorRate} onChange={(e) => setForm((prev) => ({ ...prev, tailorRate: e.target.value }))} type="number" min="0" step="0.01" placeholder="Tailor rate" required />
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="service-cutter-rate" className="text-sm font-medium">Cutter Rate</label>
+                <Input id="service-cutter-rate" value={form.cutterRate} onChange={(e) => setForm((prev) => ({ ...prev, cutterRate: e.target.value }))} type="number" min="0" step="0.01" placeholder="Cutter rate (optional)" />
               </div>
             </div>
 

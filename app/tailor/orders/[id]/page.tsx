@@ -8,7 +8,11 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { OrderChatPanel } from "@/components/order-chat-panel"
-import { ChevronLeft } from "lucide-react"
+import { ChevronLeft, Download, FileImage } from "lucide-react"
+import { useSession } from "next-auth/react"
+import QRCode from "qrcode"
+import { downloadSlipAsImage, downloadSlipAsPdf, type SlipExportConfig } from "@/lib/slip-export"
+import { usePermissions } from "@/hooks/use-permissions"
 
 type TailorOrderDetail = {
   id: string
@@ -78,6 +82,11 @@ function getMeasurements(order: TailorOrderDetail | null) {
 }
 
 export default function TailorOrderDetailPage() {
+  const { data: session } = useSession()
+  const { can } = usePermissions()
+  const userRole = session?.user?.role
+  const isCutter = userRole === "CUTTER"
+  const canViewMySlip = isCutter ? can("slip_cutter", "view") : can("slip_tailor", "view")
   const params = useParams<{ id: string }>()
   const orderId = typeof params?.id === "string" ? params.id : ""
   const [order, setOrder] = useState<TailorOrderDetail | null>(null)
@@ -145,7 +154,85 @@ export default function TailorOrderDetailPage() {
             <h1 className="text-2xl md:text-3xl font-bold">{order.orderCode}</h1>
             <p className="text-sm text-muted-foreground mt-1">Assigned {new Date(order.assignedAt).toLocaleString()}</p>
           </div>
-          <Badge className={statusColors[order.status]}>{order.status}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {canViewMySlip ? (
+              <>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
+                    const config: SlipExportConfig = {
+                      type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
+                      orderCode: order.orderCode,
+                      qrDataUrl,
+                      metaLeft: `Slip No : ${order.orderCode}`,
+                      metaMid: `Date : ${new Date(order.createdAt).toLocaleDateString()}`,
+                      metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
+                      leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
+                      leftBoxLines: [
+                        order.stitchingService,
+                        `Cloth: ${order.clothName || order.clothType}`,
+                        `Customer Ref: ${order.customer.name}`,
+                      ],
+                      rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
+                      rightBoxLines: [order.notes || order.measurement?.notes || "Standard atelier fit."],
+                      columns: [
+                        { label: "SR", widthRatio: 0.1 },
+                        { label: "MEASUREMENT", widthRatio: 0.5 },
+                        { label: "VALUE", widthRatio: 0.22, align: "right" },
+                        { label: "UNIT", widthRatio: 0.18, align: "right" },
+                      ],
+                      rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
+                      footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                    }
+                    await downloadSlipAsPdf(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.pdf`)
+                  }}
+                >
+                  <Download className="mr-1.5 h-4 w-4" />
+                  My Slip (PDF)
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={async () => {
+                    const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
+                    const config: SlipExportConfig = {
+                      type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
+                      orderCode: order.orderCode,
+                      qrDataUrl,
+                      metaLeft: `Slip No : ${order.orderCode}`,
+                      metaMid: `Date : ${new Date(order.createdAt).toLocaleDateString()}`,
+                      metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
+                      leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
+                      leftBoxLines: [
+                        order.stitchingService,
+                        `Cloth: ${order.clothName || order.clothType}`,
+                        `Customer Ref: ${order.customer.name}`,
+                      ],
+                      rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
+                      rightBoxLines: [order.notes || order.measurement?.notes || "Standard atelier fit."],
+                      columns: [
+                        { label: "SR", widthRatio: 0.1 },
+                        { label: "MEASUREMENT", widthRatio: 0.5 },
+                        { label: "VALUE", widthRatio: 0.22, align: "right" },
+                        { label: "UNIT", widthRatio: 0.18, align: "right" },
+                      ],
+                      rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
+                      footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                    }
+                    await downloadSlipAsImage(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.png`)
+                  }}
+                >
+                  <FileImage className="mr-1.5 h-4 w-4" />
+                  Image
+                </Button>
+              </>
+            ) : null}
+            <Badge className={statusColors[order.status]}>{order.status}</Badge>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

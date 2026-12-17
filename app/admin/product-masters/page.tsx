@@ -130,11 +130,11 @@ export default function ProductMastersPage() {
             className="space-y-4"
           >
             <div className="space-y-1">
-              <label htmlFor="master-name" className="text-sm font-medium">Name</label>
+              <label htmlFor="master-name" className="text-sm font-medium">Name <span className="text-destructive">*</span></label>
               <Input id="master-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" required />
             </div>
             <div className="space-y-1">
-              <label htmlFor="master-type" className="text-sm font-medium">Type</label>
+              <label htmlFor="master-type" className="text-sm font-medium">Type <span className="text-destructive">*</span></label>
               <select id="master-type" className="h-10 w-full rounded-md border bg-background px-3" value={type} onChange={(e) => setType(e.target.value as ProductMasterType)}>
                 <option value="CATEGORY">CATEGORY</option>
                 <option value="SUBCATEGORY">SUBCATEGORY</option>

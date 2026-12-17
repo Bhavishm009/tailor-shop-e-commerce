@@ -20,11 +20,10 @@ import { RoleShell, type RoleNavItem } from "@/components/role-shell"
 
 const NAV_ITEMS: RoleNavItem[] = [
   { href: "/admin/dashboard", label: "Dashboard", icon: BarChart3, permissionModule: "dashboard" },
-  { href: "/admin/users", label: "Users", icon: Users, permissionModule: "users" },
-  { href: "/admin/roles", label: "Roles & Staff", icon: ShieldCheck, permissionModule: "roles_permissions" },
+  { href: "/admin/users", label: "Customers", icon: Users, permissionModule: "users" },
+  { href: "/admin/roles", label: "Business Users & Tailors", icon: ShieldCheck, permissionModule: "roles_permissions" },
   { href: "/admin/permissions", label: "Permissions Matrix", icon: KeyRound, permissionModule: "roles_permissions" },
   { href: "/admin/appearance", label: "Theme & UI Customizer", icon: Palette, permissionModule: "settings" },
-  { href: "/admin/tailors", label: "Tailors", icon: Scissors, permissionModule: "tailor_assignments" },
   { href: "/admin/products", label: "Products", icon: Package, permissionModule: "products" },
   { href: "/admin/product-masters", label: "Product Masters", icon: Settings, permissionModule: "products" },
   { href: "/admin/blogs", label: "Blogs", icon: FileText, permissionModule: "blogs" },

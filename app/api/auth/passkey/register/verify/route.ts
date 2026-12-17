@@ -29,8 +29,8 @@ export async function POST(request: Request) {
     const verification = await verifyRegistrationResponse({
       response: body.response,
       expectedChallenge: challenge.challenge,
-      expectedOrigin: getExpectedOrigins(),
-      expectedRPID: getRpId(),
+      expectedOrigin: getExpectedOrigins(request),
+      expectedRPID: getRpId(request),
       requireUserVerification: false,
     })
 

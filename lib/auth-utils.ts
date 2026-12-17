@@ -13,3 +13,13 @@ export async function generateSystemPasswordHash() {
   const systemPassword = randomBytes(24).toString("hex")
   return hashPassword(systemPassword)
 }
+
+export function generateDefaultUserPassword() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789"
+  const bytes = randomBytes(6)
+  let suffix = ""
+  for (let i = 0; i < 6; i++) {
+    suffix += chars[bytes[i] % chars.length]
+  }
+  return `TH@${suffix}`
+}

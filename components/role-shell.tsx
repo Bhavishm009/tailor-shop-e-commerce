@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/dropdown-menu"
 import { NotificationsDropdown } from "@/components/notifications-dropdown"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { FirstLoginPasswordPrompt } from "@/components/first-login-password-prompt"
+import { GlobalQrScannerButton } from "@/components/global-qr-scanner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/use-auth"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -145,40 +147,7 @@ export function RoleShell({
           </div>
 
           <div className="flex items-center gap-2">
-            {userRole === "ADMIN" && (
-              <div className="hidden md:flex items-center gap-1 rounded-lg border border-border/70 bg-muted/40 p-1 text-xs">
-                <Link
-                  href="/admin/dashboard"
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${
-                    pathname.startsWith("/admin")
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Admin
-                </Link>
-                <Link
-                  href="/accountant/dashboard"
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${
-                    pathname.startsWith("/accountant")
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Accountant
-                </Link>
-                <Link
-                  href="/customer-care/dashboard"
-                  className={`rounded-md px-2.5 py-1 font-medium transition ${
-                    pathname.startsWith("/customer-care")
-                      ? "bg-background text-foreground shadow-xs"
-                      : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  Care Desk
-                </Link>
-              </div>
-            )}
+            <GlobalQrScannerButton userRole={userRole} />
 
             <ThemeToggle />
             <NotificationsDropdown />
@@ -335,6 +304,7 @@ export function RoleShell({
           })()}
         </main>
       </div>
+      <FirstLoginPasswordPrompt />
     </div>
   )
 }
