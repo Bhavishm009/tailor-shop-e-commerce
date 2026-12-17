@@ -1,5 +1,5 @@
 import { config } from "dotenv"
-config({ path: ".env.local" })
+config({ path: process.env.SEED_ENV_FILE || ".env.local", override: true })
 config()
 import {
   BlogPost,
@@ -256,6 +256,8 @@ async function seedUsers() {
   const tailorHash = await hashPassword(ROLE_PASSWORDS.TAILOR)
   const customerHash = await hashPassword(ROLE_PASSWORDS.CUSTOMER)
 
+  const ownerPassHash = await hashPassword("12345678")
+
   const admin = await db.user.create({
     data: {
       email: "admin@tailorhub.com",
@@ -266,6 +268,44 @@ async function seedUsers() {
       dateOfBirth: new Date("1990-01-15"),
       notifyPush: true,
     },
+  })
+
+  await db.user.createMany({
+    data: [
+      {
+        email: "bhavishm009@gmail.com",
+        name: "Bhavish Admin",
+        password: ownerPassHash,
+        role: UserRole.ADMIN,
+        phone: "+919970538195",
+        notifyPush: true,
+      },
+      {
+        email: "vptailors642@gmail.com",
+        name: "VP Tailors Admin",
+        password: ownerPassHash,
+        role: UserRole.ADMIN,
+        phone: "+919970538196",
+        notifyPush: true,
+      },
+      {
+        email: "cutter1@tailorhub.com",
+        name: "Ramesh Master Cutter",
+        password: tailorHash,
+        role: UserRole.CUTTER,
+        phone: "+919200000099",
+        notifyPush: true,
+      },
+      {
+        email: "manager@tailorhub.com",
+        name: "Vikram Studio Manager",
+        password: adminHash,
+        role: UserRole.MANAGER,
+        phone: "+919100000002",
+        notifyPush: true,
+      },
+    ],
+    skipDuplicates: true,
   })
 
   const accountant = await db.user.create({
@@ -450,16 +490,30 @@ async function seedCommerce(
   users: Awaited<ReturnType<typeof seedUsers>>,
   products: Awaited<ReturnType<typeof seedCatalog>>["products"],
 ) {
+  const serviceCatalog = [
+    { name: "Bespoke Formal Shirt", category: "Men", type: "SHIRT", price: 650, tailor: 280, cutter: 120 },
+    { name: "Slim-Fit Formal Trousers", category: "Men", type: "PANT", price: 750, tailor: 320, cutter: 140 },
+    { name: "Classic 2-Piece Blazer", category: "Men", type: "SHIRT", price: 3200, tailor: 1400, cutter: 550 },
+    { name: "Tailored Kurta Pajama", category: "Men", type: "KURTA", price: 1250, tailor: 540, cutter: 220 },
+    { name: "Designer Bridal Blouse", category: "Women", type: "BLOUSE", price: 1450, tailor: 680, cutter: 260 },
+    { name: "Pleated Palazzo & Kurta", category: "Women", type: "SALWAR", price: 1350, tailor: 590, cutter: 240 },
+    { name: "Mandarin Collar Nehru Jacket", category: "Men", type: "SHIRT", price: 1850, tailor: 820, cutter: 320 },
+    { name: "Bandhgala Jodhpuri Suit", category: "Men", type: "SHIRT", price: 4200, tailor: 1850, cutter: 700 },
+    { name: "Tailored Linen Casual Shirt", category: "Men", type: "SHIRT", price: 600, tailor: 260, cutter: 110 },
+    { name: "Custom Chinos & Belt Fit", category: "Men", type: "PANT", price: 720, tailor: 300, cutter: 130 },
+  ]
+
   const services = []
-  for (let i = 1; i <= 10; i += 1) {
+  for (let i = 1; i <= serviceCatalog.length; i += 1) {
+    const item = serviceCatalog[i - 1]
     const service = await db.stitchingService.create({
       data: {
-        key: `service_${i}`,
-        category: i % 2 === 0 ? "Men" : "Women",
-        name: `Stitching Service ${i}`,
-        measurementType: i % 2 === 0 ? "SHIRT" : "PANT",
+        key: slugify(item.name),
+        category: item.category,
+        name: item.name,
+        measurementType: item.type,
         measurementFields:
-          i % 2 === 0
+          item.type === "SHIRT" || item.type === "KURTA" || item.type === "BLOUSE"
             ? [
                 { key: "chest", label: "Chest", unit: "in" },
                 { key: "waist", label: "Waist", unit: "in" },
@@ -472,9 +526,10 @@ async function seedCommerce(
                 { key: "inseam", label: "Inseam", unit: "in" },
                 { key: "outseam", label: "Outseam", unit: "in" },
               ],
-        measurementGuideImage: i % 2 === 0 ? "/measurement-guides/shirt.svg" : "/measurement-guides/pant.svg",
-        customerPrice: 350 + i * 40,
-        tailorRate: 180 + i * 20,
+        measurementGuideImage: item.type === "PANT" || item.type === "SALWAR" ? "/measurement-guides/pant.svg" : "/measurement-guides/shirt.svg",
+        customerPrice: item.price,
+        tailorRate: item.tailor,
+        cutterRate: item.cutter,
         isActive: true,
       },
     })
@@ -780,9 +835,13 @@ async function main() {
     console.log("Seeded notifications and push subscriptions")
 
     console.log("\nDefault login accounts:")
+    console.log(`- ADMIN (Owner): bhavishm009@gmail.com / 12345678`)
+    console.log(`- ADMIN (Owner): vptailors642@gmail.com / 12345678`)
     console.log(`- ADMIN:         admin@tailorhub.com / ${ROLE_PASSWORDS.ADMIN}`)
+    console.log(`- MANAGER:       manager@tailorhub.com / ${ROLE_PASSWORDS.ADMIN}`)
     console.log(`- ACCOUNTANT:    accountant@tailorhub.com / ${ROLE_PASSWORDS.ACCOUNTANT}`)
     console.log(`- CUSTOMER_CARE: care@tailorhub.com / ${ROLE_PASSWORDS.CUSTOMER_CARE}`)
+    console.log(`- CUTTER:        cutter1@tailorhub.com / ${ROLE_PASSWORDS.TAILOR}`)
     console.log(`- TAILOR:        tailor1@tailorhub.com / ${ROLE_PASSWORDS.TAILOR}`)
     console.log(`- CUSTOMER:      customer1@example.com / ${ROLE_PASSWORDS.CUSTOMER}`)
 

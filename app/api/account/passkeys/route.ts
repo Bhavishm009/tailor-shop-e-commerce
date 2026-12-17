@@ -11,6 +11,7 @@ export async function GET() {
     return NextResponse.json(
       passkeys.map((item) => ({
         id: item.id,
+        credentialId: item.credential_id,
         createdAt: item.created_at,
         lastUsedAt: item.last_used_at,
         transports: item.transports || [],

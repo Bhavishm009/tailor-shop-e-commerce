@@ -66,7 +66,7 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
   const [selectedSpecializations, setSelectedSpecializations] = useState<string[]>([])
   const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>([])
   const [yearsExperience, setYearsExperience] = useState("")
-  const [passkeys, setPasskeys] = useState<{ id: string; createdAt: string; lastUsedAt?: string | null }[]>([])
+  const [passkeys, setPasskeys] = useState<{ id: string; credentialId?: string; createdAt: string; lastUsedAt?: string | null }[]>([])
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [addresses, setAddresses] = useState<AddressRecord[]>([])
   const [addressBusy, setAddressBusy] = useState(false)
@@ -279,8 +279,22 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
         throw new Error(data.error || "Failed to remove passkey")
       }
 
+      const target = passkeys.find((item) => item.id === id)
       setPasskeys((prev) => prev.filter((item) => item.id !== id))
-      setSuccess("Passkey removed.")
+
+      const pkc = typeof window !== "undefined" ? (window.PublicKeyCredential as unknown as {
+        signalUnknownCredential?: (opts: { rpId: string; credentialId: string }) => Promise<void>
+      }) : undefined
+      if (target?.credentialId && pkc?.signalUnknownCredential) {
+        await pkc
+          .signalUnknownCredential({
+            rpId: window.location.hostname,
+            credentialId: target.credentialId,
+          })
+          .catch(() => {})
+      }
+
+      setSuccess("Passkey removed from your account.")
     } catch (removeError) {
       setError(removeError instanceof Error ? removeError.message : "Failed to remove passkey.")
     } finally {

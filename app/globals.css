@@ -122,9 +122,17 @@
   }
   html {
     overflow-x: hidden;
+    background-color: var(--background);
+    color-scheme: light;
+    min-height: 100%;
+  }
+  html.dark {
+    color-scheme: dark;
   }
   body {
     @apply bg-background text-foreground;
+    min-height: 100dvh;
+    padding-bottom: env(safe-area-inset-bottom);
     overflow-x: hidden;
     -webkit-tap-highlight-color: transparent;
     background-image: radial-gradient(circle at 15% 0%, color-mix(in oklab, var(--accent) 9%, transparent) 0, transparent 42%);
