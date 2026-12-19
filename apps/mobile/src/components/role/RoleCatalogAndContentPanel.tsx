@@ -1,14 +1,21 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Check, ChevronRight, Trash2, X } from "lucide-react-native"
+import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
+import { Check, ChevronRight, Pencil, Trash2 } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
 import { ProductImage } from "../ProductImage"
-import { SwipeableBottomSheet } from "../SwipeableBottomSheet"
 import { UnderlineInput } from "../UnderlineInput"
-import { DetailField, RoleEmptyOrLoading, type RolePanelContext, RoleSectionToolbar, StatusPill } from "./roleShared"
+import {
+  DetailField,
+  RoleEmptyOrLoading,
+  type RolePanelContext,
+  RoleSectionToolbar,
+  RoleSubPageHeader,
+  StatusPill,
+} from "./roleShared"
 
 type CatalogSection = "products" | "product_masters" | "fabrics" | "stitching_services" | "blogs" | "reviews"
+type SubView = "list" | "detail" | "form"
 
 type GenericItem = Record<string, unknown> & { id: string }
 
@@ -29,15 +36,19 @@ export function RoleCatalogAndContentPanel({
   const [search, setSearch] = useState("")
   const [subFilter, setSubFilter] = useState("ALL")
 
+  const [subView, setSubView] = useState<SubView>("list")
   const [selected, setSelected] = useState<GenericItem | null>(null)
-  const [formOpen, setFormOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // Shared flexible form fields
+  // Form fields across catalog/content types
   const [fTitle, setFTitle] = useState("")
   const [fCategory, setFCategory] = useState("")
   const [fSubType, setFSubType] = useState("CATEGORY")
+  const [fMaterial, setFMaterial] = useState("")
+  const [fSize, setFSize] = useState("S, M, L, XL")
+  const [fColor, setFColor] = useState("")
+  const [fImage, setFImage] = useState("")
   const [fPrice, setFPrice] = useState("")
   const [fStock, setFStock] = useState("")
   const [fSecondaryPrice, setFSecondaryPrice] = useState("")
@@ -45,12 +56,35 @@ export function RoleCatalogAndContentPanel({
   const [fDesc, setFDesc] = useState("")
   const [fActive, setFActive] = useState(true)
 
+  const permKey = section === "product_masters" ? "products" : section
+  const canAdd = section !== "reviews" && ctx.can(permKey, "add")
+  const canEdit = ctx.can(permKey, "edit")
+  const canDelete = ctx.can(permKey, "delete")
+
+  const titleMap: Record<CatalogSection, string> = {
+    products: "Products",
+    product_masters: "Product Masters",
+    fabrics: "Fabrics",
+    stitching_services: "Stitching Services",
+    blogs: "Blogs",
+    reviews: "Reviews",
+  }
+
+  const singularMap: Record<CatalogSection, string> = {
+    products: "Product",
+    product_masters: "Product Master",
+    fabrics: "Fabric",
+    stitching_services: "Stitching Service",
+    blogs: "Blog Post",
+    reviews: "Review",
+  }
+
   const load = useCallback(async () => {
     setLoading(true)
     try {
       const endpoint =
         section === "products"
-          ? "/api/products"
+          ? "/api/products?pageSize=100"
           : section === "product_masters"
             ? "/api/admin/product-masters?includeInactive=1"
             : section === "fabrics"
@@ -92,37 +126,54 @@ export function RoleCatalogAndContentPanel({
     setSearch("")
     setSubFilter("ALL")
     setSelected(null)
-    setFormOpen(false)
+    setEditingId(null)
+    setSubView("list")
     void load()
   }, [load, section])
 
-  const openCreateForm = () => {
+  const openCreatePage = () => {
+    if (!canAdd) return
     setEditingId(null)
     setFTitle("")
     setFCategory(section === "blogs" ? "Style" : section === "stitching_services" ? "Men" : "Shirts")
     setFSubType(section === "fabrics" ? "COTTON" : section === "stitching_services" ? "SHIRT" : "CATEGORY")
+    setFMaterial("")
+    setFSize("S, M, L, XL")
+    setFColor("")
+    setFImage("")
     setFPrice("")
     setFStock("")
     setFSecondaryPrice("")
     setFThirdPrice("")
     setFDesc("")
     setFActive(true)
-    setFormOpen(true)
+    setSubView("form")
   }
 
-  const openEditForm = (item: GenericItem) => {
-    setSelected(null)
+  const openEditPage = (item: GenericItem) => {
+    if (!canEdit) return
+    setSelected(item)
     setEditingId(item.id)
     setFTitle(String(item.name ?? item.title ?? ""))
     setFCategory(String(item.category ?? ""))
     setFSubType(String(item.type ?? item.clothType ?? item.measurementType ?? "CATEGORY"))
+    setFMaterial(String(item.material ?? ""))
+    setFSize(String(item.size ?? "S, M, L, XL"))
+    setFColor(String(item.color ?? ""))
+    setFImage(String(item.image ?? item.coverImage ?? ""))
     setFPrice(String(item.price ?? item.customerPrice ?? item.sellRatePerMeter ?? ""))
     setFStock(String(item.stock ?? item.stockMeters ?? ""))
     setFSecondaryPrice(String(item.buyRatePerMeter ?? item.tailorRate ?? ""))
     setFThirdPrice(String(item.cutterRate ?? ""))
     setFDesc(String(item.description ?? item.excerpt ?? item.contentHtml ?? ""))
-    setFActive(typeof item.isActive === "boolean" ? item.isActive : typeof item.isPublished === "boolean" ? item.isPublished : true)
-    setFormOpen(true)
+    setFActive(
+      typeof item.isActive === "boolean"
+        ? item.isActive
+        : typeof item.isPublished === "boolean"
+          ? item.isPublished
+          : true,
+    )
+    setSubView("form")
   }
 
   const handleSave = async () => {
@@ -133,7 +184,7 @@ export function RoleCatalogAndContentPanel({
     setSaving(true)
     try {
       let url = ""
-      let method: "POST" | "PATCH" = editingId ? "PATCH" : "POST"
+      const method: "POST" | "PATCH" = editingId ? "PATCH" : "POST"
       let body: Record<string, unknown> = {}
 
       if (section === "products") {
@@ -141,6 +192,11 @@ export function RoleCatalogAndContentPanel({
         body = {
           name: fTitle.trim(),
           category: fCategory.trim() || "Shirts",
+          clothType: fSubType && fSubType !== "CATEGORY" ? fSubType : undefined,
+          material: fMaterial.trim() || undefined,
+          size: fSize.trim() || "S, M, L, XL",
+          color: fColor.trim() || undefined,
+          image: fImage.trim() || undefined,
           price: Number(fPrice) || 999,
           stock: Number(fStock) || 10,
           description: fDesc.trim() || null,
@@ -161,6 +217,7 @@ export function RoleCatalogAndContentPanel({
           buyRatePerMeter: Number(fSecondaryPrice) || 250,
           sellRatePerMeter: Number(fPrice) || 450,
           stockMeters: Number(fStock) || 25,
+          image: fImage.trim() || null,
           description: fDesc.trim() || null,
           isActive: fActive,
         }
@@ -170,6 +227,7 @@ export function RoleCatalogAndContentPanel({
           name: fTitle.trim(),
           category: fCategory.trim() || "Men",
           measurementType: MEAS_TYPES.includes(fSubType as (typeof MEAS_TYPES)[number]) ? fSubType : "SHIRT",
+          image: fImage.trim() || null,
           customerPrice: Number(fPrice) || 799,
           tailorRate: Number(fSecondaryPrice) || 320,
           cutterRate: Number(fThirdPrice) || 90,
@@ -180,8 +238,9 @@ export function RoleCatalogAndContentPanel({
         body = {
           title: fTitle.trim(),
           category: fCategory.trim() || "Style",
+          coverImage: fImage.trim() || undefined,
           excerpt: fDesc.trim().slice(0, 140),
-          contentHtml: `<p>${fDesc.trim() || fTitle.trim()}</p>`,
+          contentHtml: fDesc.trim().startsWith("<") ? fDesc.trim() : `<p>${fDesc.trim() || fTitle.trim()}</p>`,
           isPublished: fActive,
         }
       }
@@ -191,19 +250,22 @@ export function RoleCatalogAndContentPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       })
-      const json = (await res.json()) as { error?: string }
+      const json = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         Alert.alert("Save Failed", json.error || "Unable to save item.")
         return
       }
-      setFormOpen(false)
+      setEditingId(null)
+      setSelected(null)
+      setSubView("list")
       await load()
     } finally {
       setSaving(false)
     }
   }
 
-  const handleDelete = async (item: GenericItem) => {
+  const handleDelete = (item: GenericItem) => {
+    if (!canDelete) return
     const endpoint =
       section === "products"
         ? `/api/products/${item.id}`
@@ -230,6 +292,7 @@ export function RoleCatalogAndContentPanel({
               return
             }
             setSelected(null)
+            setSubView("list")
             await load()
           })()
         },
@@ -238,6 +301,7 @@ export function RoleCatalogAndContentPanel({
   }
 
   const handleApproveReview = async (item: GenericItem, nextApproved: boolean) => {
+    if (!canEdit) return
     const res = await ctx.authFetch(`/api/admin/reviews/${item.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -245,6 +309,7 @@ export function RoleCatalogAndContentPanel({
     })
     if (res.ok) {
       setSelected(null)
+      setSubView("list")
       await load()
     }
   }
@@ -268,16 +333,258 @@ export function RoleCatalogAndContentPanel({
     })
   }, [rows, search, section, subFilter])
 
-  const titleMap: Record<CatalogSection, string> = {
-    products: "Products",
-    product_masters: "Product Masters",
-    fabrics: "Fabrics",
-    stitching_services: "Stitching Services",
-    blogs: "Blogs",
-    reviews: "Reviews",
+  // Separate Create / Edit Sub-Page
+  if (subView === "form") {
+    return (
+      <View style={{ gap: 14 }}>
+        <RoleSubPageHeader
+          title={editingId ? `Edit ${singularMap[section]}` : `New ${singularMap[section]}`}
+          subtitle={titleMap[section]}
+          onBack={() => setSubView(selected && editingId ? "detail" : "list")}
+        />
+
+        <View style={[styles.formCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+          <UnderlineInput label={section === "blogs" ? "Title" : "Name"} value={fTitle} onChangeText={setFTitle} placeholder="Enter name..." />
+
+          {section === "product_masters" || section === "fabrics" || section === "stitching_services" ? (
+            <View style={{ gap: 6 }}>
+              <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+                {section === "product_masters" ? "MASTER TYPE" : section === "fabrics" ? "CLOTH TYPE" : "MEASUREMENT TYPE"}
+              </Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {(section === "product_masters" ? MASTER_TYPES : section === "fabrics" ? CLOTH_TYPES : MEAS_TYPES).map((t) => (
+                  <Pressable
+                    key={t}
+                    onPress={() => setFSubType(t)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: fSubType === t ? tokens.primary : tokens.secondary,
+                        borderColor: fSubType === t ? tokens.primary : tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: fSubType === t ? tokens.primaryForeground : tokens.foreground }}>
+                      {t}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          {section !== "product_masters" && section !== "fabrics" ? (
+            <UnderlineInput label="Category" value={fCategory} onChangeText={setFCategory} placeholder="e.g. Shirts, Men, Style" />
+          ) : null}
+
+          {section === "products" ? (
+            <>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Cloth Type" value={fSubType === "CATEGORY" ? "" : fSubType} onChangeText={setFSubType} placeholder="COTTON / LINEN" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Material" value={fMaterial} onChangeText={setFMaterial} placeholder="100% Linen" />
+                </View>
+              </View>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Sizes" value={fSize} onChangeText={setFSize} placeholder="S, M, L, XL" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Color" value={fColor} onChangeText={setFColor} placeholder="Navy / Cream" />
+                </View>
+              </View>
+            </>
+          ) : null}
+
+          {section === "products" || section === "fabrics" || section === "stitching_services" ? (
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <View style={{ flex: 1 }}>
+                <UnderlineInput
+                  label={section === "fabrics" ? "Sell Rate/m (Rs.)" : "Price (Rs.)"}
+                  value={fPrice}
+                  onChangeText={setFPrice}
+                  keyboardType="numeric"
+                  placeholder="999"
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <UnderlineInput
+                  label={section === "stitching_services" ? "Tailor Rate (Rs.)" : section === "fabrics" ? "Stock (m)" : "Stock"}
+                  value={section === "stitching_services" ? fSecondaryPrice : fStock}
+                  onChangeText={section === "stitching_services" ? setFSecondaryPrice : setFStock}
+                  keyboardType="numeric"
+                  placeholder="10"
+                />
+              </View>
+            </View>
+          ) : null}
+
+          {section === "fabrics" ? (
+            <UnderlineInput label="Buy Rate/m (Rs.)" value={fSecondaryPrice} onChangeText={setFSecondaryPrice} keyboardType="numeric" placeholder="250" />
+          ) : null}
+
+          {section === "stitching_services" ? (
+            <UnderlineInput label="Cutter Rate (Rs.)" value={fThirdPrice} onChangeText={setFThirdPrice} keyboardType="numeric" placeholder="90" />
+          ) : null}
+
+          {section !== "product_masters" ? (
+            <UnderlineInput
+              label="Image URL (ImageKit)"
+              value={fImage}
+              onChangeText={setFImage}
+              autoCapitalize="none"
+              placeholder="https://ik.imagekit.io/..."
+            />
+          ) : null}
+
+          {section !== "product_masters" ? (
+            <UnderlineInput
+              label={section === "blogs" ? "Content" : "Description"}
+              value={fDesc}
+              onChangeText={setFDesc}
+              placeholder="Write details..."
+              multiline
+            />
+          ) : null}
+
+          <Pressable
+            onPress={() => setFActive((p) => !p)}
+            style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+          >
+            <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>
+              {section === "blogs" ? "Published" : "Active Status"}
+            </Text>
+            <StatusPill status={fActive ? "ACTIVE" : "INACTIVE"} />
+          </Pressable>
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+            <AnimatedPressable
+              onPress={() => setSubView(selected && editingId ? "detail" : "list")}
+              style={[styles.btnOutline, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Cancel</Text>
+            </AnimatedPressable>
+            <AnimatedPressable
+              disabled={saving}
+              onPress={() => void handleSave()}
+              style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: saving ? 0.65 : 1 }]}
+            >
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
+                {saving ? "Saving..." : editingId ? "Save Changes" : `Create ${singularMap[section]}`}
+              </Text>
+            </AnimatedPressable>
+          </View>
+        </View>
+      </View>
+    )
   }
 
-  const canCreate = section !== "reviews" && (ctx.role === "ADMIN" || ctx.can(section === "product_masters" ? "products" : section, "add"))
+  // Separate Detail Inspection Sub-Page
+  if (subView === "detail" && selected) {
+    return (
+      <View style={{ gap: 14 }}>
+        <RoleSubPageHeader
+          title={String(selected.name ?? selected.title ?? "Details")}
+          subtitle={titleMap[section]}
+          onBack={() => {
+            setSelected(null)
+            setSubView("list")
+          }}
+          rightAction={
+            canDelete ? (
+              <AnimatedPressable
+                onPress={() => handleDelete(selected)}
+                style={[styles.btnIconSm, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
+                accessibilityLabel="Delete record"
+              >
+                <Trash2 size={16} color={tokens.destructive} />
+              </AnimatedPressable>
+            ) : undefined
+          }
+        />
+
+        {section === "products" || section === "stitching_services" || section === "fabrics" ? (
+          <View style={[styles.detailImg, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>
+            <ProductImage
+              image={(selected.image ?? selected.coverImage) as string | null}
+              images={selected.images}
+              resizeMode="contain"
+            />
+          </View>
+        ) : null}
+
+        <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+          <DetailField label="Category / Type" value={String(selected.category ?? selected.type ?? selected.clothType ?? "")} />
+          <DetailField
+            label="Price / Rate"
+            value={
+              selected.price ?? selected.customerPrice ?? selected.sellRatePerMeter
+                ? `Rs. ${selected.price ?? selected.customerPrice ?? selected.sellRatePerMeter}`
+                : undefined
+            }
+          />
+          <DetailField
+            label="Stock / Meters"
+            value={selected.stock !== undefined || selected.stockMeters !== undefined ? String(selected.stock ?? selected.stockMeters) : undefined}
+          />
+          <DetailField
+            label="Tailor / Cutter Rate"
+            value={selected.tailorRate ? `Tailor Rs. ${selected.tailorRate} • Cutter Rs. ${selected.cutterRate ?? 0}` : undefined}
+          />
+          <DetailField label="Sizes / Colors" value={[selected.size, selected.color].filter(Boolean).join(" • ")} />
+          <DetailField label="Description / Content" value={String(selected.description ?? selected.excerpt ?? selected.comment ?? "")} />
+        </View>
+
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          {section === "reviews" ? (
+            <>
+              {canEdit ? (
+                <AnimatedPressable
+                  onPress={() => void handleApproveReview(selected, !selected.isApproved)}
+                  style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                >
+                  <Check size={15} color={tokens.primaryForeground} />
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                    {selected.isApproved ? "Hide Review" : "Approve Review"}
+                  </Text>
+                </AnimatedPressable>
+              ) : null}
+              {canDelete ? (
+                <AnimatedPressable
+                  onPress={() => handleDelete(selected)}
+                  style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
+                >
+                  <Trash2 size={16} color={tokens.destructive} />
+                </AnimatedPressable>
+              ) : null}
+            </>
+          ) : (
+            <>
+              {canEdit ? (
+                <AnimatedPressable
+                  onPress={() => openEditPage(selected)}
+                  style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                >
+                  <Pencil size={14} color={tokens.primaryForeground} />
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Edit Details</Text>
+                </AnimatedPressable>
+              ) : null}
+              {canDelete ? (
+                <AnimatedPressable
+                  onPress={() => handleDelete(selected)}
+                  style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
+                >
+                  <Trash2 size={16} color={tokens.destructive} />
+                </AnimatedPressable>
+              ) : null}
+            </>
+          )}
+        </View>
+      </View>
+    )
+  }
 
   return (
     <View style={{ gap: 12 }}>
@@ -287,9 +594,9 @@ export function RoleCatalogAndContentPanel({
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder={`Search ${titleMap[section].toLowerCase()}...`}
-        canAdd={canCreate}
+        canAdd={canAdd}
         addLabel="New"
-        onAdd={openCreateForm}
+        onAdd={openCreatePage}
         filters={filterChips}
         activeFilter={subFilter}
         onSelectFilter={setSubFilter}
@@ -331,12 +638,15 @@ export function RoleCatalogAndContentPanel({
               <AnimatedPressable
                 key={item.id}
                 scaleTo={0.98}
-                onPress={() => setSelected(item)}
+                onPress={() => {
+                  setSelected(item)
+                  setSubView("detail")
+                }}
                 style={[styles.rowCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
               >
-                {section === "products" ? (
+                {section === "products" || section === "stitching_services" || section === "fabrics" ? (
                   <View style={[styles.thumbBox, { backgroundColor: tokens.secondary }]}>
-                    <ProductImage image={item.image as string | null} images={item.images} iconSize={16} />
+                    <ProductImage image={(item.image ?? item.coverImage) as string | null} images={item.images} iconSize={16} />
                   </View>
                 ) : null}
 
@@ -350,204 +660,43 @@ export function RoleCatalogAndContentPanel({
                   {statusText ? <StatusPill status={statusText} /> : null}
                 </View>
 
-                <View style={{ alignItems: "flex-end", gap: 4 }}>
+                <View style={{ alignItems: "flex-end", gap: 6 }}>
                   {typeof priceVal === "number" ? (
                     <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
                       Rs. {priceVal.toLocaleString("en-IN")}
                     </Text>
                   ) : null}
-                  <ChevronRight size={15} color={tokens.mutedForeground} />
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    {canEdit && section !== "reviews" ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation()
+                          openEditPage(item)
+                        }}
+                        style={[styles.miniAction, { borderColor: tokens.border }]}
+                      >
+                        <Pencil size={12} color={tokens.foreground} />
+                      </Pressable>
+                    ) : null}
+                    {canDelete ? (
+                      <Pressable
+                        onPress={(e) => {
+                          e.stopPropagation()
+                          handleDelete(item)
+                        }}
+                        style={[styles.miniAction, { borderColor: tokens.border }]}
+                      >
+                        <Trash2 size={12} color={tokens.destructive} />
+                      </Pressable>
+                    ) : null}
+                    <ChevronRight size={15} color={tokens.mutedForeground} />
+                  </View>
                 </View>
               </AnimatedPressable>
             )
           })}
         </View>
       )}
-
-      {/* Detail Inspection Sheet */}
-      <SwipeableBottomSheet
-        visible={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        header={
-          selected ? (
-            <View style={styles.sheetTop}>
-              <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground, flex: 1 }} numberOfLines={2}>
-                {String(selected.name ?? selected.title ?? "Details")}
-              </Text>
-              <Pressable onPress={() => setSelected(null)} style={{ padding: 4 }}>
-                <X size={20} color={tokens.foreground} />
-              </Pressable>
-            </View>
-          ) : undefined
-        }
-      >
-        {selected ? (
-          <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-            {section === "products" ? (
-              <View style={[styles.detailImg, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>
-                <ProductImage image={selected.image as string | null} images={selected.images} resizeMode="contain" />
-              </View>
-            ) : null}
-
-            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-              <DetailField label="Category / Type" value={String(selected.category ?? selected.type ?? selected.clothType ?? "")} />
-              <DetailField label="Price / Rate" value={selected.price ?? selected.customerPrice ?? selected.sellRatePerMeter ? `Rs. ${selected.price ?? selected.customerPrice ?? selected.sellRatePerMeter}` : undefined} />
-              <DetailField label="Stock / Meters" value={selected.stock ?? selected.stockMeters ? String(selected.stock ?? selected.stockMeters) : undefined} />
-              <DetailField label="Tailor / Cutter Rate" value={selected.tailorRate ? `Tailor Rs. ${selected.tailorRate} • Cutter Rs. ${selected.cutterRate ?? 0}` : undefined} />
-              <DetailField label="Description / Content" value={String(selected.description ?? selected.excerpt ?? selected.comment ?? "")} />
-            </View>
-
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              {section === "reviews" ? (
-                <>
-                  <AnimatedPressable
-                    onPress={() => void handleApproveReview(selected, !selected.isApproved)}
-                    style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                  >
-                    <Check size={15} color={tokens.primaryForeground} />
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                      {selected.isApproved ? "Hide Review" : "Approve Review"}
-                    </Text>
-                  </AnimatedPressable>
-                  <AnimatedPressable
-                    onPress={() => void handleDelete(selected)}
-                    style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
-                  >
-                    <Trash2 size={16} color={tokens.destructive} />
-                  </AnimatedPressable>
-                </>
-              ) : (
-                <>
-                  <AnimatedPressable
-                    onPress={() => openEditForm(selected)}
-                    style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Edit Details</Text>
-                  </AnimatedPressable>
-                  <AnimatedPressable
-                    onPress={() => void handleDelete(selected)}
-                    style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
-                  >
-                    <Trash2 size={16} color={tokens.destructive} />
-                  </AnimatedPressable>
-                </>
-              )}
-            </View>
-          </ScrollView>
-        ) : null}
-      </SwipeableBottomSheet>
-
-      {/* Create / Edit Sheet */}
-      <SwipeableBottomSheet
-        visible={formOpen}
-        onClose={() => setFormOpen(false)}
-        header={
-          <View style={styles.sheetTop}>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
-              {editingId ? `Edit ${titleMap[section]}` : `New ${titleMap[section]}`}
-            </Text>
-            <Pressable onPress={() => setFormOpen(false)} style={{ padding: 4 }}>
-              <X size={20} color={tokens.foreground} />
-            </Pressable>
-          </View>
-        }
-      >
-        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-          <UnderlineInput label={section === "blogs" ? "Title" : "Name"} value={fTitle} onChangeText={setFTitle} placeholder="Enter name..." />
-
-          {section === "product_masters" || section === "fabrics" || section === "stitching_services" ? (
-            <View style={{ gap: 6 }}>
-              <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
-                {section === "product_masters" ? "MASTER TYPE" : section === "fabrics" ? "CLOTH TYPE" : "MEASUREMENT TYPE"}
-              </Text>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                {(section === "product_masters" ? MASTER_TYPES : section === "fabrics" ? CLOTH_TYPES : MEAS_TYPES).map((t) => (
-                  <Pressable
-                    key={t}
-                    onPress={() => setFSubType(t)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: fSubType === t ? tokens.primary : tokens.secondary,
-                        borderColor: fSubType === t ? tokens.primary : tokens.border,
-                      },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "600", color: fSubType === t ? tokens.primaryForeground : tokens.foreground }}>
-                      {t}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-            </View>
-          ) : null}
-
-          {section !== "product_masters" && section !== "fabrics" ? (
-            <UnderlineInput label="Category" value={fCategory} onChangeText={setFCategory} placeholder="e.g. Shirts, Men, Style" />
-          ) : null}
-
-          {section === "products" || section === "fabrics" || section === "stitching_services" ? (
-            <View style={{ flexDirection: "row", gap: 10 }}>
-              <View style={{ flex: 1 }}>
-                <UnderlineInput
-                  label={section === "fabrics" ? "Sell Rate/m (Rs.)" : "Price (Rs.)"}
-                  value={fPrice}
-                  onChangeText={setFPrice}
-                  keyboardType="numeric"
-                  placeholder="999"
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <UnderlineInput
-                  label={section === "stitching_services" ? "Tailor Rate (Rs.)" : section === "fabrics" ? "Stock (m)" : "Stock"}
-                  value={section === "stitching_services" ? fSecondaryPrice : fStock}
-                  onChangeText={section === "stitching_services" ? setFSecondaryPrice : setFStock}
-                  keyboardType="numeric"
-                  placeholder="10"
-                />
-              </View>
-            </View>
-          ) : null}
-
-          {section === "fabrics" ? (
-            <UnderlineInput label="Buy Rate/m (Rs.)" value={fSecondaryPrice} onChangeText={setFSecondaryPrice} keyboardType="numeric" placeholder="250" />
-          ) : null}
-
-          {section === "stitching_services" ? (
-            <UnderlineInput label="Cutter Rate (Rs.)" value={fThirdPrice} onChangeText={setFThirdPrice} keyboardType="numeric" placeholder="90" />
-          ) : null}
-
-          {section !== "product_masters" ? (
-            <UnderlineInput
-              label={section === "blogs" ? "Content" : "Description"}
-              value={fDesc}
-              onChangeText={setFDesc}
-              placeholder="Write details..."
-              multiline
-            />
-          ) : null}
-
-          <Pressable
-            onPress={() => setFActive((p) => !p)}
-            style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
-          >
-            <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>
-              {section === "blogs" ? "Published" : "Active Status"}
-            </Text>
-            <StatusPill status={fActive ? "ACTIVE" : "INACTIVE"} />
-          </Pressable>
-
-          <AnimatedPressable
-            disabled={saving}
-            onPress={() => void handleSave()}
-            style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: saving ? 0.65 : 1 }]}
-          >
-            <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-              {saving ? "Saving..." : editingId ? "Update Record" : "Create Record"}
-            </Text>
-          </AnimatedPressable>
-        </ScrollView>
-      </SwipeableBottomSheet>
     </View>
   )
 }
@@ -566,20 +715,19 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     overflow: "hidden",
   },
-  sheetTop: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 10,
+  formCard: {
+    borderWidth: 1,
+    padding: 14,
+    gap: 12,
   },
   detailImg: {
     width: "100%",
-    height: 200,
+    height: 220,
     overflow: "hidden",
   },
   detailBox: {
     borderWidth: 1,
-    padding: 12,
+    padding: 14,
     gap: 10,
   },
   btnFlex: {
@@ -591,11 +739,33 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
     paddingHorizontal: 14,
   },
+  btnOutline: {
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
   btnIcon: {
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 14,
+  },
+  btnIconSm: {
+    borderWidth: 1,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniAction: {
+    borderWidth: 1,
+    borderRadius: 6,
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
   },
   chip: {
     borderWidth: 1,

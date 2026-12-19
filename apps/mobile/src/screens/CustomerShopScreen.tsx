@@ -773,7 +773,7 @@ const styles = StyleSheet.create({
   },
   scrollBody: {
     padding: 14,
-    paddingBottom: 100,
+    paddingBottom: 118,
   },
   emptyBox: {
     alignItems: "center",

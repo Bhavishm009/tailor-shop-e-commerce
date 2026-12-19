@@ -545,7 +545,7 @@ const styles = StyleSheet.create({
   scrollBody: {
     padding: 14,
     gap: 12,
-    paddingBottom: 92,
+    paddingBottom: 118,
   },
   stepHeading: {
     fontSize: 16,

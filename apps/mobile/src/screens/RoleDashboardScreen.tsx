@@ -3,7 +3,9 @@ import {
   ActivityIndicator,
   Animated,
   BackHandler,
+  KeyboardAvoidingView,
   PanResponder,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -11,6 +13,7 @@ import {
   Text,
   View,
 } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import {
   AlertTriangle,
   BarChart3,
@@ -27,7 +30,6 @@ import {
   MessageSquare,
   Moon,
   Package,
-  RefreshCw,
   Ruler,
   Scissors,
   Settings,
@@ -62,6 +64,12 @@ type MetricCard = {
   label: string
   value: string
   targetKey?: RoleNavKey
+}
+
+type TrendPoint = {
+  month: string
+  revenue: number
+  orders: number
 }
 
 const DRAWER_WIDTH = 276
@@ -118,6 +126,7 @@ export function RoleDashboardScreen({
   onViewStorefront: () => void
   onLoggedOut: () => void
 }) {
+  const insets = useSafeAreaInsets()
   const { tokens, isDark, toggleTheme, refreshAppearance, apiBaseUrl } = useMobileTheme()
   const { user, permissions, can, refreshPermissions, logout, authFetch } = useAuth()
 
@@ -127,6 +136,7 @@ export function RoleDashboardScreen({
   const [chatTargetOrderId, setChatTargetOrderId] = useState<string | null>(null)
 
   const [metrics, setMetrics] = useState<MetricCard[]>([])
+  const [trendPoints, setTrendPoints] = useState<TrendPoint[]>([])
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -207,6 +217,7 @@ export function RoleDashboardScreen({
     if (permKeys.length === 0) return items
     return items.filter(
       (item) =>
+        item.key === "dashboard" ||
         !item.permissionModule ||
         (user.role === "ADMIN" && item.permissionModule === "roles_permissions") ||
         can(item.permissionModule, "view"),
@@ -223,26 +234,49 @@ export function RoleDashboardScreen({
     setLoading(true)
     try {
       const nextMetrics: MetricCard[] = []
+      let nextTrend: TrendPoint[] = []
       if (user.role === "ADMIN" || user.role === "MANAGER") {
         const dashRes = await authFetch("/api/admin/dashboard")
         if (dashRes.ok) {
           const data = (await dashRes.json()) as {
-            totalUsers?: number
-            totalOrders?: number
-            totalRevenue?: number
-            pendingOrders?: number
+            metrics?: {
+              totalRevenue?: number
+              totalOrders?: number
+              totalUsers?: number
+              completionRate?: number
+            }
+            summary?: {
+              activeTailors?: number
+              pendingTailorPayout?: number
+              activeProducts?: number
+              publishedBlogs?: number
+            }
+            charts?: {
+              revenueTrend?: TrendPoint[]
+            }
           }
-          if (typeof data.totalOrders === "number") {
-            nextMetrics.push({ label: "Total Orders", value: String(data.totalOrders), targetKey: "orders" })
+          const m = data.metrics || {}
+          const s = data.summary || {}
+          if (typeof m.totalRevenue === "number") {
+            nextMetrics.push({ label: "Total Revenue", value: `Rs. ${m.totalRevenue.toLocaleString("en-IN")}`, targetKey: "orders" })
           }
-          if (typeof data.totalUsers === "number") {
-            nextMetrics.push({ label: "Total Users", value: String(data.totalUsers), targetKey: "users" })
+          if (typeof m.totalOrders === "number") {
+            nextMetrics.push({ label: "Total Orders", value: String(m.totalOrders), targetKey: "custom_orders" })
           }
-          if (typeof data.totalRevenue === "number") {
-            nextMetrics.push({ label: "Revenue", value: `Rs. ${data.totalRevenue.toLocaleString("en-IN")}`, targetKey: "tailor_accounts" })
+          if (typeof m.totalUsers === "number") {
+            nextMetrics.push({ label: "Total Users", value: String(m.totalUsers), targetKey: "users" })
           }
-          if (typeof data.pendingOrders === "number") {
-            nextMetrics.push({ label: "Pending Orders", value: String(data.pendingOrders), targetKey: "custom_orders" })
+          if (typeof m.completionRate === "number") {
+            nextMetrics.push({ label: "Completion Rate", value: `${Math.round(m.completionRate)}%`, targetKey: "custom_orders" })
+          }
+          if (typeof s.activeProducts === "number") {
+            nextMetrics.push({ label: "Active Products", value: String(s.activeProducts), targetKey: "products" })
+          }
+          if (typeof s.pendingTailorPayout === "number") {
+            nextMetrics.push({ label: "Pending Payouts", value: `Rs. ${s.pendingTailorPayout.toLocaleString("en-IN")}`, targetKey: "tailor_accounts" })
+          }
+          if (Array.isArray(data.charts?.revenueTrend)) {
+            nextTrend = data.charts.revenueTrend
           }
         }
       } else if (user.role === "TAILOR" || user.role === "CUTTER") {
@@ -290,6 +324,7 @@ export function RoleDashboardScreen({
         }
       }
       setMetrics(nextMetrics)
+      setTrendPoints(nextTrend)
     } catch {
       // ignore offline error
     } finally {
@@ -452,14 +487,11 @@ export function RoleDashboardScreen({
 
             <View style={styles.actionRow}>
               <AnimatedPressable
-                onPress={() => void handleRefresh()}
-                style={[
-                  styles.actionBtn,
-                  { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius },
-                ]}
+                onPress={onViewStorefront}
+                style={[styles.actionBtn, { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
               >
-                <RefreshCw size={14} color={tokens.foreground} />
-                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Sync Roles & Theme</Text>
+                <Store size={14} color={tokens.foreground} />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>View Storefront</Text>
               </AnimatedPressable>
 
               <AnimatedPressable
@@ -500,21 +532,11 @@ export function RoleDashboardScreen({
 
           <View style={styles.actionRow}>
             <AnimatedPressable
-              onPress={() => void handleRefresh()}
-              style={[
-                styles.actionBtn,
-                { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius },
-              ]}
-            >
-              <RefreshCw size={14} color={tokens.foreground} />
-              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Sync Data</Text>
-            </AnimatedPressable>
-            <AnimatedPressable
               onPress={onViewStorefront}
-              style={[styles.actionBtn, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}
+              style={[styles.actionBtn, { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
             >
               <Store size={14} color={tokens.foreground} />
-              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Storefront</Text>
+              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Preview Storefront</Text>
             </AnimatedPressable>
           </View>
         </View>
@@ -531,9 +553,32 @@ export function RoleDashboardScreen({
                 style={[styles.metricCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
               >
                 <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.mutedForeground }}>{m.label}</Text>
-                <Text style={{ fontSize: 21, fontWeight: "700", color: tokens.accent, marginTop: 4 }}>{m.value}</Text>
+                <Text style={{ fontSize: 20, fontWeight: "700", color: tokens.accent, marginTop: 4 }}>{m.value}</Text>
               </AnimatedPressable>
             ))}
+          </View>
+        ) : null}
+
+        {trendPoints.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Revenue Trend</Text>
+              <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>Last {trendPoints.length} months</Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", height: 92, paddingTop: 10 }}>
+              {(() => {
+                const maxRev = Math.max(1, ...trendPoints.map((pt) => pt.revenue))
+                return trendPoints.map((pt) => {
+                  const h = Math.max(8, Math.round((pt.revenue / maxRev) * 60))
+                  return (
+                    <View key={pt.month} style={{ alignItems: "center", gap: 4, flex: 1 }}>
+                      <View style={{ width: 16, height: h, borderRadius: 6, backgroundColor: tokens.accent }} />
+                      <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{pt.month}</Text>
+                    </View>
+                  )
+                })
+              })()}
+            </View>
           </View>
         ) : null}
 
@@ -611,15 +656,18 @@ export function RoleDashboardScreen({
       </View>
 
       {/* Main Role Workspace Scroll Area with Smooth Switch Animation */}
-      <ScrollView
-        style={{ flex: 1 }}
-        contentContainerStyle={styles.container}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={tokens.accent} />}
-      >
-        <FadeSlideView triggerKey={activeNav?.key || "dashboard"} distance={8} duration={210}>
-          {renderActiveSection()}
-        </FadeSlideView>
-      </ScrollView>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScrollView
+          style={{ flex: 1 }}
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom + 28, 36) }]}
+          refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={tokens.accent} />}
+        >
+          <FadeSlideView triggerKey={activeNav?.key || "dashboard"} distance={8} duration={210}>
+            {renderActiveSection()}
+          </FadeSlideView>
+        </ScrollView>
+      </KeyboardAvoidingView>
 
       {/* Profile Quick-Actions Swipeable Bottom Sheet (outside tap OR swipe down closes) */}
       <SwipeableBottomSheet

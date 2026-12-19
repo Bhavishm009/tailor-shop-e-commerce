@@ -597,7 +597,7 @@ const styles = StyleSheet.create({
   scrollBody: {
     padding: 14,
     gap: 18,
-    paddingBottom: 100,
+    paddingBottom: 118,
   },
   updateBanner: {
     borderWidth: 1,

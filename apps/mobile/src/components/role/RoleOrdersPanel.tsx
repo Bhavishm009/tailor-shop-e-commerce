@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { ChevronRight, MessageSquare, QrCode, UserCheck, X } from "lucide-react-native"
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native"
+import { ChevronRight, MessageSquare, QrCode, UserCheck } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
-import { SwipeableBottomSheet } from "../SwipeableBottomSheet"
 import { UnderlineInput } from "../UnderlineInput"
-import { DetailField, RoleEmptyOrLoading, type RolePanelContext, RoleSectionToolbar, StatusPill } from "./roleShared"
+import {
+  DetailField,
+  RoleEmptyOrLoading,
+  type RolePanelContext,
+  RoleSectionToolbar,
+  RoleSubPageHeader,
+  StatusPill,
+} from "./roleShared"
 
 type OrderRecord = {
   id: string
@@ -76,7 +82,7 @@ type EligibleTailor = {
   specializationMatch: boolean
 }
 
-const READY_STATUSES = ["PENDING", "PROCESSING", "SHIPPED", "DELIVERED", "CANCELLED"]
+const READY_STATUSES = ["PENDING", "CONFIRMED", "PROCESSING", "SHIPPED", "OUT_FOR_DELIVERY", "DELIVERED", "CANCELLED"]
 const CUSTOM_STATUSES = ["PENDING", "ASSIGNED", "STITCHING", "COMPLETED", "DELIVERED"]
 
 export function RoleOrdersPanel({
@@ -88,8 +94,10 @@ export function RoleOrdersPanel({
 }) {
   const { tokens } = useMobileTheme()
   const isCustom = mode === "custom_orders"
-  const isStaffAdmin = ctx.role === "ADMIN" || ctx.role === "MANAGER"
   const isTailor = ctx.role === "TAILOR" || ctx.role === "CUTTER"
+
+  const canEditOrder = isCustom ? ctx.can("custom_orders", "edit") : ctx.can("ready_made_orders", "edit")
+  const canEditTailorQueue = isTailor && (ctx.can("tailor_assignments", "edit") || ctx.role === "TAILOR" || ctx.role === "CUTTER")
 
   const [rows, setRows] = useState<OrderRecord[]>([])
   const [loading, setLoading] = useState(true)
@@ -134,8 +142,9 @@ export function RoleOrdersPanel({
   }, [ctx, isCustom, isTailor])
 
   useEffect(() => {
+    setSelected(null)
     void loadList()
-  }, [loadList])
+  }, [loadList, mode])
 
   const openOrderDetail = async (row: OrderRecord) => {
     setSelected(row)
@@ -152,7 +161,7 @@ export function RoleOrdersPanel({
         const detailed = (await res.json()) as OrderRecord
         setSelected(detailed)
       }
-      if (isCustom && isStaffAdmin && row.status === "PENDING") {
+      if (isCustom && canEditOrder && !isTailor && row.status === "PENDING") {
         const tRes = await ctx.authFetch(`/api/admin/custom-orders/${row.id}/tailors`)
         if (tRes.ok) {
           const list = (await tRes.json()) as EligibleTailor[]
@@ -192,7 +201,7 @@ export function RoleOrdersPanel({
     setActing(true)
     try {
       const res = await ctx.authFetch(`/api/tailor/orders/scan/${encodeURIComponent(code)}`, { method: "POST" })
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         Alert.alert("Claim Failed", data.error || "Could not claim this order.")
         return
@@ -206,6 +215,7 @@ export function RoleOrdersPanel({
   }
 
   const handleReadyStatusChange = async (orderId: string, nextStatus: string) => {
+    if (!canEditOrder) return
     setActing(true)
     try {
       const res = await ctx.authFetch(`/api/orders/${orderId}/status`, {
@@ -213,7 +223,7 @@ export function RoleOrdersPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
       })
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         Alert.alert("Update Failed", data.error || "Failed to update order status.")
         return
@@ -225,7 +235,29 @@ export function RoleOrdersPanel({
     }
   }
 
+  const handleAdminCustomStatusChange = async (orderId: string, nextStatus: string) => {
+    if (!canEditOrder) return
+    setActing(true)
+    try {
+      const res = await ctx.authFetch(`/api/admin/orders/${orderId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ source: "CUSTOM", status: nextStatus }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        Alert.alert("Update Failed", data.error || "Failed to update custom order status.")
+        return
+      }
+      setSelected((prev) => (prev ? { ...prev, status: nextStatus } : null))
+      await loadList()
+    } finally {
+      setActing(false)
+    }
+  }
+
   const handleAssignTailor = async (orderId: string, tailorId?: string) => {
+    if (!canEditOrder) return
     setActing(true)
     try {
       const res = await ctx.authFetch(`/api/admin/custom-orders/${orderId}/assign`, {
@@ -233,7 +265,7 @@ export function RoleOrdersPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(tailorId ? { tailorId } : {}),
       })
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         Alert.alert("Assign Failed", data.error || "Could not assign tailor.")
         return
@@ -247,6 +279,7 @@ export function RoleOrdersPanel({
   }
 
   const handleTailorProgress = async (orderId: string, nextStatus: "STITCHING" | "COMPLETED") => {
+    if (!canEditTailorQueue) return
     setActing(true)
     try {
       const res = await ctx.authFetch(`/api/tailor/orders/${orderId}/status`, {
@@ -254,7 +287,7 @@ export function RoleOrdersPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ status: nextStatus }),
       })
-      const data = (await res.json()) as { error?: string }
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
       if (!res.ok) {
         Alert.alert("Update Failed", data.error || "Failed to update stitching status.")
         return
@@ -289,6 +322,277 @@ export function RoleOrdersPanel({
   }, [rows, search, statusFilter])
 
   const filterList = ["ALL", ...(isCustom ? CUSTOM_STATUSES : READY_STATUSES)]
+
+  // Separate Order Detail Sub-Page
+  if (selected) {
+    const code =
+      selected.orderCode ||
+      selected.orderNumber ||
+      (isCustom ? `ST-${selected.id.slice(-6).toUpperCase()}` : `Order #${selected.id.slice(-6).toUpperCase()}`)
+
+    return (
+      <View style={{ gap: 14 }}>
+        <RoleSubPageHeader
+          title={code}
+          subtitle={selected.stitchingService || selected.customer?.name || "Order Details"}
+          onBack={() => setSelected(null)}
+          rightAction={<StatusPill status={selected.status} />}
+        />
+
+        {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
+
+        <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+          <DetailField label="Service / Type" value={selected.stitchingService || "Ready-Made Order"} />
+          <DetailField label="Customer" value={selected.customer?.name || selected.contactName} />
+          <DetailField
+            label="Phone / Email"
+            value={[selected.contactPhone || selected.customer?.phone, selected.customer?.email].filter(Boolean).join(" • ")}
+          />
+          <DetailField
+            label="Address"
+            value={
+              selected.addressLine1
+                ? [selected.addressLine1, selected.addressCity, selected.addressState, selected.addressPostalCode]
+                    .filter(Boolean)
+                    .join(", ")
+                : selected.address
+                  ? [selected.address.street, selected.address.city, selected.address.state, selected.address.postalCode]
+                      .filter(Boolean)
+                      .join(", ")
+                  : undefined
+            }
+          />
+          <DetailField
+            label="Amount"
+            value={`Rs. ${Number(selected.totalAmount ?? selected.price ?? 0).toLocaleString("en-IN")}`}
+          />
+          {selected.clothSource || selected.clothType ? (
+            <DetailField
+              label="Cloth & Fabric"
+              value={[selected.clothSource, selected.clothType, selected.clothName].filter(Boolean).join(" • ")}
+            />
+          ) : null}
+          {selected.notes ? <DetailField label="Notes" value={selected.notes} /> : null}
+        </View>
+
+        {selected.items && selected.items.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Text style={styles.subLabel(tokens)}>ORDER ITEMS ({selected.items.length})</Text>
+            {selected.items.map((item, idx) => (
+              <View
+                key={item.id || idx}
+                style={[styles.lineRow, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius - 2 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                    {item.product?.name || "Product"}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    {[item.size ? `Size ${item.size}` : null, item.color, `Qty: ${item.quantity}`].filter(Boolean).join(" • ")}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
+                  Rs. {item.price.toLocaleString("en-IN")}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        {selected.measurement ? (
+          <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+            <Text style={styles.subLabel(tokens)}>
+              MEASUREMENTS ({selected.measurement.measurementType || "CUSTOM"})
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {[
+                ["Chest", selected.measurement.chest],
+                ["Waist", selected.measurement.waist],
+                ["Hip", selected.measurement.hip],
+                ["Shoulder", selected.measurement.shoulder],
+                ["Sleeve", selected.measurement.sleeveLength],
+                ["Length", selected.measurement.shirtLength],
+                ["Neck", selected.measurement.neck],
+                ["Inseam", selected.measurement.inseam],
+                ["Outseam", selected.measurement.outseam],
+              ]
+                .filter(([, val]) => typeof val === "number")
+                .map(([k, val]) => (
+                  <View key={String(k)} style={[styles.measChip, { borderColor: tokens.border, backgroundColor: tokens.background }]}>
+                    <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{k}</Text>
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{val}&quot;</Text>
+                  </View>
+                ))}
+              {selected.measurement.customData
+                ? Object.entries(selected.measurement.customData).map(([k, v]) => (
+                    <View key={k} style={[styles.measChip, { borderColor: tokens.border, backgroundColor: tokens.background }]}>
+                      <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{k}</Text>
+                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{String(v)}</Text>
+                    </View>
+                  ))
+                : null}
+            </View>
+          </View>
+        ) : null}
+
+        {selected.assignment?.tailor ? (
+          <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+            <DetailField label="Assigned Tailor" value={selected.assignment.tailor.name} />
+            {typeof selected.assignment.payoutAmount === "number" ? (
+              <DetailField
+                label="Tailor Payout"
+                value={`Rs. ${selected.assignment.payoutAmount.toLocaleString("en-IN")} (${selected.assignment.payoutStatus || "PENDING"})`}
+              />
+            ) : null}
+          </View>
+        ) : null}
+
+        {!isCustom && canEditOrder ? (
+          <View style={{ gap: 8 }}>
+            <Text style={styles.subLabel(tokens)}>UPDATE STATUS</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {READY_STATUSES.map((st) => {
+                const active = selected.status === st
+                return (
+                  <Pressable
+                    key={st}
+                    disabled={acting || active}
+                    onPress={() => void handleReadyStatusChange(selected.id, st)}
+                    style={[
+                      styles.actionChip,
+                      {
+                        backgroundColor: active ? tokens.primary : tokens.card,
+                        borderColor: active ? tokens.primary : tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                      {st}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {isCustom && !isTailor && canEditOrder && selected.status === "PENDING" ? (
+          <View style={{ gap: 8 }}>
+            <Text style={styles.subLabel(tokens)}>ASSIGN TAILOR</Text>
+            <AnimatedPressable
+              disabled={acting}
+              onPress={() => void handleAssignTailor(selected.id)}
+              style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+            >
+              <UserCheck size={15} color={tokens.primaryForeground} />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                Auto-Assign Best Tailor
+              </Text>
+            </AnimatedPressable>
+            {tailors.map((t) => (
+              <Pressable
+                key={t.id}
+                disabled={acting}
+                onPress={() => void handleAssignTailor(selected.id, t.id)}
+                style={[styles.lineRow, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius - 2 }]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                    {t.name} {t.specializationMatch ? "• Match" : ""}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    Active: {t.activeOrders} {t.specializations ? `• ${t.specializations}` : ""}
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Assign</Text>
+              </Pressable>
+            ))}
+          </View>
+        ) : null}
+
+        {isCustom && ctx.role === "ADMIN" && selected.status !== "PENDING" ? (
+          <View style={{ gap: 8 }}>
+            <Text style={styles.subLabel(tokens)}>UPDATE CUSTOM ORDER STATUS</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {["STITCHING", "QC", "COMPLETED", "DELIVERED", "CANCELLED"].map((st) => {
+                const active = selected.status === st
+                return (
+                  <Pressable
+                    key={st}
+                    disabled={acting || active}
+                    onPress={() => void handleAdminCustomStatusChange(selected.id, st)}
+                    style={[
+                      styles.actionChip,
+                      {
+                        backgroundColor: active ? tokens.primary : tokens.card,
+                        borderColor: active ? tokens.primary : tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                      {st}
+                    </Text>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        {isCustom && canEditTailorQueue ? (
+          <View style={{ gap: 8 }}>
+            {selected.status === "PENDING" ? (
+              <AnimatedPressable
+                disabled={acting}
+                onPress={() => void handleClaimByScan(selected.id)}
+                style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                  Claim Order to My Queue
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+            {selected.status === "ASSIGNED" ? (
+              <AnimatedPressable
+                disabled={acting}
+                onPress={() => void handleTailorProgress(selected.id, "STITCHING")}
+                style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                  Start Stitching
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+            {selected.status === "STITCHING" ? (
+              <AnimatedPressable
+                disabled={acting}
+                onPress={() => void handleTailorProgress(selected.id, "COMPLETED")}
+                style={[styles.fullBtn, { backgroundColor: "#16A34A", borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: "#FFFFFF" }}>
+                  Mark Stitching Completed
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {isCustom && ctx.onOpenChatOrder && ctx.can("chats", "view") ? (
+          <AnimatedPressable
+            onPress={() => {
+              const id = selected.id
+              setSelected(null)
+              ctx.onOpenChatOrder?.(id)
+            }}
+            style={[styles.fullBtn, { backgroundColor: tokens.secondary, borderColor: tokens.border, borderWidth: 1, borderRadius: tokens.radius }]}
+          >
+            <MessageSquare size={15} color={tokens.foreground} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>Open Order Chat</Text>
+          </AnimatedPressable>
+        ) : null}
+      </View>
+    )
+  }
 
   return (
     <View style={{ gap: 12 }}>
@@ -366,252 +670,6 @@ export function RoleOrdersPanel({
           })}
         </View>
       )}
-
-      <SwipeableBottomSheet
-        visible={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        header={
-          selected ? (
-            <View style={styles.sheetTop}>
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground }}>
-                  {selected.orderCode || selected.orderNumber || (isCustom ? `ST-${selected.id.slice(-6).toUpperCase()}` : `Order #${selected.id.slice(-6).toUpperCase()}`)}
-                </Text>
-                <StatusPill status={selected.status} />
-              </View>
-              <Pressable onPress={() => setSelected(null)} style={{ padding: 4 }}>
-                <X size={20} color={tokens.foreground} />
-              </Pressable>
-            </View>
-          ) : undefined
-        }
-      >
-        {selected ? (
-          <ScrollView contentContainerStyle={{ gap: 14, paddingBottom: 16 }} showsVerticalScrollIndicator={false}>
-            {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
-
-            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-              <DetailField label="Service / Type" value={selected.stitchingService || "Ready-Made Order"} />
-              <DetailField label="Customer" value={selected.customer?.name || selected.contactName} />
-              <DetailField label="Phone / Email" value={[selected.contactPhone || selected.customer?.phone, selected.customer?.email].filter(Boolean).join(" • ")} />
-              <DetailField
-                label="Address"
-                value={
-                  selected.addressLine1
-                    ? [selected.addressLine1, selected.addressCity, selected.addressState, selected.addressPostalCode].filter(Boolean).join(", ")
-                    : selected.address
-                      ? [selected.address.street, selected.address.city, selected.address.state, selected.address.postalCode].filter(Boolean).join(", ")
-                      : undefined
-                }
-              />
-              <DetailField
-                label="Amount"
-                value={`Rs. ${Number(selected.totalAmount ?? selected.price ?? 0).toLocaleString("en-IN")}`}
-              />
-              {selected.clothSource || selected.clothType ? (
-                <DetailField
-                  label="Cloth & Fabric"
-                  value={[selected.clothSource, selected.clothType, selected.clothName].filter(Boolean).join(" • ")}
-                />
-              ) : null}
-              {selected.notes ? <DetailField label="Notes" value={selected.notes} /> : null}
-            </View>
-
-            {/* Line Items for Ready-Made Orders */}
-            {selected.items && selected.items.length > 0 ? (
-              <View style={{ gap: 8 }}>
-                <Text style={styles.subLabel(tokens)}>ORDER ITEMS ({selected.items.length})</Text>
-                {selected.items.map((item, idx) => (
-                  <View
-                    key={item.id || idx}
-                    style={[styles.lineRow, { borderColor: tokens.border, borderRadius: tokens.radius - 2 }]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                        {item.product?.name || "Product"}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        {[item.size ? `Size ${item.size}` : null, item.color, `Qty: ${item.quantity}`].filter(Boolean).join(" • ")}
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
-                      Rs. {item.price.toLocaleString("en-IN")}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-
-            {/* Measurements for Custom Stitching Orders */}
-            {selected.measurement ? (
-              <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-                <Text style={styles.subLabel(tokens)}>
-                  MEASUREMENTS ({selected.measurement.measurementType || "CUSTOM"})
-                </Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                  {[
-                    ["Chest", selected.measurement.chest],
-                    ["Waist", selected.measurement.waist],
-                    ["Hip", selected.measurement.hip],
-                    ["Shoulder", selected.measurement.shoulder],
-                    ["Sleeve", selected.measurement.sleeveLength],
-                    ["Length", selected.measurement.shirtLength],
-                    ["Neck", selected.measurement.neck],
-                    ["Inseam", selected.measurement.inseam],
-                    ["Outseam", selected.measurement.outseam],
-                  ]
-                    .filter(([, val]) => typeof val === "number")
-                    .map(([k, val]) => (
-                      <View key={String(k)} style={[styles.measChip, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
-                        <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{k}</Text>
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{val}&quot;</Text>
-                      </View>
-                    ))}
-                  {selected.measurement.customData
-                    ? Object.entries(selected.measurement.customData).map(([k, v]) => (
-                        <View key={k} style={[styles.measChip, { borderColor: tokens.border, backgroundColor: tokens.card }]}>
-                          <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{k}</Text>
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{String(v)}</Text>
-                        </View>
-                      ))
-                    : null}
-                </View>
-              </View>
-            ) : null}
-
-            {/* Assignment Details & Actions */}
-            {selected.assignment?.tailor ? (
-              <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-                <DetailField label="Assigned Tailor" value={selected.assignment.tailor.name} />
-                {typeof selected.assignment.payoutAmount === "number" ? (
-                  <DetailField
-                    label="Tailor Payout"
-                    value={`Rs. ${selected.assignment.payoutAmount.toLocaleString("en-IN")} (${selected.assignment.payoutStatus || "PENDING"})`}
-                  />
-                ) : null}
-              </View>
-            ) : null}
-
-            {/* Admin Ready-Made Status Changer */}
-            {!isCustom && ctx.role === "ADMIN" ? (
-              <View style={{ gap: 8 }}>
-                <Text style={styles.subLabel(tokens)}>UPDATE STATUS</Text>
-                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                  {READY_STATUSES.map((st) => {
-                    const active = selected.status === st
-                    return (
-                      <Pressable
-                        key={st}
-                        disabled={acting || active}
-                        onPress={() => void handleReadyStatusChange(selected.id, st)}
-                        style={[
-                          styles.actionChip,
-                          {
-                            backgroundColor: active ? tokens.primary : tokens.secondary,
-                            borderColor: active ? tokens.primary : tokens.border,
-                          },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
-                          {st}
-                        </Text>
-                      </Pressable>
-                    )
-                  })}
-                </View>
-              </View>
-            ) : null}
-
-            {/* Admin Assign Tailor */}
-            {isCustom && isStaffAdmin && selected.status === "PENDING" ? (
-              <View style={{ gap: 8 }}>
-                <Text style={styles.subLabel(tokens)}>ASSIGN TAILOR</Text>
-                <AnimatedPressable
-                  disabled={acting}
-                  onPress={() => void handleAssignTailor(selected.id)}
-                  style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                >
-                  <UserCheck size={15} color={tokens.primaryForeground} />
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                    Auto-Assign Best Tailor
-                  </Text>
-                </AnimatedPressable>
-                {tailors.map((t) => (
-                  <Pressable
-                    key={t.id}
-                    disabled={acting}
-                    onPress={() => void handleAssignTailor(selected.id, t.id)}
-                    style={[styles.lineRow, { borderColor: tokens.border, borderRadius: tokens.radius - 2 }]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                        {t.name} {t.specializationMatch ? "• Match" : ""}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Active: {t.activeOrders} {t.specializations ? `• ${t.specializations}` : ""}
-                      </Text>
-                    </View>
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Assign</Text>
-                  </Pressable>
-                ))}
-              </View>
-            ) : null}
-
-            {/* Tailor Self-Claim / Progress Actions */}
-            {isCustom && isTailor ? (
-              <View style={{ gap: 8 }}>
-                {selected.status === "PENDING" ? (
-                  <AnimatedPressable
-                    disabled={acting}
-                    onPress={() => void handleClaimByScan(selected.id)}
-                    style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                      Claim Order to My Queue
-                    </Text>
-                  </AnimatedPressable>
-                ) : null}
-                {selected.status === "ASSIGNED" ? (
-                  <AnimatedPressable
-                    disabled={acting}
-                    onPress={() => void handleTailorProgress(selected.id, "STITCHING")}
-                    style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                      Start Stitching
-                    </Text>
-                  </AnimatedPressable>
-                ) : null}
-                {selected.status === "STITCHING" ? (
-                  <AnimatedPressable
-                    disabled={acting}
-                    onPress={() => void handleTailorProgress(selected.id, "COMPLETED")}
-                    style={[styles.fullBtn, { backgroundColor: "#16A34A", borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: "#FFFFFF" }}>
-                      Mark Stitching Completed
-                    </Text>
-                  </AnimatedPressable>
-                ) : null}
-              </View>
-            ) : null}
-
-            {isCustom && ctx.onOpenChatOrder ? (
-              <AnimatedPressable
-                onPress={() => {
-                  const id = selected.id
-                  setSelected(null)
-                  ctx.onOpenChatOrder?.(id)
-                }}
-                style={[styles.fullBtn, { backgroundColor: tokens.secondary, borderColor: tokens.border, borderWidth: 1, borderRadius: tokens.radius }]}
-              >
-                <MessageSquare size={15} color={tokens.foreground} />
-                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>Open Order Chat</Text>
-              </AnimatedPressable>
-            ) : null}
-          </ScrollView>
-        ) : null}
-      </SwipeableBottomSheet>
     </View>
   )
 }
@@ -638,15 +696,9 @@ const styles = {
       justifyContent: "space-between",
       gap: 10,
     },
-    sheetTop: {
-      flexDirection: "row",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: 10,
-    },
     detailBox: {
       borderWidth: 1,
-      padding: 12,
+      padding: 14,
       gap: 10,
     },
     lineRow: {

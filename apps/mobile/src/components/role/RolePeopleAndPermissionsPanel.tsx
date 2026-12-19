@@ -1,12 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Check, ChevronRight, Lock, RotateCcw, Shield, X } from "lucide-react-native"
+import { Check, ChevronRight, Lock, Pencil, RotateCcw, Trash2, X } from "lucide-react-native"
 import { ALL_ROLES_LIST, type AppRole, MODULE_LABELS, type PermissionFlags } from "../../config/roles"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
-import { SwipeableBottomSheet } from "../SwipeableBottomSheet"
 import { UnderlineInput } from "../UnderlineInput"
-import { DetailField, RoleEmptyOrLoading, type RolePanelContext, RoleSectionToolbar, StatusPill } from "./roleShared"
+import {
+  DetailField,
+  RoleEmptyOrLoading,
+  type RolePanelContext,
+  RoleSectionToolbar,
+  RoleSubPageHeader,
+  StatusPill,
+} from "./roleShared"
 
 type StaffOrCustomer = {
   id: string
@@ -14,15 +20,12 @@ type StaffOrCustomer = {
   email: string
   phone?: string | null
   role: AppRole
+  status?: string
   createdAt?: string
 }
 
-type UserDetailPayload = {
-  id: string
-  name: string
-  email: string
-  phone?: string | null
-  role: AppRole
+type UserDetailPayload = StaffOrCustomer & {
+  tailorProfile?: { isActive?: boolean; specializations?: string } | null
   measurements?: Array<{ id: string; name?: string; measurementType?: string; chest?: number; waist?: number; notes?: string }>
   summary?: {
     readyMadeOrders: number
@@ -31,6 +34,10 @@ type UserDetailPayload = {
     customAmount: number
   }
 }
+
+type SubView = "list" | "detail" | "form"
+
+const BUSINESS_ROLE_CHOICES: AppRole[] = ["TAILOR", "CUTTER", "MANAGER", "ACCOUNTANT", "CUSTOMER_CARE", "ADMIN"]
 
 export function RolePeopleAndPermissionsPanel({
   section,
@@ -45,25 +52,32 @@ export function RolePeopleAndPermissionsPanel({
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState("ALL")
 
+  const [subView, setSubView] = useState<SubView>("list")
   const [selected, setSelected] = useState<UserDetailPayload | null>(null)
   const [detailLoading, setDetailLoading] = useState(false)
   const [specInput, setSpecInput] = useState("")
   const [savingSpec, setSavingSpec] = useState(false)
 
-  // Add staff modal
-  const [addOpen, setAddOpen] = useState(false)
-  const [newName, setNewName] = useState("")
-  const [newEmail, setNewEmail] = useState("")
-  const [newPhone, setNewPhone] = useState("")
-  const [newPass, setNewPass] = useState("")
-  const [newRole, setNewRole] = useState<AppRole>("TAILOR")
-  const [creating, setCreating] = useState(false)
+  // Add / Edit user/staff form
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [fName, setFName] = useState("")
+  const [fEmail, setFEmail] = useState("")
+  const [fPhone, setFPhone] = useState("")
+  const [fPass, setFPass] = useState("")
+  const [fRole, setFRole] = useState<AppRole>("TAILOR")
+  const [fActive, setFActive] = useState(true)
+  const [savingForm, setSavingForm] = useState(false)
 
   // Permissions matrix
   const [permMatrix, setPermMatrix] = useState<Record<AppRole, Record<string, PermissionFlags>> | null>(null)
   const [permModules, setPermModules] = useState<Array<{ key: string; label: string }>>([])
   const [activePermRole, setActivePermRole] = useState<AppRole>("TAILOR")
   const [savingPerms, setSavingPerms] = useState(false)
+
+  const canAddStaff = section === "roles" && ctx.can("roles_permissions", "add")
+  const canEditPerson = section === "roles" ? ctx.can("roles_permissions", "edit") : ctx.can("users", "edit")
+  const canDeletePerson = ctx.can("users", "delete") || (section === "roles" && ctx.can("roles_permissions", "delete"))
+  const canEditMatrix = ctx.can("roles_permissions", "edit")
 
   const loadPeopleOrPerms = useCallback(async () => {
     setLoading(true)
@@ -98,11 +112,14 @@ export function RolePeopleAndPermissionsPanel({
     setSearch("")
     setRoleFilter("ALL")
     setSelected(null)
+    setEditingId(null)
+    setSubView("list")
     void loadPeopleOrPerms()
   }, [loadPeopleOrPerms, section])
 
   const openPersonDetail = async (person: StaffOrCustomer) => {
     setSelected(person)
+    setSubView("detail")
     setDetailLoading(true)
     setSpecInput("")
     try {
@@ -123,8 +140,123 @@ export function RolePeopleAndPermissionsPanel({
     }
   }
 
+  const openCreatePage = () => {
+    if (!canAddStaff) return
+    setEditingId(null)
+    setFName("")
+    setFEmail("")
+    setFPhone("")
+    setFPass("")
+    setFRole("TAILOR")
+    setFActive(true)
+    setSubView("form")
+  }
+
+  const openEditPage = (person: UserDetailPayload) => {
+    if (!canEditPerson) return
+    setSelected(person)
+    setEditingId(person.id)
+    setFName(person.name || "")
+    setFEmail(person.email || "")
+    setFPhone(person.phone || "")
+    setFPass("")
+    setFRole(person.role)
+    setFActive(person.tailorProfile?.isActive ?? person.status !== "inactive")
+    setSubView("form")
+  }
+
+  const handleSaveForm = async () => {
+    if (section === "roles" && (!fName.trim() || !fEmail.trim())) {
+      Alert.alert("Required", "Name and email are required.")
+      return
+    }
+    setSavingForm(true)
+    try {
+      if (!editingId) {
+        const res = await ctx.authFetch("/api/admin/roles", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: fName.trim(),
+            email: fEmail.trim(),
+            phone: fPhone.trim() || undefined,
+            role: fRole,
+            password: fPass.trim() || undefined,
+          }),
+        })
+        const json = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) {
+          Alert.alert("Create Failed", json.error || "Could not create business user.")
+          return
+        }
+      } else if (section === "roles" || BUSINESS_ROLE_CHOICES.includes(selected?.role || fRole)) {
+        const res = await ctx.authFetch(`/api/admin/roles/${editingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: fName.trim(),
+            email: fEmail.trim(),
+            phone: fPhone.trim(),
+            role: fRole,
+            ...(fPass.trim() ? { password: fPass.trim() } : {}),
+          }),
+        })
+        const json = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) {
+          Alert.alert("Update Failed", json.error || "Could not update business user.")
+          return
+        }
+      } else {
+        const res = await ctx.authFetch(`/api/admin/users/${editingId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            role: fRole === "ADMIN" || fRole === "TAILOR" ? fRole : "CUSTOMER",
+            isActive: fActive,
+          }),
+        })
+        const json = (await res.json().catch(() => ({}))) as { error?: string }
+        if (!res.ok) {
+          Alert.alert("Update Failed", json.error || "Could not update user.")
+          return
+        }
+      }
+
+      setEditingId(null)
+      setSelected(null)
+      setSubView("list")
+      await loadPeopleOrPerms()
+    } finally {
+      setSavingForm(false)
+    }
+  }
+
+  const handleDeletePerson = (person: StaffOrCustomer) => {
+    if (!canDeletePerson || person.id === ctx.userId) return
+    Alert.alert("Delete Account", `Remove ${person.name} (${person.email}) permanently?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            const res = await ctx.authFetch(`/api/admin/users/${person.id}`, { method: "DELETE" })
+            const json = (await res.json().catch(() => ({}))) as { error?: string }
+            if (!res.ok) {
+              Alert.alert("Delete Failed", json.error || "Could not delete account.")
+              return
+            }
+            setSelected(null)
+            setSubView("list")
+            await loadPeopleOrPerms()
+          })()
+        },
+      },
+    ])
+  }
+
   const handleSaveSpecializations = async () => {
-    if (!selected) return
+    if (!selected || !canEditPerson) return
     setSavingSpec(true)
     try {
       const res = await ctx.authFetch(`/api/admin/tailors/${selected.id}/specializations`, {
@@ -142,41 +274,8 @@ export function RolePeopleAndPermissionsPanel({
     }
   }
 
-  const handleCreateStaff = async () => {
-    if (!newName.trim() || !newEmail.trim()) {
-      Alert.alert("Required", "Name and email are required.")
-      return
-    }
-    setCreating(true)
-    try {
-      const res = await ctx.authFetch("/api/admin/roles", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: newName.trim(),
-          email: newEmail.trim(),
-          phone: newPhone.trim() || undefined,
-          role: newRole,
-          password: newPass.trim() || undefined,
-        }),
-      })
-      const json = (await res.json()) as { error?: string }
-      if (!res.ok) {
-        Alert.alert("Create Failed", json.error || "Could not create business user.")
-        return
-      }
-      setAddOpen(false)
-      setNewName("")
-      setNewEmail("")
-      setNewPhone("")
-      setNewPass("")
-      await loadPeopleOrPerms()
-    } finally {
-      setCreating(false)
-    }
-  }
-
   const togglePerm = (moduleKey: string, flag: keyof PermissionFlags) => {
+    if (!canEditMatrix) return
     setPermMatrix((prev) => {
       if (!prev) return prev
       const rolePerms = prev[activePermRole] || {}
@@ -192,7 +291,7 @@ export function RolePeopleAndPermissionsPanel({
   }
 
   const savePermissions = async (reset = false) => {
-    if (!permMatrix) return
+    if (!permMatrix || !canEditMatrix) return
     setSavingPerms(true)
     try {
       const res = await ctx.authFetch("/api/admin/permissions", {
@@ -233,14 +332,16 @@ export function RolePeopleAndPermissionsPanel({
             <Lock size={17} color={tokens.accent} />
             <Text style={{ fontSize: 19, fontWeight: "700", color: tokens.foreground }}>Permissions Matrix</Text>
           </View>
-          <Pressable
-            disabled={savingPerms}
-            onPress={() => void savePermissions(true)}
-            style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
-          >
-            <RotateCcw size={13} color={tokens.mutedForeground} />
-            <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Reset</Text>
-          </Pressable>
+          {canEditMatrix ? (
+            <Pressable
+              disabled={savingPerms}
+              onPress={() => void savePermissions(true)}
+              style={{ flexDirection: "row", alignItems: "center", gap: 4 }}
+            >
+              <RotateCcw size={13} color={tokens.mutedForeground} />
+              <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Reset</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
@@ -321,17 +422,213 @@ export function RolePeopleAndPermissionsPanel({
               },
             )}
 
+            {canEditMatrix ? (
+              <AnimatedPressable
+                disabled={savingPerms}
+                onPress={() => void savePermissions(false)}
+                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, marginTop: 6 }]}
+              >
+                <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
+                  {savingPerms ? "Saving Matrix..." : `Save ${activePermRole} Permissions`}
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+          </View>
+        )}
+      </View>
+    )
+  }
+
+  // Separate Create / Edit Sub-Page
+  if (subView === "form") {
+    const isBusiness = section === "roles" || BUSINESS_ROLE_CHOICES.includes(selected?.role || fRole)
+    const roleOptions = isBusiness ? BUSINESS_ROLE_CHOICES : (["CUSTOMER", "TAILOR", "ADMIN"] as AppRole[])
+
+    return (
+      <View style={{ gap: 14 }}>
+        <RoleSubPageHeader
+          title={editingId ? "Edit User Account" : "New Business Staff / Tailor"}
+          subtitle={section === "roles" ? "Business Users & Tailors" : "Customers"}
+          onBack={() => setSubView(selected && editingId ? "detail" : "list")}
+        />
+
+        <View style={[styles.detailBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+          {isBusiness ? (
+            <>
+              <UnderlineInput label="Full Name" value={fName} onChangeText={setFName} placeholder="Master Tailor Name" />
+              <UnderlineInput label="Email" value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder="staff@tailorhub.com" />
+              <UnderlineInput label="Phone" value={fPhone} onChangeText={setFPhone} keyboardType="phone-pad" placeholder="+91..." />
+              <UnderlineInput
+                label={editingId ? "New Password (optional)" : "Password (optional)"}
+                value={fPass}
+                onChangeText={setFPass}
+                secureTextEntry
+                placeholder={editingId ? "Leave blank to keep existing" : "Leave empty for auto-password"}
+              />
+            </>
+          ) : (
+            <View style={{ gap: 4 }}>
+              <DetailField label="Account" value={`${fName} (${fEmail})`} />
+            </View>
+          )}
+
+          <View style={{ gap: 6 }}>
+            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>ROLE</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {roleOptions.map((r) => (
+                <Pressable
+                  key={r}
+                  onPress={() => setFRole(r)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: fRole === r ? tokens.primary : tokens.secondary,
+                      borderColor: fRole === r ? tokens.primary : tokens.border,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: fRole === r ? tokens.primaryForeground : tokens.foreground }}>
+                    {r}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </View>
+
+          {!isBusiness ? (
+            <Pressable
+              onPress={() => setFActive((p) => !p)}
+              style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Profile Active</Text>
+              <StatusPill status={fActive ? "ACTIVE" : "INACTIVE"} />
+            </Pressable>
+          ) : null}
+
+          <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
             <AnimatedPressable
-              disabled={savingPerms}
-              onPress={() => void savePermissions(false)}
-              style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, marginTop: 6 }]}
+              onPress={() => setSubView(selected && editingId ? "detail" : "list")}
+              style={[styles.outlineBtn, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+            >
+              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Cancel</Text>
+            </AnimatedPressable>
+            <AnimatedPressable
+              disabled={savingForm}
+              onPress={() => void handleSaveForm()}
+              style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingForm ? 0.65 : 1 }]}
             >
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-                {savingPerms ? "Saving Matrix..." : `Save ${activePermRole} Permissions`}
+                {savingForm ? "Saving..." : editingId ? "Save Changes" : "Create Account"}
               </Text>
             </AnimatedPressable>
           </View>
-        )}
+        </View>
+      </View>
+    )
+  }
+
+  // Separate User / Tailor Detail Sub-Page
+  if (subView === "detail" && selected) {
+    return (
+      <View style={{ gap: 14 }}>
+        <RoleSubPageHeader
+          title={selected.name}
+          subtitle={`${selected.role} • ${selected.email}`}
+          onBack={() => {
+            setSelected(null)
+            setSubView("list")
+          }}
+          rightAction={
+            canDeletePerson && selected.id !== ctx.userId ? (
+              <AnimatedPressable
+                onPress={() => handleDeletePerson(selected)}
+                style={[styles.miniBtn, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
+                accessibilityLabel="Delete account"
+              >
+                <Trash2 size={16} color={tokens.destructive} />
+              </AnimatedPressable>
+            ) : undefined
+          }
+        />
+
+        {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
+
+        <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+          <DetailField label="Role" value={selected.role} />
+          <DetailField label="Email" value={selected.email} />
+          <DetailField label="Phone" value={selected.phone || "N/A"} />
+          {selected.summary ? (
+            <DetailField
+              label="Order Activity"
+              value={`Ready-Made: ${selected.summary.readyMadeOrders} (Rs. ${selected.summary.readyMadeAmount}) • Custom: ${selected.summary.customOrders} (Rs. ${selected.summary.customAmount})`}
+            />
+          ) : null}
+        </View>
+
+        {selected.role === "TAILOR" || selected.role === "CUTTER" ? (
+          <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+            <UnderlineInput
+              label="Tailor Specializations (comma separated)"
+              value={specInput}
+              onChangeText={setSpecInput}
+              placeholder="shirt, kurta, blazer"
+            />
+            {canEditPerson ? (
+              <AnimatedPressable
+                disabled={savingSpec}
+                onPress={() => void handleSaveSpecializations()}
+                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                  {savingSpec ? "Saving..." : "Save Specializations"}
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {selected.measurements && selected.measurements.length > 0 ? (
+          <View style={{ gap: 8 }}>
+            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+              SAVED MEASUREMENTS ({selected.measurements.length})
+            </Text>
+            {selected.measurements.map((m) => (
+              <View
+                key={m.id}
+                style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                  {m.name || m.measurementType || "Profile"}
+                </Text>
+                <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
+                  {[m.chest ? `Chest: ${m.chest}"` : null, m.waist ? `Waist: ${m.waist}"` : null, m.notes]
+                    .filter(Boolean)
+                    .join(" • ") || "Saved custom specs"}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
+
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          {canEditPerson ? (
+            <AnimatedPressable
+              onPress={() => openEditPage(selected)}
+              style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, flexDirection: "row", gap: 6 }]}
+            >
+              <Pencil size={14} color={tokens.primaryForeground} />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Edit Account &amp; Role</Text>
+            </AnimatedPressable>
+          ) : null}
+          {canDeletePerson && selected.id !== ctx.userId ? (
+            <AnimatedPressable
+              onPress={() => handleDeletePerson(selected)}
+              style={[styles.outlineBtn, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
+            >
+              <Trash2 size={16} color={tokens.destructive} />
+            </AnimatedPressable>
+          ) : null}
+        </View>
       </View>
     )
   }
@@ -344,9 +641,9 @@ export function RolePeopleAndPermissionsPanel({
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search by name, email, phone..."
-        canAdd={section === "roles" && ctx.role === "ADMIN"}
+        canAdd={canAddStaff}
         addLabel="Add Staff"
-        onAdd={() => setAddOpen(true)}
+        onAdd={openCreatePage}
         filters={section === "roles" ? ["ALL", "ADMIN", "MANAGER", "TAILOR", "CUTTER", "ACCOUNTANT", "CUSTOMER_CARE"] : undefined}
         activeFilter={roleFilter}
         onSelectFilter={setRoleFilter}
@@ -374,148 +671,35 @@ export function RolePeopleAndPermissionsPanel({
                   {[person.email, person.phone].filter(Boolean).join(" • ")}
                 </Text>
               </View>
-              <ChevronRight size={15} color={tokens.mutedForeground} />
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                {canEditPerson ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation()
+                      openEditPage(person)
+                    }}
+                    style={[styles.miniAction, { borderColor: tokens.border }]}
+                  >
+                    <Pencil size={12} color={tokens.foreground} />
+                  </Pressable>
+                ) : null}
+                {canDeletePerson && person.id !== ctx.userId ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation()
+                      handleDeletePerson(person)
+                    }}
+                    style={[styles.miniAction, { borderColor: tokens.border }]}
+                  >
+                    <Trash2 size={12} color={tokens.destructive} />
+                  </Pressable>
+                ) : null}
+                <ChevronRight size={15} color={tokens.mutedForeground} />
+              </View>
             </AnimatedPressable>
           ))}
         </View>
       )}
-
-      {/* User / Tailor Details Sheet */}
-      <SwipeableBottomSheet
-        visible={Boolean(selected)}
-        onClose={() => setSelected(null)}
-        header={
-          selected ? (
-            <View style={styles.sheetTop}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
-                <Shield size={17} color={tokens.accent} />
-                <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                  {selected.name}
-                </Text>
-              </View>
-              <Pressable onPress={() => setSelected(null)} style={{ padding: 4 }}>
-                <X size={20} color={tokens.foreground} />
-              </Pressable>
-            </View>
-          ) : undefined
-        }
-      >
-        {selected ? (
-          <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-            {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
-            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-              <DetailField label="Role" value={selected.role} />
-              <DetailField label="Email" value={selected.email} />
-              <DetailField label="Phone" value={selected.phone || "N/A"} />
-              {selected.summary ? (
-                <DetailField
-                  label="Order Activity"
-                  value={`Ready-Made: ${selected.summary.readyMadeOrders} (Rs. ${selected.summary.readyMadeAmount}) • Custom: ${selected.summary.customOrders} (Rs. ${selected.summary.customAmount})`}
-                />
-              ) : null}
-            </View>
-
-            {selected.role === "TAILOR" || selected.role === "CUTTER" ? (
-              <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-                <UnderlineInput
-                  label="Tailor Specializations (comma separated)"
-                  value={specInput}
-                  onChangeText={setSpecInput}
-                  placeholder="shirt, kurta, blazer"
-                />
-                <AnimatedPressable
-                  disabled={savingSpec}
-                  onPress={() => void handleSaveSpecializations()}
-                  style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                >
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                    {savingSpec ? "Saving..." : "Save Specializations"}
-                  </Text>
-                </AnimatedPressable>
-              </View>
-            ) : null}
-
-            {selected.measurements && selected.measurements.length > 0 ? (
-              <View style={{ gap: 8 }}>
-                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
-                  SAVED MEASUREMENTS ({selected.measurements.length})
-                </Text>
-                {selected.measurements.map((m) => (
-                  <View
-                    key={m.id}
-                    style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                      {m.name || m.measurementType || "Profile"}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
-                      {[m.chest ? `Chest: ${m.chest}"` : null, m.waist ? `Waist: ${m.waist}"` : null, m.notes]
-                        .filter(Boolean)
-                        .join(" • ") || "Saved custom specs"}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            ) : null}
-          </ScrollView>
-        ) : null}
-      </SwipeableBottomSheet>
-
-      {/* Add Business User Sheet */}
-      <SwipeableBottomSheet
-        visible={addOpen}
-        onClose={() => setAddOpen(false)}
-        header={
-          <View style={styles.sheetTop}>
-            <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
-              Create Business Staff / Tailor
-            </Text>
-            <Pressable onPress={() => setAddOpen(false)} style={{ padding: 4 }}>
-              <X size={20} color={tokens.foreground} />
-            </Pressable>
-          </View>
-        }
-      >
-        <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-          <UnderlineInput label="Full Name" value={newName} onChangeText={setNewName} placeholder="Master Tailor Name" />
-          <UnderlineInput label="Email" value={newEmail} onChangeText={setNewEmail} autoCapitalize="none" keyboardType="email-address" placeholder="staff@tailorhub.com" />
-          <UnderlineInput label="Phone" value={newPhone} onChangeText={setNewPhone} keyboardType="phone-pad" placeholder="+91..." />
-          <UnderlineInput label="Password (optional)" value={newPass} onChangeText={setNewPass} secureTextEntry placeholder="Leave empty for auto-password" />
-
-          <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>ASSIGN ROLE</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {(["TAILOR", "CUTTER", "MANAGER", "ACCOUNTANT", "CUSTOMER_CARE", "ADMIN"] as AppRole[]).map((r) => (
-                <Pressable
-                  key={r}
-                  onPress={() => setNewRole(r)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: newRole === r ? tokens.primary : tokens.secondary,
-                      borderColor: newRole === r ? tokens.primary : tokens.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: newRole === r ? tokens.primaryForeground : tokens.foreground }}>
-                    {r}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-
-          <AnimatedPressable
-            disabled={creating}
-            onPress={() => void handleCreateStaff()}
-            style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-          >
-            <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-              {creating ? "Creating..." : "Create Business Account"}
-            </Text>
-          </AnimatedPressable>
-        </ScrollView>
-      </SwipeableBottomSheet>
     </View>
   )
 }
@@ -552,21 +736,44 @@ const styles = StyleSheet.create({
     paddingHorizontal: 7,
     paddingVertical: 4,
   },
-  sheetTop: {
+  detailBox: {
+    borderWidth: 1,
+    padding: 14,
+    gap: 10,
+  },
+  toggleRow: {
+    borderWidth: 1,
+    padding: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 10,
-  },
-  detailBox: {
-    borderWidth: 1,
-    padding: 12,
-    gap: 10,
   },
   saveBtn: {
     alignItems: "center",
     justifyContent: "center",
     paddingVertical: 12,
     paddingHorizontal: 16,
+  },
+  outlineBtn: {
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+  },
+  miniBtn: {
+    borderWidth: 1,
+    width: 34,
+    height: 34,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniAction: {
+    borderWidth: 1,
+    borderRadius: 6,
+    width: 26,
+    height: 26,
+    alignItems: "center",
+    justifyContent: "center",
   },
 })

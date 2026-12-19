@@ -195,9 +195,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const can = useCallback(
     (moduleKey: string, action: PermissionAction = "view") => {
-      if (user?.role === "ADMIN" && moduleKey === "roles_permissions") return true
+      if (user?.role === "ADMIN" && (moduleKey === "roles_permissions" || moduleKey === "dashboard")) {
+        return true
+      }
       const flags = permissions[moduleKey]
-      if (!flags) return false
+      if (!flags) return user?.role === "ADMIN"
       if (action === "view") return flags.canView
       if (action === "add") return flags.canAdd
       if (action === "edit") return flags.canEdit

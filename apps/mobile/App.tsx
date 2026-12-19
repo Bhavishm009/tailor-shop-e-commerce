@@ -2,7 +2,7 @@ import React, { useState } from "react"
 import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 import { StatusBar } from "expo-status-bar"
 import { BlurView } from "expo-blur"
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context"
+import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 import { Download, Home, Scissors, ShoppingBag, Store, User } from "lucide-react-native"
 import { MobileThemeProvider, useMobileTheme } from "./src/context/ThemeContext"
 import { AuthProvider, useAuth } from "./src/context/AuthContext"
@@ -23,6 +23,7 @@ type CustomerTab = "home" | "shop" | "custom" | "bag" | "account"
 
 function AppUpdateModal() {
   const { tokens } = useMobileTheme()
+  const insets = useSafeAreaInsets()
   const {
     availableUpdate,
     updateModalVisible,
@@ -36,9 +37,15 @@ function AppUpdateModal() {
   if (!availableUpdate || !updateModalVisible) return null
 
   return (
-    <Modal visible transparent animationType="fade" onRequestClose={dismissUpdateModal}>
+    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={dismissUpdateModal}>
       <Pressable
-        style={styles.updateBackdrop}
+        style={[
+          styles.updateBackdrop,
+          {
+            paddingTop: Math.max(insets.top + 16, 24),
+            paddingBottom: Math.max(insets.bottom + 24, 28),
+          },
+        ]}
         onPress={() => {
           if (!availableUpdate.isMandatory && !downloadingUpdate) dismissUpdateModal()
         }}

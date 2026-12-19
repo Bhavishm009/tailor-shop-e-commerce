@@ -1,11 +1,17 @@
 import React, { useCallback, useEffect, useState } from "react"
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Bell, ChevronRight, DollarSign, MessageSquare, Palette, Send, X } from "lucide-react-native"
+import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native"
+import { Bell, ChevronRight, DollarSign, MessageSquare, Palette, Send } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
-import { SwipeableBottomSheet } from "../SwipeableBottomSheet"
 import { UnderlineInput } from "../UnderlineInput"
-import { DetailField, RoleEmptyOrLoading, type RolePanelContext, RoleSectionToolbar, StatusPill } from "./roleShared"
+import {
+  DetailField,
+  RoleEmptyOrLoading,
+  type RolePanelContext,
+  RoleSectionToolbar,
+  RoleSubPageHeader,
+  StatusPill,
+} from "./roleShared"
 
 type FinanceCareSection = "chats" | "complaints" | "tailor_accounts" | "earnings" | "notifications" | "settings"
 
@@ -163,8 +169,11 @@ export function RoleFinanceAndCarePanel({
   }, [ctx, initialChatOrderId, openChatThread, section])
 
   useEffect(() => {
+    setActiveThread(null)
+    setActiveComplaint(null)
+    setActivePayout(null)
     void load()
-  }, [load])
+  }, [load, section])
 
   const sendChatMessage = async () => {
     if (!activeThread || !msgDraft.trim()) return
@@ -300,6 +309,68 @@ export function RoleFinanceAndCarePanel({
   }
 
   if (section === "chats") {
+    if (activeThread) {
+      return (
+        <View style={{ gap: 12 }}>
+          <RoleSubPageHeader
+            title={`${activeThread.orderCode} • ${activeThread.customerName}`}
+            subtitle={activeThread.stitchingService}
+            onBack={() => setActiveThread(null)}
+            rightAction={<StatusPill status={activeThread.orderStatus} />}
+          />
+
+          <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            <ScrollView style={{ maxHeight: 420 }} contentContainerStyle={{ gap: 8, paddingVertical: 4 }}>
+              {messages.length === 0 ? (
+                <Text style={{ fontSize: 13, color: tokens.mutedForeground, textAlign: "center", paddingVertical: 20 }}>
+                  No messages yet.
+                </Text>
+              ) : (
+                messages.map((m) => {
+                  const isMine = m.sender?.id === ctx.userId
+                  return (
+                    <View
+                      key={m.id}
+                      style={[
+                        styles.bubble,
+                        {
+                          alignSelf: isMine ? "flex-end" : "flex-start",
+                          backgroundColor: isMine ? tokens.primary : tokens.secondary,
+                          borderRadius: tokens.radius,
+                        },
+                      ]}
+                    >
+                      <Text style={{ fontSize: 10, fontWeight: "700", color: isMine ? tokens.primaryForeground : tokens.accent }}>
+                        {m.sender?.name || "User"} ({m.sender?.role || ""})
+                      </Text>
+                      <Text style={{ fontSize: 13, color: isMine ? tokens.primaryForeground : tokens.foreground, marginTop: 2 }}>
+                        {m.message}
+                      </Text>
+                    </View>
+                  )
+                })
+              )}
+            </ScrollView>
+
+            {ctx.can("chats", "add") || ctx.can("chats", "edit") || ctx.role === "ADMIN" ? (
+              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8, paddingTop: 6 }}>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput value={msgDraft} onChangeText={setMsgDraft} placeholder="Write a message..." />
+                </View>
+                <AnimatedPressable
+                  disabled={sendingMsg}
+                  onPress={() => void sendChatMessage()}
+                  style={[styles.sendBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                >
+                  <Send size={15} color={tokens.primaryForeground} />
+                </AnimatedPressable>
+              </View>
+            ) : null}
+          </View>
+        </View>
+      )
+    }
+
     return (
       <View style={{ gap: 12 }}>
         <RoleSectionToolbar title="Order Chats" count={threads.length} />
@@ -334,81 +405,54 @@ export function RoleFinanceAndCarePanel({
             ))}
           </View>
         )}
-
-        <SwipeableBottomSheet
-          visible={Boolean(activeThread)}
-          onClose={() => setActiveThread(null)}
-          maxHeight="85%"
-          header={
-            activeThread ? (
-              <View style={styles.sheetTop}>
-                <View style={{ flex: 1 }}>
-                  <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>
-                    {activeThread.orderCode} • {activeThread.customerName}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>{activeThread.stitchingService}</Text>
-                </View>
-                <Pressable onPress={() => setActiveThread(null)} style={{ padding: 4 }}>
-                  <X size={20} color={tokens.foreground} />
-                </Pressable>
-              </View>
-            ) : undefined
-          }
-        >
-          {activeThread ? (
-            <View style={{ gap: 10 }}>
-              <ScrollView style={{ maxHeight: 340 }} contentContainerStyle={{ gap: 8, paddingVertical: 6 }}>
-                {messages.length === 0 ? (
-                  <Text style={{ fontSize: 13, color: tokens.mutedForeground, textAlign: "center", paddingVertical: 20 }}>
-                    No messages yet.
-                  </Text>
-                ) : (
-                  messages.map((m) => {
-                    const isMine = m.sender?.id === ctx.userId
-                    return (
-                      <View
-                        key={m.id}
-                        style={[
-                          styles.bubble,
-                          {
-                            alignSelf: isMine ? "flex-end" : "flex-start",
-                            backgroundColor: isMine ? tokens.primary : tokens.secondary,
-                            borderRadius: tokens.radius,
-                          },
-                        ]}
-                      >
-                        <Text style={{ fontSize: 10, fontWeight: "700", color: isMine ? tokens.primaryForeground : tokens.accent }}>
-                          {m.sender?.name || "User"} ({m.sender?.role || ""})
-                        </Text>
-                        <Text style={{ fontSize: 13, color: isMine ? tokens.primaryForeground : tokens.foreground, marginTop: 2 }}>
-                          {m.message}
-                        </Text>
-                      </View>
-                    )
-                  })
-                )}
-              </ScrollView>
-
-              <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
-                <View style={{ flex: 1 }}>
-                  <UnderlineInput value={msgDraft} onChangeText={setMsgDraft} placeholder="Write a message..." />
-                </View>
-                <AnimatedPressable
-                  disabled={sendingMsg}
-                  onPress={() => void sendChatMessage()}
-                  style={[styles.sendBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                >
-                  <Send size={15} color={tokens.primaryForeground} />
-                </AnimatedPressable>
-              </View>
-            </View>
-          ) : null}
-        </SwipeableBottomSheet>
       </View>
     )
   }
 
   if (section === "complaints") {
+    const canResolveComplaint = ctx.can("complaints", "edit")
+    if (activeComplaint) {
+      return (
+        <View style={{ gap: 14 }}>
+          <RoleSubPageHeader
+            title={String(activeComplaint.title ?? activeComplaint.reason ?? "Complaint Review")}
+            subtitle="Complaints & Returns"
+            onBack={() => setActiveComplaint(null)}
+            rightAction={<StatusPill status={String(activeComplaint.status || "OPEN")} />}
+          />
+
+          <View style={[styles.panelBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+            <DetailField label="Status" value={String(activeComplaint.status || "OPEN")} />
+            <DetailField label="Issue" value={String(activeComplaint.message ?? activeComplaint.reason ?? "")} />
+          </View>
+
+          {canResolveComplaint ? (
+            <View style={[styles.panelBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+              <UnderlineInput label="Resolution / Admin Note" value={adminNote} onChangeText={setAdminNote} placeholder="Write resolution details..." multiline />
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                {(["IN_REVIEW", "RESOLVED", "REJECTED"] as const).map((st) => (
+                  <AnimatedPressable
+                    key={st}
+                    onPress={() => void updateComplaint(st)}
+                    style={[
+                      styles.chipBtn,
+                      {
+                        flex: 1,
+                        backgroundColor: st === "RESOLVED" ? "#16A34A" : st === "REJECTED" ? tokens.destructive : tokens.primary,
+                        borderRadius: tokens.radius,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>{st}</Text>
+                  </AnimatedPressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+        </View>
+      )
+    }
+
     return (
       <View style={{ gap: 12 }}>
         <RoleSectionToolbar title="Complaints & Returns" count={complaints.length} />
@@ -445,60 +489,60 @@ export function RoleFinanceAndCarePanel({
             })}
           </View>
         )}
-
-        <SwipeableBottomSheet
-          visible={Boolean(activeComplaint)}
-          onClose={() => setActiveComplaint(null)}
-          header={
-            activeComplaint ? (
-              <View style={styles.sheetTop}>
-                <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
-                  Complaint Review
-                </Text>
-                <Pressable onPress={() => setActiveComplaint(null)} style={{ padding: 4 }}>
-                  <X size={20} color={tokens.foreground} />
-                </Pressable>
-              </View>
-            ) : undefined
-          }
-        >
-          {activeComplaint ? (
-            <ScrollView contentContainerStyle={{ gap: 12, paddingBottom: 16 }}>
-              <View style={[styles.panelBox, { borderColor: tokens.border, backgroundColor: tokens.background, borderRadius: tokens.radius }]}>
-                <DetailField label="Status" value={String(activeComplaint.status || "OPEN")} />
-                <DetailField label="Issue" value={String(activeComplaint.message ?? activeComplaint.reason ?? "")} />
-              </View>
-              <UnderlineInput label="Resolution / Admin Note" value={adminNote} onChangeText={setAdminNote} placeholder="Write resolution details..." multiline />
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {(["IN_REVIEW", "RESOLVED", "REJECTED"] as const).map((st) => (
-                  <AnimatedPressable
-                    key={st}
-                    onPress={() => void updateComplaint(st)}
-                    style={[
-                      styles.chipBtn,
-                      {
-                        backgroundColor: st === "RESOLVED" ? "#16A34A" : st === "REJECTED" ? tokens.destructive : tokens.primary,
-                        borderRadius: tokens.radius,
-                      },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>{st}</Text>
-                  </AnimatedPressable>
-                ))}
-              </View>
-            </ScrollView>
-          ) : null}
-        </SwipeableBottomSheet>
       </View>
     )
   }
 
   if (section === "earnings" || section === "tailor_accounts") {
     const isTailor = ctx.role === "TAILOR" || ctx.role === "CUTTER"
+    const canManagePayout = ctx.can("tailor_payouts", "edit") || ctx.can("tailor_payouts", "add")
     const trend = Array.isArray(earnings?.monthlyTrend)
       ? (earnings.monthlyTrend as Array<{ month: string; earnings: number; orders: number }>)
       : []
     const maxTrend = Math.max(1, ...trend.map((t) => t.earnings))
+
+    if (activePayout && canManagePayout) {
+      const tailorObj = activePayout.tailor as { name?: string } | undefined
+      const orderObj = activePayout.stitchingOrder as { stitchingService?: string } | undefined
+      return (
+        <View style={{ gap: 14 }}>
+          <RoleSubPageHeader
+            title="Manage Payout"
+            subtitle={String(activePayout.name ?? tailorObj?.name ?? orderObj?.stitchingService ?? "Tailor Payout")}
+            onBack={() => setActivePayout(null)}
+            rightAction={activePayout.payoutStatus ? <StatusPill status={String(activePayout.payoutStatus)} /> : undefined}
+          />
+
+          <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            {ctx.role === "ACCOUNTANT" ? (
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                {(["PENDING", "APPROVED", "PAID"] as const).map((st) => (
+                  <AnimatedPressable
+                    key={st}
+                    onPress={() => void submitPayout("accountant_status", st)}
+                    style={[styles.chipBtn, { flex: 1, backgroundColor: st === "PAID" ? "#16A34A" : tokens.primary, borderRadius: tokens.radius }]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF", textAlign: "center" }}>{st}</Text>
+                  </AnimatedPressable>
+                ))}
+              </View>
+            ) : (
+              <>
+                <UnderlineInput label="Payout Amount (Whole Rs.)" value={payAmount} onChangeText={setPayAmount} keyboardType="numeric" placeholder="500" />
+                <AnimatedPressable
+                  onPress={() => void submitPayout("admin_pay")}
+                  style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                >
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
+                    Record Payout Payment
+                  </Text>
+                </AnimatedPressable>
+              </>
+            )}
+          </View>
+        </View>
+      )
+    }
 
     return (
       <View style={{ gap: 12 }}>
@@ -578,7 +622,7 @@ export function RoleFinanceAndCarePanel({
                   key={row.id}
                   scaleTo={0.98}
                   onPress={() => {
-                    if (!isTailor) {
+                    if (!isTailor && canManagePayout) {
                       setActivePayout(row)
                       setPayAmount(String(amt > 0 ? Math.round(amt) : ""))
                     }
@@ -605,62 +649,16 @@ export function RoleFinanceAndCarePanel({
             })}
           </>
         )}
-
-        <SwipeableBottomSheet
-          visible={Boolean(activePayout)}
-          onClose={() => setActivePayout(null)}
-          header={
-            activePayout ? (
-              <View style={styles.sheetTop}>
-                <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
-                  Manage Payout
-                </Text>
-                <Pressable onPress={() => setActivePayout(null)} style={{ padding: 4 }}>
-                  <X size={20} color={tokens.foreground} />
-                </Pressable>
-              </View>
-            ) : undefined
-          }
-        >
-          {activePayout ? (
-            <View style={{ gap: 14 }}>
-              {ctx.role === "ACCOUNTANT" ? (
-                <View style={{ flexDirection: "row", gap: 8 }}>
-                  {(["PENDING", "APPROVED", "PAID"] as const).map((st) => (
-                    <AnimatedPressable
-                      key={st}
-                      onPress={() => void submitPayout("accountant_status", st)}
-                      style={[styles.chipBtn, { flex: 1, backgroundColor: st === "PAID" ? "#16A34A" : tokens.primary, borderRadius: tokens.radius }]}
-                    >
-                      <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF", textAlign: "center" }}>{st}</Text>
-                    </AnimatedPressable>
-                  ))}
-                </View>
-              ) : (
-                <>
-                  <UnderlineInput label="Payout Amount (Whole Rs.)" value={payAmount} onChangeText={setPayAmount} keyboardType="numeric" placeholder="500" />
-                  <AnimatedPressable
-                    onPress={() => void submitPayout("admin_pay")}
-                    style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                  >
-                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
-                      Record Payout Payment
-                    </Text>
-                  </AnimatedPressable>
-                </>
-              )}
-            </View>
-          ) : null}
-        </SwipeableBottomSheet>
       </View>
     )
   }
 
   if (section === "notifications") {
+    const canBroadcast = ctx.can("settings", "add") || ctx.role === "ADMIN"
     return (
       <View style={{ gap: 12 }}>
         <RoleSectionToolbar title="Notifications & Broadcast" count={notifs.length} />
-        {ctx.role === "ADMIN" ? (
+        {canBroadcast ? (
           <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
             <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
               <Bell size={15} color={tokens.accent} />
@@ -720,7 +718,7 @@ export function RoleFinanceAndCarePanel({
         style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
       >
         <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
-          {savingSettings ? "Saving & Syncing..." : "Save Appearance & Sync App"}
+          {savingSettings ? "Saving..." : "Save Appearance"}
         </Text>
       </AnimatedPressable>
     </View>

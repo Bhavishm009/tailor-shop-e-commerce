@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.8",
-  "versionCode": 10,
+  "versionName": "1.1.9",
+  "versionCode": 11,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Fix filter bottom sheet glitch, sync production AppRelease, verify Forkrail API URL",
+  "releaseNotes": "Separate Add/Edit/Detail pages, full role permissions, fixed Admin Dashboard & trend chart, removed Sync Data, bottom bar safe-area fixes",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T14:07:17.850Z"
+  "updatedAt": "2026-12-19T14:19:03.655Z"
 }

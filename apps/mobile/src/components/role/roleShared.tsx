@@ -1,6 +1,6 @@
 import React from "react"
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
-import { Plus, Search } from "lucide-react-native"
+import { ChevronLeft, Plus, Search } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
 
@@ -10,6 +10,49 @@ export type RolePanelContext = {
   can: (moduleKey: string, action: "view" | "add" | "edit" | "delete") => boolean
   authFetch: (path: string, init?: RequestInit) => Promise<Response>
   onOpenChatOrder?: (orderId: string) => void
+}
+
+export function RoleSubPageHeader({
+  title,
+  subtitle,
+  onBack,
+  rightAction,
+}: {
+  title: string
+  subtitle?: string
+  onBack: () => void
+  rightAction?: React.ReactNode
+}) {
+  const { tokens } = useMobileTheme()
+
+  return (
+    <View style={[styles.subPageHeader, { borderBottomColor: tokens.border }]}>
+      <AnimatedPressable
+        onPress={onBack}
+        style={[
+          styles.backBtn,
+          { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius },
+        ]}
+        accessibilityLabel="Go back"
+      >
+        <ChevronLeft size={16} color={tokens.foreground} />
+        <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Back</Text>
+      </AnimatedPressable>
+
+      <View style={{ flex: 1 }}>
+        <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+          {title}
+        </Text>
+        {subtitle ? (
+          <Text style={{ fontSize: 11, color: tokens.mutedForeground }} numberOfLines={1}>
+            {subtitle}
+          </Text>
+        ) : null}
+      </View>
+
+      {rightAction ? <View>{rightAction}</View> : null}
+    </View>
+  )
 }
 
 export function StatusPill({ status }: { status?: string | null }) {
@@ -156,6 +199,22 @@ export function DetailField({ label, value }: { label: string; value?: string | 
 }
 
 const styles = StyleSheet.create({
+  subPageHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    marginBottom: 4,
+  },
+  backBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
   titleRow: {
     flexDirection: "row",
     alignItems: "center",

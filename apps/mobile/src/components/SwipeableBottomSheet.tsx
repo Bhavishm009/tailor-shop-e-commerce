@@ -11,6 +11,7 @@ import {
   StyleSheet,
   View,
 } from "react-native"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import { useMobileTheme } from "../context/ThemeContext"
 
 const SCREEN_HEIGHT = Dimensions.get("window").height
@@ -29,6 +30,7 @@ export function SwipeableBottomSheet({
   maxHeight?: DimensionValue
 }) {
   const { tokens } = useMobileTheme()
+  const insets = useSafeAreaInsets()
   const [rendered, setRendered] = useState(visible)
   const translateY = useRef(new Animated.Value(SCREEN_HEIGHT)).current
   const backdropOpacity = useRef(new Animated.Value(0)).current
@@ -132,14 +134,14 @@ export function SwipeableBottomSheet({
 
   return (
     <Modal visible transparent animationType="none" statusBarTranslucent onRequestClose={() => animateClose(true)}>
-      <View style={styles.root}>
+      <View style={[styles.root, { paddingTop: Math.max(insets.top + 12, 20) }]}>
         {/* Outside tap scrim */}
         <Animated.View style={[styles.scrim, { opacity: backdropOpacity }]}>
           <Pressable style={StyleSheet.absoluteFill} onPress={() => animateClose(true)} />
         </Animated.View>
 
         <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
           pointerEvents="box-none"
           style={styles.kavWrap}
         >
@@ -148,6 +150,7 @@ export function SwipeableBottomSheet({
               styles.sheet,
               {
                 maxHeight,
+                paddingBottom: Math.max(insets.bottom + 18, 22),
                 backgroundColor: tokens.card,
                 borderColor: tokens.border,
                 transform: [{ translateY }],
