@@ -2,6 +2,7 @@
 
 import Link from "next/link"
 import { useEffect, useMemo, useState } from "react"
+import { useSession } from "next-auth/react"
 import { format } from "date-fns"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -32,6 +33,7 @@ type GroupedNotifications = {
 }
 
 export default function NotificationsPage() {
+  const { status } = useSession()
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [items, setItems] = useState<NotificationItem[]>([])
@@ -41,8 +43,13 @@ export default function NotificationsPage() {
     setError("")
     try {
       const response = await fetch("/api/notifications?limit=200", { cache: "no-store" })
+      if (response.status === 401) {
+        setItems([])
+        setUnreadCount(0)
+        return
+      }
       if (!response.ok) {
-        setError("Please login to view notifications.")
+        setError("Failed to load notifications.")
         setItems([])
         setUnreadCount(0)
         return
@@ -58,8 +65,15 @@ export default function NotificationsPage() {
   }
 
   useEffect(() => {
+    if (status === "loading") return
+    if (status === "unauthenticated") {
+      setLoading(false)
+      setItems([])
+      setUnreadCount(0)
+      return
+    }
     void load()
-  }, [])
+  }, [status])
 
   const grouped = useMemo<GroupedNotifications[]>(() => {
     const monthMap = new Map<string, Map<string, NotificationItem[]>>()
@@ -183,7 +197,22 @@ export default function NotificationsPage() {
             </Card>
           ) : null}
 
-          {!loading && !error && items.length === 0 ? (
+          {!loading && !error && status === "unauthenticated" ? (
+            <Card className="p-8 text-center text-muted-foreground space-y-3">
+              <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-muted">
+                <Bell className="h-5 w-5" />
+              </div>
+              <p className="font-medium text-foreground">Sign in to view your notifications.</p>
+              <p className="text-sm">Order updates, custom stitching alerts, and announcements appear here once signed in.</p>
+              <div>
+                <Button asChild>
+                  <Link href="/login?callbackUrl=%2Fnotifications">Sign In</Link>
+                </Button>
+              </div>
+            </Card>
+          ) : null}
+
+          {!loading && !error && status !== "unauthenticated" && items.length === 0 ? (
             <Card className="p-8 text-center text-muted-foreground">
               <div className="mx-auto mb-3 flex h-10 w-10 items-center justify-center rounded-full bg-muted">
                 <Bell className="h-5 w-5" />

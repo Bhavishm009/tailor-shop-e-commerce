@@ -144,7 +144,7 @@ export function usePermissions() {
     const connectSocket = async () => {
       try {
         if (!socketBootPromise) {
-          socketBootPromise = fetch("/api/socket/io", { cache: "no-store" })
+          socketBootPromise = fetch("/api/socket/init", { cache: "no-store" })
             .then(() => undefined)
             .catch(() => {
               socketBootPromise = null

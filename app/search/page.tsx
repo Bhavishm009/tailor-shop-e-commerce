@@ -1,64 +1,29 @@
 import type { Metadata } from "next"
-import Image from "next/image"
 import Link from "next/link"
+import { ArrowRight, Scissors } from "lucide-react"
 import { db } from "@/lib/db"
 import { GlobalNavbar } from "@/components/global-navbar"
+import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
-import { ProductListingCard } from "@/components/product-listing-card"
 import { Badge } from "@/components/ui/badge"
-import { scoreBlogSearch, scoreProductSearch } from "@/lib/search-ranking"
-import {
-  Pagination,
-  PaginationContent,
-  PaginationEllipsis,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination"
+import { Button } from "@/components/ui/button"
+import { ProductListingCard } from "@/components/product-listing-card"
+import { scoreProductSearch } from "@/lib/search-ranking"
 
 type SearchParams = {
   q?: string
-  type?: "all" | "products" | "blogs"
-  page?: string
+  type?: "all" | "products" | "services"
 }
 
 type SearchPageProps = {
   searchParams: Promise<SearchParams>
 }
 
-const PAGE_SIZE = 9
-const SEARCH_CANDIDATE_LIMIT = 350
-const SEARCH_FALLBACK_LIMIT = 500
-
-const toStringArray = (value: unknown): string[] => {
-  if (!Array.isArray(value)) return []
-  return value
-    .map((item) => (typeof item === "string" ? item.trim() : ""))
-    .filter(Boolean)
-}
-
-function buildSearchQuery(q: string, type: string, page: number) {
+function buildSearchQuery(q: string, type: string) {
   const query = new URLSearchParams()
   if (q) query.set("q", q)
   if (type && type !== "all") query.set("type", type)
-  if (page > 1) query.set("page", String(page))
   return query
-}
-
-function getPaginationSlots(currentPage: number, totalPages: number): Array<number | "ellipsis"> {
-  if (totalPages <= 7) return Array.from({ length: totalPages }, (_, index) => index + 1)
-
-  const slots: Array<number | "ellipsis"> = [1]
-  const start = Math.max(2, currentPage - 1)
-  const end = Math.min(totalPages - 1, currentPage + 1)
-
-  if (start > 2) slots.push("ellipsis")
-  for (let page = start; page <= end; page += 1) slots.push(page)
-  if (end < totalPages - 1) slots.push("ellipsis")
-  slots.push(totalPages)
-
-  return slots
 }
 
 function tokenizeQuery(input: string) {
@@ -88,39 +53,16 @@ function buildProductCandidateWhere(query: string) {
   }
 }
 
-function buildBlogCandidateWhere(query: string) {
-  const tokens = Array.from(new Set(tokenizeQuery(query))).slice(0, 5)
-  const tokenClauses = tokens.flatMap((token) => [
-    { title: { contains: token, mode: "insensitive" as const } },
-    { excerpt: { contains: token, mode: "insensitive" as const } },
-    { category: { contains: token, mode: "insensitive" as const } },
-    { contentHtml: { contains: token, mode: "insensitive" as const } },
-  ])
-
-  return {
-    isPublished: true,
-    OR: [
-      { title: { contains: query, mode: "insensitive" as const } },
-      { excerpt: { contains: query, mode: "insensitive" as const } },
-      { category: { contains: query, mode: "insensitive" as const } },
-      { contentHtml: { contains: query, mode: "insensitive" as const } },
-      ...tokenClauses,
-    ],
-  }
-}
-
 async function getRankedProducts(query: string) {
-  let candidates = await db.product.findMany({
+  const candidates = await db.product.findMany({
     where: buildProductCandidateWhere(query),
     orderBy: { createdAt: "desc" },
-    take: SEARCH_CANDIDATE_LIMIT,
   })
 
   if (candidates.length < 20) {
     const fallback = await db.product.findMany({
       where: { isActive: true },
       orderBy: { createdAt: "desc" },
-      take: SEARCH_FALLBACK_LIMIT,
     })
     const seen = new Set(candidates.map((product) => product.id))
     for (const product of fallback) {
@@ -138,51 +80,50 @@ async function getRankedProducts(query: string) {
     .map((item) => item.product)
 }
 
-async function getRankedBlogs(query: string) {
-  let candidates = await db.blogPost.findMany({
-    where: buildBlogCandidateWhere(query),
+async function getMatchingServices(query: string) {
+  const tokens = Array.from(new Set(tokenizeQuery(query))).slice(0, 5)
+  const tokenClauses = tokens.flatMap((token) => [
+    { name: { contains: token, mode: "insensitive" as const } },
+    { category: { contains: token, mode: "insensitive" as const } },
+    { key: { contains: token, mode: "insensitive" as const } },
+  ])
+
+  const services = await db.stitchingService.findMany({
+    where: {
+      isActive: true,
+      OR: [
+        { name: { contains: query, mode: "insensitive" as const } },
+        { category: { contains: query, mode: "insensitive" as const } },
+        { key: { contains: query, mode: "insensitive" as const } },
+        ...tokenClauses,
+      ],
+    },
     orderBy: { createdAt: "desc" },
-    take: SEARCH_CANDIDATE_LIMIT,
   })
 
-  if (candidates.length < 20) {
-    const fallback = await db.blogPost.findMany({
-      where: { isPublished: true },
-      orderBy: { createdAt: "desc" },
-      take: SEARCH_FALLBACK_LIMIT,
-    })
-    const seen = new Set(candidates.map((post) => post.id))
-    for (const post of fallback) {
-      if (!seen.has(post.id)) candidates.push(post)
-    }
-  }
-
-  return candidates
-    .map((post) => ({ post, score: scoreBlogSearch(post, query) }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score
-      return new Date(b.post.createdAt).getTime() - new Date(a.post.createdAt).getTime()
-    })
-    .map((item) => item.post)
+  const qLower = query.toLowerCase()
+  return services.sort((a, b) => {
+    const aExact = a.name.toLowerCase().includes(qLower) ? 1 : 0
+    const bExact = b.name.toLowerCase().includes(qLower) ? 1 : 0
+    return bExact - aExact
+  })
 }
 
 export async function generateMetadata({ searchParams }: SearchPageProps): Promise<Metadata> {
   const params = await searchParams
   const q = (params.q || "").trim()
-  const type = params.type === "products" || params.type === "blogs" ? params.type : "all"
-  const page = Math.max(1, Number(params.page || "1") || 1)
-  const query = buildSearchQuery(q, type, page)
+  const type = params.type === "products" || params.type === "services" ? params.type : "all"
+  const query = buildSearchQuery(q, type)
   const canonicalPath = `/search${query.toString() ? `?${query}` : ""}`
 
   if (!q) {
     return {
-      title: "Search Products & Blogs | TailorHub",
-      description: "Search TailorHub products and blog guides with shareable URLs and category filters.",
+      title: "Search Products & Stitching Services | TailorHub",
+      description: "Search TailorHub ready-made products and bespoke stitching services.",
       alternates: { canonical: "/search" },
       openGraph: {
-        title: "Search Products & Blogs | TailorHub",
-        description: "Search TailorHub products and blog guides.",
+        title: "Search Products & Stitching Services | TailorHub",
+        description: "Search TailorHub ready-made products and bespoke stitching services.",
         url: "/search",
         type: "website",
       },
@@ -190,8 +131,8 @@ export async function generateMetadata({ searchParams }: SearchPageProps): Promi
   }
 
   return {
-    title: `${q} in ${type === "all" ? "Products & Blogs" : type === "products" ? "Products" : "Blogs"} | TailorHub`,
-    description: `Search results for "${q}" on TailorHub ${type === "all" ? "across products and blogs" : `in ${type}`}.`,
+    title: `${q} in ${type === "all" ? "Products & Services" : type === "products" ? "Products" : "Services"} | TailorHub`,
+    description: `Search results for "${q}" on TailorHub ${type === "all" ? "across products and stitching services" : `in ${type}`}.`,
     alternates: { canonical: canonicalPath },
     openGraph: {
       title: `${q} | TailorHub Search`,
@@ -205,101 +146,131 @@ export async function generateMetadata({ searchParams }: SearchPageProps): Promi
 export default async function SearchPage({ searchParams }: SearchPageProps) {
   const params = await searchParams
   const q = (params.q || "").trim()
-  const type = params.type === "products" || params.type === "blogs" ? params.type : "all"
-  const page = Math.max(1, Number(params.page || "1") || 1)
+  const type = params.type === "products" || params.type === "services" ? params.type : "all"
 
-  const buildHref = (next: Partial<{ q: string; type: "all" | "products" | "blogs"; page: number }>) => {
-    const query = buildSearchQuery(next.q ?? q, next.type ?? type, next.page ?? page)
+  const buildHref = (next: Partial<{ q: string; type: "all" | "products" | "services" }>) => {
+    const query = buildSearchQuery(next.q ?? q, next.type ?? type)
     return `/search${query.toString() ? `?${query}` : ""}`
   }
 
   if (!q) {
-    const [latestProducts, latestBlogs] = await Promise.all([
+    const [latestProducts, activeServices] = await Promise.all([
       db.product.findMany({
         where: { isActive: true },
         orderBy: { createdAt: "desc" },
-        take: 6,
+        take: 12,
       }),
-      db.blogPost.findMany({
-        where: { isPublished: true },
+      db.stitchingService.findMany({
+        where: { isActive: true },
         orderBy: { createdAt: "desc" },
-        take: 6,
       }),
     ])
 
     return (
       <main className="min-h-screen bg-background">
         <GlobalNavbar />
-        <section className="max-w-7xl mx-auto px-4 py-10 space-y-8">
+        <section className="mx-auto max-w-7xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
           <div className="space-y-3">
-            <h1 className="text-3xl md:text-4xl font-bold">Search TailorHub</h1>
-            <p className="text-muted-foreground">Discover products and tailoring guides from one SEO-friendly search page.</p>
-            <form action="/search" className="flex flex-col sm:flex-row gap-2 max-w-2xl">
+            <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Search TailorHub</h1>
+            <p className="text-sm text-muted-foreground sm:text-base">
+              Find ready-made products and bespoke stitching services.
+            </p>
+            <form action="/search" className="flex max-w-2xl flex-col gap-2 sm:flex-row">
               <input
                 name="q"
-                placeholder="Search products, fabrics, fit guides, blogs..."
-                className="h-11 rounded-md border bg-background px-3 flex-1"
+                placeholder="Search products, stitching services, colors..."
+                className="h-10 flex-1 px-2 text-sm"
               />
-              <button type="submit" className="h-11 px-5 rounded-md bg-primary text-primary-foreground">
+              <Button type="submit" className="h-10 px-5">
                 Search
-              </button>
+              </Button>
             </form>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Card className="p-5 space-y-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            <Card className="space-y-3 p-5">
               <h2 className="font-semibold">Trending Searches</h2>
               <div className="flex flex-wrap gap-2">
-                {[
-                  "linen shirt",
-                  "wedding sherwani",
-                  "cotton kurta",
-                  "summer outfit",
-                  "tailoring tips",
-                  "fabric care",
-                ].map((term) => (
-                  <Link key={term} href={`/search?q=${encodeURIComponent(term)}`} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
+                {["shirt", "kurta", "blazer", "lehenga", "trouser", "sherwani"].map((term) => (
+                  <Link
+                    key={term}
+                    href={`/search?q=${encodeURIComponent(term)}`}
+                    className="rounded-full border border-border px-3 py-1 text-xs hover:bg-secondary"
+                  >
                     {term}
                   </Link>
                 ))}
               </div>
             </Card>
-            <Card className="p-5 space-y-3">
+            <Card className="space-y-3 p-5">
               <h2 className="font-semibold">Quick Navigation</h2>
-              <div className="grid grid-cols-1 gap-2">
-                <Link href="/products" className="text-sm hover:underline text-primary">
+              <div className="grid grid-cols-1 gap-2 text-sm">
+                <Link href="/products" className="text-accent hover:underline dark:text-primary">
                   Browse all products
                 </Link>
-                <Link href="/blog" className="text-sm hover:underline text-primary">
-                  Read tailoring blogs
+                <Link href="/custom-stitching" className="text-accent hover:underline dark:text-primary">
+                  Book custom stitching
                 </Link>
-                <Link href="/custom-stitching" className="text-sm hover:underline text-primary">
-                  Explore custom stitching
+                <Link href="/features" className="text-accent hover:underline dark:text-primary">
+                  Explore atelier features
                 </Link>
               </div>
             </Card>
-            <Card className="p-5 space-y-2">
+            <Card className="space-y-2 p-5">
               <h2 className="font-semibold">Search Scope</h2>
-              <p className="text-sm text-muted-foreground">Products: name, category, material, and description.</p>
-              <p className="text-sm text-muted-foreground">Blogs: title, category, excerpt, and article content.</p>
+              <p className="text-sm text-muted-foreground">Products: name, category, material, and cloth type.</p>
+              <p className="text-sm text-muted-foreground">Services: stitching category, garment type, and pricing.</p>
             </Card>
           </div>
+
+          {activeServices.length > 0 ? (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-semibold">Stitching Services</h2>
+                <Link href="/custom-stitching" className="text-sm text-accent hover:underline dark:text-primary">
+                  Start custom order
+                </Link>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {activeServices.map((service) => (
+                  <Card key={service.id} className="flex flex-col justify-between gap-3 p-5">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="outline">{service.category}</Badge>
+                        <Scissors className="h-4 w-4 text-accent" />
+                      </div>
+                      <h3 className="font-semibold">{service.name}</h3>
+                      <p className="text-sm font-semibold tabular-nums text-accent dark:text-primary">
+                        From Rs. {service.customerPrice.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                    <Button variant="outline" size="sm" asChild className="w-fit">
+                      <Link href="/custom-stitching">
+                        Book Service <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          ) : null}
 
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h2 className="text-xl font-semibold">Latest Products</h2>
-              <Link href="/search?type=products" className="text-sm text-primary hover:underline">
-                Search products
+              <Link href="/products" className="text-sm text-accent hover:underline dark:text-primary">
+                Browse catalog
               </Link>
             </div>
             {latestProducts.length === 0 ? (
               <Card className="p-6 text-muted-foreground">No products found.</Card>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 md:gap-4">
                 {latestProducts.map((product) => (
                   <ProductListingCard
                     key={product.id}
                     id={product.id}
+                    slug={product.slug}
                     name={product.name}
                     price={product.price}
                     category={product.category}
@@ -313,300 +284,137 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
               </div>
             )}
           </div>
+        </section>
+        <SiteFooter />
+      </main>
+    )
+  }
 
-          <div className="space-y-3">
+  const [rankedProducts, matchingServices] = await Promise.all([getRankedProducts(q), getMatchingServices(q)])
+
+  const totalProducts = rankedProducts.length
+  const totalServices = matchingServices.length
+  const showProducts = type === "all" || type === "products"
+  const showServices = type === "all" || type === "services"
+
+  return (
+    <main className="min-h-screen bg-background">
+      <GlobalNavbar />
+      <section className="mx-auto max-w-7xl space-y-8 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
+        <div className="space-y-3">
+          <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Search Results for &quot;{q}&quot;</h1>
+          <form action="/search" className="flex max-w-2xl flex-col gap-2 sm:flex-row">
+            <input name="q" defaultValue={q} className="h-10 flex-1 px-2 text-sm" />
+            <Button type="submit" className="h-10 px-5">
+              Search
+            </Button>
+          </form>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={buildHref({ type: "all" })}
+              className={
+                type === "all"
+                  ? "rounded-full border border-primary bg-primary px-3 py-1 text-xs text-primary-foreground"
+                  : "rounded-full border border-border px-3 py-1 text-xs hover:bg-secondary"
+              }
+            >
+              All ({totalProducts + totalServices})
+            </Link>
+            <Link
+              href={buildHref({ type: "products" })}
+              className={
+                type === "products"
+                  ? "rounded-full border border-primary bg-primary px-3 py-1 text-xs text-primary-foreground"
+                  : "rounded-full border border-border px-3 py-1 text-xs hover:bg-secondary"
+              }
+            >
+              Products ({totalProducts})
+            </Link>
+            <Link
+              href={buildHref({ type: "services" })}
+              className={
+                type === "services"
+                  ? "rounded-full border border-primary bg-primary px-3 py-1 text-xs text-primary-foreground"
+                  : "rounded-full border border-border px-3 py-1 text-xs hover:bg-secondary"
+              }
+            >
+              Services ({totalServices})
+            </Link>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Showing all {type === "all" ? `${totalProducts} products and ${totalServices} stitching services` : type === "products" ? `${totalProducts} products` : `${totalServices} stitching services`} for &quot;{q}&quot;.
+          </p>
+        </div>
+
+        {showProducts ? (
+          <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-xl font-semibold">Latest Blogs</h2>
-              <Link href="/search?type=blogs" className="text-sm text-primary hover:underline">
-                Search blogs
+              <h2 className="text-xl font-semibold">Products ({totalProducts})</h2>
+              <Link href="/products" className="text-sm text-accent hover:underline dark:text-primary">
+                Browse catalog
               </Link>
             </div>
-            {latestBlogs.length === 0 ? (
-              <Card className="p-6 text-muted-foreground">No blog posts found.</Card>
+            {rankedProducts.length === 0 ? (
+              <Card className="p-6 text-muted-foreground">No matching products found.</Card>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                {latestBlogs.map((post) => (
-                  <Card key={post.id} className="p-4 space-y-2">
-                    <Badge variant="outline" className="w-fit">
-                      {post.category}
-                    </Badge>
-                    <h3 className="font-semibold line-clamp-2">{post.title}</h3>
-                    <p className="text-sm text-muted-foreground line-clamp-3">{post.excerpt}</p>
-                    <Link href={`/blog/${post.slug}`} className="text-sm text-primary hover:underline">
-                      Read article
-                    </Link>
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 lg:grid-cols-4 md:gap-4">
+                {rankedProducts.map((product) => (
+                  <ProductListingCard
+                    key={product.id}
+                    id={product.id}
+                    slug={product.slug}
+                    name={product.name}
+                    price={product.price}
+                    category={product.category}
+                    clothType={product.clothType}
+                    material={product.material}
+                    stock={product.stock}
+                    image={product.image}
+                    images={product.images}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        ) : null}
+
+        {showServices ? (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="text-xl font-semibold">Stitching Services ({totalServices})</h2>
+              <Link href="/custom-stitching" className="text-sm text-accent hover:underline dark:text-primary">
+                Start custom order
+              </Link>
+            </div>
+            {matchingServices.length === 0 ? (
+              <Card className="p-6 text-muted-foreground">No matching stitching services found.</Card>
+            ) : (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {matchingServices.map((service) => (
+                  <Card key={service.id} className="flex flex-col justify-between gap-3 p-5">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant="outline">{service.category}</Badge>
+                        <Scissors className="h-4 w-4 text-accent" />
+                      </div>
+                      <h3 className="font-semibold">{service.name}</h3>
+                      <p className="text-sm font-semibold tabular-nums text-accent dark:text-primary">
+                        From Rs. {service.customerPrice.toLocaleString("en-IN")}
+                      </p>
+                    </div>
+                    <Button variant="outline" size="sm" asChild className="w-fit">
+                      <Link href="/custom-stitching">
+                        Book Service <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
+                      </Link>
+                    </Button>
                   </Card>
                 ))}
               </div>
             )}
           </div>
-        </section>
-      </main>
-    )
-  }
-
-  if (type === "products") {
-    const rankedProducts = await getRankedProducts(q)
-
-    const total = rankedProducts.length
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-    const safePage = Math.min(page, totalPages)
-    const products = rankedProducts.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-    const slots = getPaginationSlots(safePage, totalPages)
-
-    return (
-      <main className="min-h-screen bg-background">
-        <GlobalNavbar />
-        <section className="max-w-7xl mx-auto px-4 py-10 space-y-6">
-          <div className="space-y-3">
-            <h1 className="text-2xl md:text-3xl font-bold">Search Results</h1>
-            <form action="/search" className="flex flex-col sm:flex-row gap-2 max-w-2xl">
-              <input name="q" defaultValue={q} className="h-11 rounded-md border bg-background px-3 flex-1" />
-              <button type="submit" className="h-11 px-5 rounded-md bg-primary text-primary-foreground">
-                Search
-              </button>
-            </form>
-            <div className="flex flex-wrap gap-2">
-              <Link href={buildHref({ type: "all", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-                All
-              </Link>
-              <Link href={buildHref({ type: "products", page: 1 })} className="text-xs rounded-full border px-3 py-1 bg-primary text-primary-foreground border-primary">
-                Products
-              </Link>
-              <Link href={buildHref({ type: "blogs", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-                Blogs
-              </Link>
-            </div>
-            <p className="text-sm text-muted-foreground">{total} product matches for "{q}".</p>
-          </div>
-
-          {products.length === 0 ? (
-            <Card className="p-8 text-muted-foreground">No matching products found.</Card>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
-              {products.map((product) => (
-                <ProductListingCard
-                  key={product.id}
-                  id={product.id}
-                  name={product.name}
-                  price={product.price}
-                  category={product.category}
-                  clothType={product.clothType}
-                  material={product.material}
-                  stock={product.stock}
-                  image={product.image}
-                  images={product.images}
-                />
-              ))}
-            </div>
-          )}
-
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href={buildHref({ type: "products", page: Math.max(1, safePage - 1) })}
-                  className={safePage <= 1 ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-              {slots.map((slot, index) => (
-                <PaginationItem key={`${slot}-${index}`}>
-                  {slot === "ellipsis" ? (
-                    <PaginationEllipsis />
-                  ) : (
-                    <PaginationLink href={buildHref({ type: "products", page: slot })} isActive={slot === safePage}>
-                      {slot}
-                    </PaginationLink>
-                  )}
-                </PaginationItem>
-              ))}
-              <PaginationItem>
-                <PaginationNext
-                  href={buildHref({ type: "products", page: Math.min(totalPages, safePage + 1) })}
-                  className={safePage >= totalPages ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </section>
-      </main>
-    )
-  }
-
-  if (type === "blogs") {
-    const rankedBlogs = await getRankedBlogs(q)
-
-    const total = rankedBlogs.length
-    const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-    const safePage = Math.min(page, totalPages)
-    const blogs = rankedBlogs.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
-    const slots = getPaginationSlots(safePage, totalPages)
-
-    return (
-      <main className="min-h-screen bg-background">
-        <GlobalNavbar />
-        <section className="max-w-7xl mx-auto px-4 py-10 space-y-6">
-          <div className="space-y-3">
-            <h1 className="text-2xl md:text-3xl font-bold">Search Results</h1>
-            <form action="/search" className="flex flex-col sm:flex-row gap-2 max-w-2xl">
-              <input name="q" defaultValue={q} className="h-11 rounded-md border bg-background px-3 flex-1" />
-              <button type="submit" className="h-11 px-5 rounded-md bg-primary text-primary-foreground">
-                Search
-              </button>
-            </form>
-            <div className="flex flex-wrap gap-2">
-              <Link href={buildHref({ type: "all", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-                All
-              </Link>
-              <Link href={buildHref({ type: "products", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-                Products
-              </Link>
-              <Link href={buildHref({ type: "blogs", page: 1 })} className="text-xs rounded-full border px-3 py-1 bg-primary text-primary-foreground border-primary">
-                Blogs
-              </Link>
-            </div>
-            <p className="text-sm text-muted-foreground">{total} blog matches for "{q}".</p>
-          </div>
-
-          {blogs.length === 0 ? (
-            <Card className="p-8 text-muted-foreground">No matching blog posts found.</Card>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {blogs.map((post) => (
-                <Card key={post.id} className="p-5 space-y-3">
-                  <Badge variant="outline" className="w-fit">
-                    {post.category}
-                  </Badge>
-                  <h2 className="font-semibold line-clamp-2">{post.title}</h2>
-                  <p className="text-sm text-muted-foreground line-clamp-4">{post.excerpt}</p>
-                  <Link href={`/blog/${post.slug}`} className="text-sm text-primary hover:underline">
-                    Read article
-                  </Link>
-                </Card>
-              ))}
-            </div>
-          )}
-
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious
-                  href={buildHref({ type: "blogs", page: Math.max(1, safePage - 1) })}
-                  className={safePage <= 1 ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-              {slots.map((slot, index) => (
-                <PaginationItem key={`${slot}-${index}`}>
-                  {slot === "ellipsis" ? (
-                    <PaginationEllipsis />
-                  ) : (
-                    <PaginationLink href={buildHref({ type: "blogs", page: slot })} isActive={slot === safePage}>
-                      {slot}
-                    </PaginationLink>
-                  )}
-                </PaginationItem>
-              ))}
-              <PaginationItem>
-                <PaginationNext
-                  href={buildHref({ type: "blogs", page: Math.min(totalPages, safePage + 1) })}
-                  className={safePage >= totalPages ? "pointer-events-none opacity-50" : ""}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </section>
-      </main>
-    )
-  }
-
-  const [rankedProducts, rankedBlogs] = await Promise.all([getRankedProducts(q), getRankedBlogs(q)])
-
-  const totalProducts = rankedProducts.length
-  const totalBlogs = rankedBlogs.length
-  const products = rankedProducts.slice(0, 6)
-  const blogs = rankedBlogs.slice(0, 6)
-
-  return (
-    <main className="min-h-screen bg-background">
-      <GlobalNavbar />
-      <section className="max-w-7xl mx-auto px-4 py-10 space-y-8">
-        <div className="space-y-3">
-          <h1 className="text-2xl md:text-3xl font-bold">Search Results for "{q}"</h1>
-          <form action="/search" className="flex flex-col sm:flex-row gap-2 max-w-2xl">
-            <input name="q" defaultValue={q} className="h-11 rounded-md border bg-background px-3 flex-1" />
-            <button type="submit" className="h-11 px-5 rounded-md bg-primary text-primary-foreground">
-              Search
-            </button>
-          </form>
-          <div className="flex flex-wrap gap-2">
-            <Link href={buildHref({ type: "all", page: 1 })} className="text-xs rounded-full border px-3 py-1 bg-primary text-primary-foreground border-primary">
-              All
-            </Link>
-            <Link href={buildHref({ type: "products", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-              Products ({totalProducts})
-            </Link>
-            <Link href={buildHref({ type: "blogs", page: 1 })} className="text-xs rounded-full border px-3 py-1 hover:bg-muted">
-              Blogs ({totalBlogs})
-            </Link>
-          </div>
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Products</h2>
-            <Link href={buildHref({ type: "products", page: 1 })} className="text-sm text-primary hover:underline">
-              View all products
-            </Link>
-          </div>
-          {products.length === 0 ? (
-            <Card className="p-6 text-muted-foreground">No product matches found.</Card>
-          ) : (
-            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
-              {products.map((product) => (
-                <ProductListingCard
-                  key={product.id}
-                  id={product.id}
-                  name={product.name}
-                  price={product.price}
-                  category={product.category}
-                  clothType={product.clothType}
-                  material={product.material}
-                  stock={product.stock}
-                  image={product.image}
-                  images={product.images}
-                />
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="text-xl font-semibold">Blogs</h2>
-            <Link href={buildHref({ type: "blogs", page: 1 })} className="text-sm text-primary hover:underline">
-              View all blogs
-            </Link>
-          </div>
-          {blogs.length === 0 ? (
-            <Card className="p-6 text-muted-foreground">No blog matches found.</Card>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {blogs.map((post) => (
-                <Card key={post.id} className="p-5 space-y-3">
-                  <Badge variant="outline" className="w-fit">
-                    {post.category}
-                  </Badge>
-                  <h3 className="font-semibold line-clamp-2">{post.title}</h3>
-                  <p className="text-sm text-muted-foreground line-clamp-3">{post.excerpt}</p>
-                  <Link href={`/blog/${post.slug}`} className="text-sm text-primary hover:underline">
-                    Read article
-                  </Link>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
+        ) : null}
       </section>
+      <SiteFooter />
     </main>
   )
 }

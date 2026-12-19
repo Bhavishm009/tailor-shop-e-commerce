@@ -1,6 +1,9 @@
 import { ImageResponse } from "next/og"
+import { db } from "@/lib/db"
+import { getSiteAppearance } from "@/lib/appearance-server"
 
-export const runtime = "edge"
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
 export const alt = "TailorHub - Custom Stitching and Ready-Made Fashion"
 export const size = {
   width: 1200,
@@ -8,7 +11,16 @@ export const size = {
 }
 export const contentType = "image/png"
 
-export default function OpenGraphImage() {
+export default async function OpenGraphImage() {
+  const [appearance, productCount, serviceCount] = await Promise.all([
+    getSiteAppearance(),
+    db.product.count({ where: { isActive: true } }).catch(() => 0),
+    db.stitchingService.count({ where: { isActive: true } }).catch(() => 0),
+  ])
+
+  const brand = appearance.brandName || "TailorHub"
+  const accent = appearance.accentColor || "#B35B28"
+
   return new ImageResponse(
     (
       <div
@@ -18,53 +30,90 @@ export default function OpenGraphImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "linear-gradient(135deg, #0b2234 0%, #145f8e 55%, #2c7da8 100%)",
-          color: "#f8fafc",
-          padding: "64px",
-          fontFamily: "Inter, system-ui, sans-serif",
+          background: "linear-gradient(135deg, #111114 0%, #1B1817 55%, #2C1E16 100%)",
+          color: "#F8F8FA",
+          padding: "56px 64px",
+          fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div
+              style={{
+                width: 44,
+                height: 44,
+                borderRadius: 12,
+                background: accent,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontSize: 22,
+                fontWeight: 800,
+                color: "#FFFFFF",
+              }}
+            >
+              {brand.slice(0, 1).toUpperCase()}
+            </div>
+            <div style={{ display: "flex", fontSize: 32, fontWeight: 700, letterSpacing: -0.6 }}>{brand}</div>
+          </div>
+
           <div
             style={{
-              width: 46,
-              height: 46,
+              display: "flex",
+              fontSize: 18,
+              background: "rgba(255,255,255,0.08)",
+              border: "1px solid rgba(255,255,255,0.18)",
+              padding: "8px 18px",
               borderRadius: 999,
-              background: "rgba(255,255,255,0.16)",
-              border: "2px solid rgba(255,255,255,0.28)",
+              color: "#E5A97C",
+              fontWeight: 600,
             }}
-          />
-          <div style={{ fontSize: 34, fontWeight: 700, letterSpacing: -0.8 }}>TailorHub</div>
+          >
+            Bespoke Atelier & Storefront
+          </div>
         </div>
 
-        <div style={{ maxWidth: 920 }}>
-          <div style={{ fontSize: 68, lineHeight: 1.06, fontWeight: 800, letterSpacing: -2.1 }}>
-            Custom Stitching.
-            <br />
-            Premium Ready-Made.
+        <div style={{ display: "flex", flexDirection: "column", maxWidth: 960 }}>
+          <div style={{ display: "flex", flexDirection: "column", fontSize: 64, lineHeight: 1.06, fontWeight: 800, letterSpacing: -2 }}>
+            <span style={{ display: "flex" }}>Custom Stitching.</span>
+            <span style={{ display: "flex" }}>Ready-Made Craft.</span>
           </div>
-          <div style={{ marginTop: 20, fontSize: 28, lineHeight: 1.3, color: "rgba(248,250,252,0.94)" }}>
-            Expert tailoring, clean ecommerce experience, and perfect fit delivery.
+          <div style={{ display: "flex", marginTop: 20, fontSize: 26, lineHeight: 1.35, color: "rgba(248,248,250,0.82)" }}>
+            {appearance.tagline}
           </div>
         </div>
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: 24, opacity: 0.94 }}>tailorhub.com</div>
-          <div
-            style={{
-              fontSize: 22,
-              background: "rgba(255,255,255,0.14)",
-              border: "1px solid rgba(255,255,255,0.2)",
-              padding: "10px 16px",
-              borderRadius: 999,
-            }}
-          >
-            Shop + Stitch
+          <div style={{ display: "flex", gap: 16 }}>
+            <div
+              style={{
+                display: "flex",
+                fontSize: 20,
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                padding: "10px 18px",
+                borderRadius: 12,
+              }}
+            >
+              {`${productCount}+ Ready-Made Styles`}
+            </div>
+            <div
+              style={{
+                display: "flex",
+                fontSize: 20,
+                background: "rgba(255,255,255,0.08)",
+                border: "1px solid rgba(255,255,255,0.14)",
+                padding: "10px 18px",
+                borderRadius: 12,
+              }}
+            >
+              {`${serviceCount}+ Stitching Services`}
+            </div>
           </div>
+          <div style={{ display: "flex", fontSize: 20, color: "#E5A97C", fontWeight: 600 }}>Shop + Stitch</div>
         </div>
       </div>
     ),
     size,
   )
 }
-

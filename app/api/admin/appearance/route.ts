@@ -1,0 +1,75 @@
+import { NextRequest, NextResponse } from "next/server"
+import { revalidatePath } from "next/cache"
+import { db } from "@/lib/db"
+import { requireRole } from "@/lib/api-auth"
+import {
+  DEFAULT_SITE_APPEARANCE,
+  sanitizeAppearanceInput,
+} from "@/lib/appearance"
+import { getSiteAppearance } from "@/lib/appearance-server"
+
+export async function GET() {
+  const { response } = await requireRole("ADMIN")
+  if (response) return response
+
+  const appearance = await getSiteAppearance()
+  return NextResponse.json(appearance)
+}
+
+export async function PATCH(req: NextRequest) {
+  const { response } = await requireRole("ADMIN")
+  if (response) return response
+
+  try {
+    const body = (await req.json()) as Record<string, unknown>
+    const reset = body?.reset === true
+    const clean = reset ? DEFAULT_SITE_APPEARANCE : sanitizeAppearanceInput(body)
+
+    const saved = await db.siteAppearance.upsert({
+      where: { id: "default" },
+      create: {
+        id: "default",
+        brandName: clean.brandName,
+        tagline: clean.tagline,
+        primaryColor: clean.primaryColor,
+        accentColor: clean.accentColor,
+        backgroundColor: clean.backgroundColor,
+        cardColor: clean.cardColor,
+        borderColor: clean.borderColor,
+        inputColor: clean.inputColor,
+        borderRadius: clean.borderRadius,
+        cardStyle: clean.cardStyle,
+        buttonStyle: clean.buttonStyle,
+        tableStyle: clean.tableStyle,
+        inputStyle: "underline",
+        selectStyle: "underline",
+      },
+      update: {
+        brandName: clean.brandName,
+        tagline: clean.tagline,
+        primaryColor: clean.primaryColor,
+        accentColor: clean.accentColor,
+        backgroundColor: clean.backgroundColor,
+        cardColor: clean.cardColor,
+        borderColor: clean.borderColor,
+        inputColor: clean.inputColor,
+        borderRadius: clean.borderRadius,
+        cardStyle: clean.cardStyle,
+        buttonStyle: clean.buttonStyle,
+        tableStyle: clean.tableStyle,
+        inputStyle: "underline",
+        selectStyle: "underline",
+      },
+    })
+
+    revalidatePath("/", "layout")
+
+    return NextResponse.json({
+      ...sanitizeAppearanceInput(saved),
+      updatedAt: saved.updatedAt.toISOString(),
+    })
+  } catch (error) {
+    console.error("[admin/appearance][PATCH]", error)
+    return NextResponse.json({ error: "Failed to save site appearance settings." }, { status: 500 })
+  }
+}

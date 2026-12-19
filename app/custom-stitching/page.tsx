@@ -53,47 +53,56 @@ export default function CustomStitchingPage() {
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="mx-auto max-w-5xl space-y-7 px-4 py-10">
+      <section className="mx-auto max-w-6xl space-y-8 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(serviceSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
-        <div className="glass-panel rounded-2xl p-6 md:p-8">
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-primary">{dictionary.customStitching.badge}</p>
-          <h1 className="text-3xl font-bold md:text-5xl">{dictionary.customStitching.title}</h1>
-          <p className="mt-3 max-w-2xl text-muted-foreground">
+        <div className="rounded-2xl border border-border/80 bg-card p-6 shadow-xs sm:p-8 lg:p-10">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-accent">{dictionary.customStitching.badge}</p>
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl md:text-5xl">{dictionary.customStitching.title}</h1>
+          <p className="mt-3 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
             {dictionary.customStitching.subtitle}
           </p>
         </div>
 
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4">
-          <Card className="glass-panel p-5">
-            <h2 className="font-semibold mb-2">{dictionary.customStitching.step1Title}</h2>
-            <p className="text-sm text-muted-foreground">{dictionary.customStitching.step1Desc}</p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Card className="p-6">
+            <span className="mb-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-accent">
+              01
+            </span>
+            <h2 className="mb-2 text-xl font-semibold">{dictionary.customStitching.step1Title}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.customStitching.step1Desc}</p>
           </Card>
-          <Card className="glass-panel p-5">
-            <h2 className="font-semibold mb-2">{dictionary.customStitching.step2Title}</h2>
-            <p className="text-sm text-muted-foreground">{dictionary.customStitching.step2Desc}</p>
+          <Card className="p-6">
+            <span className="mb-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-accent">
+              02
+            </span>
+            <h2 className="mb-2 text-xl font-semibold">{dictionary.customStitching.step2Title}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.customStitching.step2Desc}</p>
           </Card>
-          <Card className="glass-panel p-5">
-            <h2 className="font-semibold mb-2">{dictionary.customStitching.step3Title}</h2>
-            <p className="text-sm text-muted-foreground">{dictionary.customStitching.step3Desc}</p>
+          <Card className="p-6 sm:col-span-2 lg:col-span-1">
+            <span className="mb-3 inline-flex h-7 w-7 items-center justify-center rounded-full bg-secondary text-xs font-semibold text-accent">
+              03
+            </span>
+            <h2 className="mb-2 text-xl font-semibold">{dictionary.customStitching.step3Title}</h2>
+            <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.customStitching.step3Desc}</p>
           </Card>
         </div>
 
-        <Card className="glass-panel space-y-4 p-4 sm:p-6">
-          <h3 className="text-xl font-semibold">{dictionary.customStitching.readyTitle}</h3>
-          <p className="text-muted-foreground">
+        <Card className="space-y-4 bg-secondary/35 p-6 sm:p-8">
+          <h3 className="text-2xl font-semibold">{dictionary.customStitching.readyTitle}</h3>
+          <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
             {session?.user
               ? role === "CUSTOMER"
                 ? dictionary.customStitching.signedInCustomer
                 : dictionary.customStitching.signedInOtherRole
               : dictionary.customStitching.notSignedIn}
           </p>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <Button asChild>
               <Link href={bookingHref}>{bookingLabel}</Link>
             </Button>
             {!session?.user ? (
-              <Button variant="outline" asChild>
+              <Button variant="outline" asChild className="bg-card">
                 <Link href="/signup">{dictionary.customStitching.createAccount}</Link>
               </Button>
             ) : null}

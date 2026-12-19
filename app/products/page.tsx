@@ -1,14 +1,13 @@
 import type { Metadata } from "next"
-import Link from "next/link"
 import { db } from "@/lib/db"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
-import { ProductsMobileFilter } from "@/components/products-mobile-filter"
+import { ProductsSideFilter, ProductsTopToolbar } from "@/components/products-side-filter"
 import { ProductListingCard } from "@/components/product-listing-card"
-import { getServerDictionary, getServerLanguage } from "@/lib/i18n-server"
-import { localizeCatalogLabel } from "@/lib/localize"
+import { getServerDictionary } from "@/lib/i18n-server"
+import { getProductPath } from "@/lib/slug"
 import {
   Pagination,
   PaginationContent,
@@ -22,11 +21,11 @@ import {
 type ProductsPageProps = {
   searchParams: Promise<{
     q?: string
-    category?: string
-    material?: string
-    clothType?: string
-    color?: string
-    size?: string
+    category?: string | string[]
+    material?: string | string[]
+    clothType?: string | string[]
+    color?: string | string[]
+    size?: string | string[]
     min?: string
     max?: string
     sort?: string
@@ -38,11 +37,11 @@ const PAGE_SIZE = 12
 
 type ParsedProductsParams = {
   q: string
-  category: string
-  material: string
-  clothType: string
-  color: string
-  size: string
+  categories: string[]
+  materials: string[]
+  clothTypes: string[]
+  colors: string[]
+  sizes: string[]
   min: number | undefined
   max: number | undefined
   sort: string
@@ -55,15 +54,24 @@ function toPositiveNumber(value: string | undefined) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined
 }
 
+function parseMultiParam(value: string | string[] | undefined): string[] {
+  if (!value) return []
+  const items = (Array.isArray(value) ? value : [value])
+    .flatMap((entry) => entry.split(","))
+    .map((entry) => entry.trim())
+    .filter(Boolean)
+  return Array.from(new Set(items))
+}
+
 const parseParams = (
   params: Awaited<ProductsPageProps["searchParams"]>,
 ): ParsedProductsParams => ({
   q: (params.q || "").trim(),
-  category: (params.category || "").trim(),
-  material: (params.material || "").trim(),
-  clothType: (params.clothType || "").trim(),
-  color: (params.color || "").trim(),
-  size: (params.size || "").trim(),
+  categories: parseMultiParam(params.category),
+  materials: parseMultiParam(params.material),
+  clothTypes: parseMultiParam(params.clothType),
+  colors: parseMultiParam(params.color),
+  sizes: parseMultiParam(params.size),
   min: toPositiveNumber(params.min),
   max: toPositiveNumber(params.max),
   sort: params.sort || "newest",
@@ -72,16 +80,16 @@ const parseParams = (
 
 function createProductsQuery(
   params: ParsedProductsParams,
-  overrides?: Partial<Record<keyof ParsedProductsParams, string | number | undefined>>,
+  overrides?: Partial<Record<"q" | "category" | "material" | "clothType" | "color" | "size" | "min" | "max" | "sort" | "page", string | number | undefined>>,
 ) {
   const query = new URLSearchParams()
   const merged = {
     q: params.q,
-    category: params.category,
-    material: params.material,
-    clothType: params.clothType,
-    color: params.color,
-    size: params.size,
+    category: params.categories.join(","),
+    material: params.materials.join(","),
+    clothType: params.clothTypes.join(","),
+    color: params.colors.join(","),
+    size: params.sizes.join(","),
     min: params.min?.toString() || "",
     max: params.max?.toString() || "",
     sort: params.sort,
@@ -120,7 +128,13 @@ function getPaginationSlots(currentPage: number, totalPages: number): Array<numb
 
 export async function generateMetadata({ searchParams }: ProductsPageProps): Promise<Metadata> {
   const parsed = parseParams(await searchParams)
-  const tags = [parsed.category, parsed.material, parsed.clothType, parsed.color, parsed.size].filter(Boolean)
+  const tags = [
+    ...parsed.categories,
+    ...parsed.materials,
+    ...parsed.clothTypes,
+    ...parsed.colors,
+    ...parsed.sizes,
+  ].filter(Boolean)
   const titlePrefix = parsed.q ? `Search "${parsed.q}"` : tags.length > 0 ? tags.join(" | ") : "Products"
   const query = createProductsQuery(parsed)
   const canonicalPath = `/products${query.size > 0 ? `?${query.toString()}` : ""}`
@@ -159,36 +173,70 @@ export async function generateMetadata({ searchParams }: ProductsPageProps): Pro
 }
 
 export default async function PublicProductsPage({ searchParams }: ProductsPageProps) {
-  const [dict, lang] = await Promise.all([getServerDictionary(), getServerLanguage()])
+  const dict = await getServerDictionary()
   const parsed = parseParams(await searchParams)
-  const { q, category, material, clothType, color, size, min, max, page, sort } = parsed
+  const { q, categories: selectedCategories, materials: selectedMaterials, clothTypes: selectedClothTypes, colors: selectedColors, sizes: selectedSizes, min, max, page, sort } = parsed
+
+  const andClauses: Array<Record<string, unknown>> = []
+
+  if (q) {
+    andClauses.push({
+      OR: [
+        { name: { contains: q, mode: "insensitive" as const } },
+        { description: { contains: q, mode: "insensitive" as const } },
+        { category: { contains: q, mode: "insensitive" as const } },
+        { material: { contains: q, mode: "insensitive" as const } },
+        { clothType: { contains: q, mode: "insensitive" as const } },
+      ],
+    })
+  }
+
+  if (selectedCategories.length > 0) {
+    andClauses.push({ category: { in: selectedCategories } })
+  }
+  if (selectedMaterials.length > 0) {
+    andClauses.push({ material: { in: selectedMaterials } })
+  }
+  if (selectedClothTypes.length > 0) {
+    andClauses.push({ clothType: { in: selectedClothTypes } })
+  }
+  if (selectedColors.length > 0) {
+    andClauses.push({
+      OR: [
+        ...selectedColors.map((item) => ({ colors: { array_contains: [item] } })),
+        { color: { in: selectedColors } },
+      ],
+    })
+  }
+  if (selectedSizes.length > 0) {
+    andClauses.push({
+      OR: [
+        { size: { in: selectedSizes } },
+        {
+          masterSelections: {
+            some: {
+              master: {
+                type: "SIZE",
+                name: { in: selectedSizes },
+              },
+            },
+          },
+        },
+      ],
+    })
+  }
+  if (min !== undefined || max !== undefined) {
+    andClauses.push({
+      price: {
+        ...(min !== undefined ? { gte: min } : {}),
+        ...(max !== undefined ? { lte: max } : {}),
+      },
+    })
+  }
 
   const where = {
     isActive: true,
-    ...(q
-      ? {
-          OR: [
-            { name: { contains: q, mode: "insensitive" as const } },
-            { description: { contains: q, mode: "insensitive" as const } },
-            { category: { contains: q, mode: "insensitive" as const } },
-            { material: { contains: q, mode: "insensitive" as const } },
-            { clothType: { contains: q, mode: "insensitive" as const } },
-          ],
-        }
-      : {}),
-    ...(category ? { category } : {}),
-    ...(material ? { material } : {}),
-    ...(clothType ? { clothType } : {}),
-    ...(color ? { colors: { array_contains: [color] } } : {}),
-    ...(size ? { size: { contains: size, mode: "insensitive" as const } } : {}),
-    ...(min !== undefined || max !== undefined
-      ? {
-          price: {
-            ...(min !== undefined ? { gte: min } : {}),
-            ...(max !== undefined ? { lte: max } : {}),
-          },
-        }
-      : {}),
+    ...(andClauses.length > 0 ? { AND: andClauses } : {}),
   }
 
   const orderBy =
@@ -224,24 +272,25 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
   const colors = masters.filter((item) => item.type === "COLOR").map((item) => item.name)
   const paginationSlots = getPaginationSlots(safePage, totalPages)
 
-  const buildHref = (next: Partial<Record<string, string>>) => {
+  const buildHref = (next: Partial<Record<"page", string>>) => {
     const query = createProductsQuery(parsed, { page: safePage, ...next })
     return `/products${query.toString() ? `?${query}` : ""}`
   }
 
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
   const collectionPageSchema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
     name: dict.productsPage.title,
     description: dict.productsPage.subtitle,
-    url: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}${buildHref({})}`,
+    url: `${siteUrl}${buildHref({})}`,
   }
   const breadcrumbSchema = {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
     itemListElement: [
-      { "@type": "ListItem", position: 1, name: dict.common.home, item: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}` },
-      { "@type": "ListItem", position: 2, name: dict.common.products, item: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/products` },
+      { "@type": "ListItem", position: 1, name: dict.common.home, item: siteUrl },
+      { "@type": "ListItem", position: 2, name: dict.common.products, item: `${siteUrl}/products` },
     ],
   }
   const productsListSchema = {
@@ -252,7 +301,7 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
     itemListElement: products.map((product, index) => ({
       "@type": "ListItem",
       position: index + 1,
-      url: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/products/${product.id}`,
+      url: `${siteUrl}${getProductPath(product)}`,
       item: {
         "@type": "Product",
         name: product.name,
@@ -262,105 +311,50 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
           priceCurrency: "INR",
           price: product.price,
           availability: product.stock > 0 ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-          url: `${process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"}/products/${product.id}`,
+          url: `${siteUrl}${getProductPath(product)}`,
         },
       },
     })),
   }
 
+  const filterProps = {
+    q,
+    selectedCategories,
+    selectedMaterials,
+    selectedClothTypes,
+    selectedColors,
+    selectedSizes,
+    min: min?.toString() || "",
+    max: max?.toString() || "",
+    sort,
+    categories,
+    materials,
+    clothTypes,
+    sizes,
+    colors,
+  }
+
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-7xl mx-auto px-4 py-10 space-y-6">
+      <section className="mx-auto max-w-7xl space-y-4 px-4 pb-10 pt-3 sm:px-6 md:pt-4 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionPageSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productsListSchema) }} />
-        <div className="space-y-2">
-          <h1 className="text-2xl md:text-4xl font-bold">{dict.productsPage.title}</h1>
-          <p className="text-muted-foreground">{dict.productsPage.subtitle}</p>
+
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{dict.productsPage.title}</h1>
+            <p className="text-sm text-muted-foreground">{dict.productsPage.subtitle}</p>
+          </div>
         </div>
 
-        <ProductsMobileFilter
-          q={q}
-          category={category}
-          material={material}
-          clothType={clothType}
-          color={color}
-          size={size}
-          min={min?.toString() || ""}
-          max={max?.toString() || ""}
-          sort={sort}
-          categories={categories}
-          materials={materials}
-          clothTypes={clothTypes}
-          sizes={sizes}
-          colors={colors}
-        />
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[260px_1fr]">
+          <ProductsSideFilter {...filterProps} />
 
-        <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
-          <aside className="hidden lg:block">
-            <Card className="p-4 sticky top-24 space-y-3">
-              <h2 className="font-semibold">{dict.common.filters}</h2>
-              <form action="/products" className="space-y-3">
-                <input name="q" defaultValue={q} placeholder={dict.productsPage.searchPlaceholder} className="h-10 w-full rounded-md border bg-background px-3" />
-                <select name="category" defaultValue={category} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="">{dict.common.allCategories}</option>
-                  {categories.map((item) => (
-                    <option key={item} value={item}>
-                      {localizeCatalogLabel(item, lang) || item}
-                    </option>
-                  ))}
-                </select>
-                <select name="material" defaultValue={material} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="">{dict.common.allMaterials}</option>
-                  {materials.map((item) => (
-                    <option key={item} value={item}>
-                      {localizeCatalogLabel(item, lang) || item}
-                    </option>
-                  ))}
-                </select>
-                <select name="clothType" defaultValue={clothType} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="">{dict.common.allClothTypes}</option>
-                  {clothTypes.map((item) => (
-                    <option key={item} value={item}>
-                      {localizeCatalogLabel(item, lang) || item}
-                    </option>
-                  ))}
-                </select>
-                <select name="color" defaultValue={color} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="">{dict.common.allColors}</option>
-                  {colors.map((item) => (
-                    <option key={item} value={item}>
-                      {localizeCatalogLabel(item, lang) || item}
-                    </option>
-                  ))}
-                </select>
-                <select name="size" defaultValue={size} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="">{dict.common.allSizes}</option>
-                  {sizes.map((item) => (
-                    <option key={item} value={item}>
-                      {item}
-                    </option>
-                  ))}
-                </select>
-                <div className="grid grid-cols-2 gap-2">
-                  <input name="min" type="number" min="0" defaultValue={min?.toString() || ""} placeholder={dict.productsPage.minPrice} className="h-10 rounded-md border bg-background px-3" />
-                  <input name="max" type="number" min="0" defaultValue={max?.toString() || ""} placeholder={dict.productsPage.maxPrice} className="h-10 rounded-md border bg-background px-3" />
-                </div>
-                <select name="sort" defaultValue={sort} className="h-10 w-full rounded-md border bg-background px-3">
-                  <option value="newest">{dict.common.newest}</option>
-                  <option value="price_asc">{dict.common.priceLowToHigh}</option>
-                  <option value="price_desc">{dict.common.priceHighToLow}</option>
-                  <option value="name_asc">{dict.common.nameAZ}</option>
-                </select>
-                <button type="submit" className="h-10 w-full rounded-md bg-primary text-primary-foreground">
-                  {dict.common.applyFilters}
-                </button>
-              </form>
-            </Card>
-          </aside>
+          <div className="min-w-0 space-y-4">
+            <ProductsTopToolbar {...filterProps} total={total} />
 
-          <div className="space-y-6">
             {products.length === 0 ? (
               <Card className="p-0">
                 <Empty className="border-0 p-10">
@@ -371,61 +365,64 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
                 </Empty>
               </Card>
             ) : (
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-3.5 md:gap-4">
-                {products.map((product) => {
-                  return (
-                    <ProductListingCard
-                      key={product.id}
-                      id={product.id}
-                      name={product.name}
-                      description={product.description}
-                      price={product.price}
-                      category={product.category}
-                      clothType={product.clothType}
-                      material={product.material}
-                      stock={product.stock}
-                      image={product.image}
-                      images={product.images}
-                      videos={product.videos}
-                    />
-                  )
-                })}
+              <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 xl:grid-cols-4">
+                {products.map((product) => (
+                  <ProductListingCard
+                    key={product.id}
+                    id={product.id}
+                    slug={product.slug}
+                    name={product.name}
+                    description={product.description}
+                    price={product.price}
+                    category={product.category}
+                    clothType={product.clothType}
+                    material={product.material}
+                    stock={product.stock}
+                    image={product.image}
+                    images={product.images}
+                    videos={product.videos}
+                  />
+                ))}
               </div>
             )}
 
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col items-center justify-between gap-4 border-t border-border/60 pt-4 sm:flex-row">
               <p className="text-sm text-muted-foreground">
                 {dict.productsPage.showingPage} {safePage} of {totalPages} ({total} items)
               </p>
-            </div>
 
-            <Pagination>
-              <PaginationContent>
-                <PaginationItem>
-                  <PaginationPrevious
-                    href={buildHref({ page: String(Math.max(1, safePage - 1)) })}
-                    className={safePage <= 1 ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-                {paginationSlots.map((slot, index) => (
-                  <PaginationItem key={`${slot}-${index}`}>
-                    {slot === "ellipsis" ? (
-                      <PaginationEllipsis />
-                    ) : (
-                      <PaginationLink href={buildHref({ page: String(slot) })} isActive={slot === safePage}>
-                        {slot}
-                      </PaginationLink>
-                    )}
+              <Pagination className="mx-0 w-auto">
+                <PaginationContent>
+                  <PaginationItem>
+                    <PaginationPrevious
+                      href={buildHref({ page: String(Math.max(1, safePage - 1)) })}
+                      aria-disabled={safePage <= 1}
+                      tabIndex={safePage <= 1 ? -1 : undefined}
+                      className={safePage <= 1 ? "pointer-events-none text-muted-foreground" : ""}
+                    />
                   </PaginationItem>
-                ))}
-                <PaginationItem>
-                  <PaginationNext
-                    href={buildHref({ page: String(Math.min(totalPages, safePage + 1)) })}
-                    className={safePage >= totalPages ? "pointer-events-none opacity-50" : ""}
-                  />
-                </PaginationItem>
-              </PaginationContent>
-            </Pagination>
+                  {paginationSlots.map((slot, index) => (
+                    <PaginationItem key={`${slot}-${index}`}>
+                      {slot === "ellipsis" ? (
+                        <PaginationEllipsis />
+                      ) : (
+                        <PaginationLink href={buildHref({ page: String(slot) })} isActive={slot === safePage}>
+                          {slot}
+                        </PaginationLink>
+                      )}
+                    </PaginationItem>
+                  ))}
+                  <PaginationItem>
+                    <PaginationNext
+                      href={buildHref({ page: String(Math.min(totalPages, safePage + 1)) })}
+                      aria-disabled={safePage >= totalPages}
+                      tabIndex={safePage >= totalPages ? -1 : undefined}
+                      className={safePage >= totalPages ? "pointer-events-none text-muted-foreground" : ""}
+                    />
+                  </PaginationItem>
+                </PaginationContent>
+              </Pagination>
+            </div>
           </div>
         </div>
       </section>

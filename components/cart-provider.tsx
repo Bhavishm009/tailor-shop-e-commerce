@@ -10,6 +10,7 @@ const GUEST_WISHLIST_STORAGE_KEY = "tailorhub_wishlist_guest"
 
 export type CartItem = {
   id: string
+  slug?: string | null
   name: string
   price: number
   image?: string | null
@@ -18,6 +19,7 @@ export type CartItem = {
 
 export type WishlistItem = {
   id: string
+  slug?: string | null
   name: string
   price: number
   image?: string | null

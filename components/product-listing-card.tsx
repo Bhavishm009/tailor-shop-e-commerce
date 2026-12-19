@@ -6,12 +6,15 @@ import { useMemo, useState } from "react"
 import { ShoppingBag } from "lucide-react"
 import { SpotlightCard } from "@/components/react-bits"
 import { WishlistToggleButton } from "@/components/wishlist-toggle-button"
+import { Badge } from "@/components/ui/badge"
 import { getOptimizedImageUrl } from "@/lib/media-url"
 import { useI18n } from "@/components/i18n-provider"
 import { getLocalizedText } from "@/lib/localize"
+import { getProductPath } from "@/lib/slug"
 
 type ProductListingCardProps = {
   id: string
+  slug?: string | null
   name: string
   description?: string | null
   price: number
@@ -43,15 +46,16 @@ export function ProductListingCard(props: ProductListingCardProps) {
   const localizedName = getLocalizedText(props.name, language, props.name)
 
   return (
-    <Link href={`/products/${props.id}`} className="block group focus:outline-none">
-      <SpotlightCard className="p-2.5 flex flex-col gap-2.5 overflow-hidden group-focus-visible:ring-2 group-focus-visible:ring-ring">
-        <div className="relative rounded-md overflow-hidden aspect-[3/4] bg-muted/25">
+    <Link href={getProductPath({ id: props.id, slug: props.slug })} className="group block h-full focus:outline-none">
+      <SpotlightCard className="flex h-full flex-col gap-3 overflow-hidden p-2.5 transition-colors hover:border-primary/35 group-focus-visible:ring-2 group-focus-visible:ring-ring sm:p-3">
+        <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-secondary/45">
           {primaryImage && !imgBroken ? (
             <Image
               src={getOptimizedImageUrl(primaryImage, "card")}
               alt={localizedName}
               fill
-              sizes="(max-width: 640px) 50vw, (max-width: 1280px) 33vw, 25vw"
+              loading="eager"
+              sizes="(max-width: 640px) 50vw, (max-width: 1024px) 33vw, 25vw"
               onError={() => setImgBroken(true)}
               className="object-contain transition-transform duration-300 group-hover:scale-[1.03]"
             />
@@ -61,6 +65,12 @@ export function ProductListingCard(props: ProductListingCardProps) {
             </div>
           )}
 
+          {props.stock <= 0 ? (
+            <Badge variant="secondary" className="absolute left-2 top-2 z-10 text-[10px]">
+              Out of stock
+            </Badge>
+          ) : null}
+
           <div
             onClick={(e) => {
               e.preventDefault()
@@ -69,18 +79,26 @@ export function ProductListingCard(props: ProductListingCardProps) {
           >
             <WishlistToggleButton
               id={props.id}
+              slug={props.slug}
               name={localizedName}
               price={props.price}
               image={props.image}
               iconOnly
-              className="absolute right-2 top-2 h-8 w-8 p-0 rounded-full bg-background/90 hover:bg-background shadow-xs z-10"
+              className="absolute right-2 top-2 z-10 h-8 w-8 rounded-full bg-background/92 p-0 shadow-xs hover:bg-background"
             />
           </div>
         </div>
 
-        <div className="space-y-0.5 px-0.5 pb-0.5">
-          <h2 className="font-semibold text-sm leading-snug line-clamp-1 text-foreground">{localizedName}</h2>
-          <p className="text-sm font-bold text-foreground">Rs. {props.price.toFixed(0)}</p>
+        <div className="min-w-0 space-y-1 px-0.5 pb-0.5">
+          <p className="line-clamp-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            {[props.category, props.clothType].filter(Boolean).join(" • ")}
+          </p>
+          <h2 className="line-clamp-1 font-sans text-sm font-semibold leading-snug text-foreground">
+            {localizedName}
+          </h2>
+          <p className="text-sm font-semibold tabular-nums text-accent dark:text-primary">
+            Rs. {props.price.toLocaleString("en-IN")}
+          </p>
         </div>
       </SpotlightCard>
     </Link>

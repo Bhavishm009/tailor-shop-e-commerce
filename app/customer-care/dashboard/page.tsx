@@ -66,60 +66,60 @@ export default function CustomerCareDashboardPage() {
           ))}
         </div>
       ) : data ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <Card className="p-5">
+        <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-3">
+          <div className="p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Open Complaints</span>
+              <span className="text-xs font-medium">Open Complaints</span>
               <AlertTriangle className="h-4 w-4 text-destructive" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.openComplaints}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums text-accent dark:text-primary sm:text-3xl">{data.openComplaints}</p>
             <p className="mt-1 text-xs text-muted-foreground">Needs immediate triage</p>
-          </Card>
+          </div>
 
-          <Card className="p-5">
+          <div className="p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">In Review</span>
+              <span className="text-xs font-medium">In Review</span>
               <Clock className="h-4 w-4 text-accent" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.inReviewComplaints}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.inReviewComplaints}</p>
             <p className="mt-1 text-xs text-muted-foreground">Being coordinated with tailors</p>
-          </Card>
+          </div>
 
-          <Card className="p-5">
+          <div className="p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Resolved Cases</span>
-              <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+              <span className="text-xs font-medium">Resolved Cases</span>
+              <CheckCircle2 className="h-4 w-4 text-emerald-500" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.resolvedComplaints}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.resolvedComplaints}</p>
             <p className="mt-1 text-xs text-muted-foreground">Closed with customer sign-off</p>
-          </Card>
+          </div>
 
-          <Card className="p-5">
+          <div className="border-t border-border p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Active Order Chats</span>
-              <MessageSquare className="h-4 w-4 text-primary" />
+              <span className="text-xs font-medium">Active Order Chats</span>
+              <MessageSquare className="h-4 w-4 opacity-75" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.activeChats}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.activeChats}</p>
             <p className="mt-1 text-xs text-muted-foreground">Customer & tailor threads</p>
-          </Card>
+          </div>
 
-          <Card className="p-5">
+          <div className="border-t border-border p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Active Stitching Orders</span>
-              <Scissors className="h-4 w-4 text-primary" />
+              <span className="text-xs font-medium">Active Stitching Orders</span>
+              <Scissors className="h-4 w-4 opacity-75" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.pendingStitching}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.pendingStitching}</p>
             <p className="mt-1 text-xs text-muted-foreground">Pending, stitching, or QC</p>
-          </Card>
+          </div>
 
-          <Card className="p-5">
+          <div className="border-t border-border p-5">
             <div className="flex items-center justify-between text-muted-foreground">
-              <span className="text-xs font-medium uppercase tracking-wider">Active Store Orders</span>
-              <Package className="h-4 w-4 text-primary" />
+              <span className="text-xs font-medium">Active Store Orders</span>
+              <Package className="h-4 w-4 opacity-75" />
             </div>
-            <p className="mt-3 font-display text-3xl font-semibold">{data.pendingReadyMade}</p>
+            <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.pendingReadyMade}</p>
             <p className="mt-1 text-xs text-muted-foreground">Awaiting dispatch or delivery</p>
-          </Card>
+          </div>
         </div>
       ) : (
         <Card className="p-6 text-sm text-muted-foreground">Unable to load Customer Care metrics.</Card>

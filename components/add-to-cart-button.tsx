@@ -6,6 +6,7 @@ import { useCart } from "@/components/cart-provider"
 
 type Props = {
   id: string
+  slug?: string | null
   name: string
   price: number
   image?: string | null
@@ -13,7 +14,7 @@ type Props = {
   className?: string
 }
 
-export function AddToCartButton({ id, name, price, image, stock, className }: Props) {
+export function AddToCartButton({ id, slug, name, price, image, stock, className }: Props) {
   const router = useRouter()
   const { addItem, isInCart } = useCart()
   const inCart = isInCart(id)
@@ -28,6 +29,7 @@ export function AddToCartButton({ id, name, price, image, stock, className }: Pr
         }
         addItem({
           id,
+          slug,
           name,
           price,
           image,

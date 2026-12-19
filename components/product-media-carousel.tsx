@@ -3,7 +3,7 @@
 import Image from "next/image"
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
-import { ChevronLeft, ChevronRight, X } from "lucide-react"
+import { ChevronLeft, ChevronRight, ShoppingBag, X } from "lucide-react"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { getOptimizedImageUrl } from "@/lib/media-url"
 
@@ -28,34 +28,53 @@ export function ProductMediaCarousel({ images, videos, productName }: Props) {
   )
   const [index, setIndex] = useState(0)
   const [openPreview, setOpenPreview] = useState(false)
+  const [brokenUrls, setBrokenUrls] = useState<Record<string, boolean>>({})
 
   useEffect(() => {
     setIndex(0)
   }, [images, videos])
 
   if (slides.length === 0) {
-    return <div className="aspect-[3/4] max-h-[520px] w-full bg-muted rounded-md" />
+    return (
+      <div className="flex aspect-[3/4] max-h-[540px] w-full items-center justify-center rounded-xl bg-muted/40 text-muted-foreground">
+        <ShoppingBag className="h-12 w-12 opacity-40" />
+      </div>
+    )
   }
 
   const safeIndex = index < slides.length ? index : 0
   const active = slides[safeIndex]
+  const isActiveBroken = active.kind === "image" && Boolean(brokenUrls[active.url])
 
   return (
     <div className="space-y-3">
-      <div className="relative rounded-lg overflow-hidden bg-muted/25 border border-border/50">
-        <button type="button" className="w-full block cursor-zoom-in" onClick={() => setOpenPreview(true)}>
+      <div className="relative overflow-hidden rounded-xl border border-border/60 bg-secondary/35">
+        <button
+          type="button"
+          className="block w-full cursor-zoom-in"
+          onClick={() => !isActiveBroken && setOpenPreview(true)}
+        >
           {active.kind === "image" ? (
-            <div className="relative aspect-[3/4] max-h-[520px] w-full">
-              <Image
-                src={getOptimizedImageUrl(active.url, "detail")}
-                alt={productName}
-                fill
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-contain"
-              />
+            <div className="relative aspect-[3/4] max-h-[540px] w-full">
+              {isActiveBroken ? (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-muted-foreground">
+                  <ShoppingBag className="h-12 w-12 opacity-40" />
+                  <span className="text-xs">Image unavailable</span>
+                </div>
+              ) : (
+                <Image
+                  src={getOptimizedImageUrl(active.url, "detail")}
+                  alt={productName}
+                  fill
+                  loading="eager"
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  onError={() => setBrokenUrls((prev) => ({ ...prev, [active.url]: true }))}
+                  className="object-contain"
+                />
+              )}
             </div>
           ) : (
-            <video src={active.url} controls className="w-full aspect-[3/4] max-h-[520px] object-contain bg-black" />
+            <video src={active.url} controls className="aspect-[3/4] max-h-[540px] w-full bg-black object-contain" />
           )}
         </button>
         {slides.length > 1 ? (
@@ -94,13 +113,20 @@ export function ProductMediaCarousel({ images, videos, productName }: Props) {
               className={`h-16 w-14 rounded-md border bg-muted/25 overflow-hidden shrink-0 ${idx === safeIndex ? "ring-2 ring-primary border-primary" : "border-border"}`}
             >
               {slide.kind === "image" ? (
-                <Image
-                  src={getOptimizedImageUrl(slide.url, "thumb")}
-                  alt={`${productName}-${idx + 1}`}
-                  width={120}
-                  height={160}
-                  className="h-full w-full object-contain"
-                />
+                brokenUrls[slide.url] ? (
+                  <div className="flex h-full w-full items-center justify-center text-muted-foreground">
+                    <ShoppingBag className="h-4 w-4 opacity-40" />
+                  </div>
+                ) : (
+                  <Image
+                    src={getOptimizedImageUrl(slide.url, "thumb")}
+                    alt={`${productName}-${idx + 1}`}
+                    width={120}
+                    height={160}
+                    onError={() => setBrokenUrls((prev) => ({ ...prev, [slide.url]: true }))}
+                    className="h-full w-full object-contain"
+                  />
+                )
               ) : (
                 <div className="h-full w-full bg-black text-white text-xs flex items-center justify-center">Video</div>
               )}

@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
+import { AppearanceSettingsPanel } from "@/components/admin/appearance-settings-panel"
 import { Spinner } from "@/components/ui/spinner"
 import { usePermissions } from "@/hooks/use-permissions"
 
@@ -107,6 +108,14 @@ export default function AdminSettingsPage() {
         </div>
 
         <FeedbackToasts error={error} success={success} />
+
+        <AppearanceSettingsPanel
+          canEdit={canEdit}
+          onStatus={({ error: nextError, success: nextSuccess }) => {
+            if (nextError !== undefined) setError(nextError)
+            if (nextSuccess !== undefined) setSuccess(nextSuccess)
+          }}
+        />
 
         <Card className="p-5 space-y-4">
           <h2 className="font-semibold">Notification Preferences</h2>

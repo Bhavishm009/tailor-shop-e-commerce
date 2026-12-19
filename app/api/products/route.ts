@@ -1,6 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
+import { ensureUniqueProductSlug } from "@/lib/slug-server"
 
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
@@ -165,10 +166,12 @@ export async function POST(request: NextRequest) {
         : Promise.resolve([]),
     ])
 
+    const uniqueSlug = await ensureUniqueProductSlug(name)
+
     const product = await db.product.create({
       data: {
         name,
-        slug: slugify(name),
+        slug: uniqueSlug,
         description: body.description?.trim() || null,
         price: body.price,
         image: body.image || null,

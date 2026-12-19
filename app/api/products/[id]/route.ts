@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireAuth, requirePermission } from "@/lib/api-auth"
 import { deleteManyImageKitFilesByUrls } from "@/lib/imagekit"
+import { ensureUniqueProductSlug } from "@/lib/slug-server"
 
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
@@ -117,6 +118,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const existingMediaUrls = collectProductMediaUrls(existing)
 
     const nextName = body.name?.trim() || existing.name
+    const nextSlug = await ensureUniqueProductSlug(nextName, id)
 
     const [categoryMaster, subcategoryMaster, clothTypeMaster, materialMaster, sizeMasters, colorMasters] = await Promise.all([
       body.categoryId ? db.productMaster.findFirst({ where: { id: body.categoryId, type: "CATEGORY", isActive: true } }) : Promise.resolve(null),
@@ -136,7 +138,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         where: { id },
         data: {
           name: nextName,
-          slug: slugify(nextName),
+          slug: nextSlug,
           description: body.description === undefined ? existing.description : body.description || null,
           price: typeof body.price === "number" && !Number.isNaN(body.price) ? body.price : existing.price,
           category: categoryMaster?.name || body.category?.trim() || existing.category,

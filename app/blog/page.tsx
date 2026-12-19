@@ -1,7 +1,7 @@
 ﻿import Link from "next/link"
-import Image from "next/image"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
+import { SafeCoverImage } from "@/components/safe-cover-image"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { db } from "@/lib/db"
@@ -56,7 +56,7 @@ export default async function BlogPage() {
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-7xl mx-auto px-4 py-10 space-y-8">
+      <section className="mx-auto max-w-7xl space-y-8 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(blogCollectionSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(blogListSchema) }} />
@@ -74,14 +74,13 @@ export default async function BlogPage() {
                 <Link href={`/blog/${featuredPost.slug}`} className="block">
                   <Card className="p-5 space-y-3 transition-colors hover:bg-muted/30">
                     {featuredPost.coverImage ? (
-                      <Image
+                      <SafeCoverImage
                         src={featuredPost.coverImage}
                         alt={getLocalizedText(featuredPost.title, lang, featuredPost.title)}
                         width={1400}
                         height={760}
-                        placeholder={featuredPost.coverImageBlurDataUrl ? "blur" : "empty"}
                         blurDataURL={featuredPost.coverImageBlurDataUrl || undefined}
-                        className="h-64 md:h-80 w-full rounded-md object-cover"
+                        className="h-64 w-full rounded-lg object-cover md:h-80"
                       />
                     ) : null}
                     <Badge variant="outline" className="w-fit">
@@ -99,14 +98,13 @@ export default async function BlogPage() {
                   <Link key={post.id} href={`/blog/${post.slug}`} className="block">
                     <Card className="p-5 space-y-3 transition-colors hover:bg-muted/30">
                       {post.coverImage ? (
-                        <Image
+                        <SafeCoverImage
                           src={post.coverImage}
                           alt={getLocalizedText(post.title, lang, post.title)}
                           width={1200}
                           height={630}
-                          placeholder={post.coverImageBlurDataUrl ? "blur" : "empty"}
                           blurDataURL={post.coverImageBlurDataUrl || undefined}
-                          className="h-40 w-full rounded-md object-cover"
+                          className="h-40 w-full rounded-lg object-cover"
                         />
                       ) : null}
                       <Badge variant="outline" className="w-fit">

@@ -71,46 +71,54 @@ export default function AccountantDashboardPage() {
         </div>
       ) : data ? (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <Card className="p-5">
+          <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 xl:grid-cols-4">
+            <div className="p-5">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Total Gross Revenue</span>
-                <DollarSign className="h-4 w-4 text-primary" />
+                <span className="text-xs font-medium">Total Gross Revenue</span>
+                <DollarSign className="h-4 w-4 opacity-75" />
               </div>
-              <p className="mt-3 font-display text-3xl font-semibold">₹{data.totalRevenue.toLocaleString("en-IN")}</p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums text-accent dark:text-primary sm:text-3xl">
+                ₹{data.totalRevenue.toLocaleString("en-IN")}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {data.stitchingCount + data.ecommerceCount} total orders
               </p>
-            </Card>
+            </div>
 
-            <Card className="p-5">
+            <div className="p-5">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Bespoke Stitching</span>
-                <Scissors className="h-4 w-4 text-accent" />
+                <span className="text-xs font-medium">Bespoke Stitching</span>
+                <Scissors className="h-4 w-4 opacity-75" />
               </div>
-              <p className="mt-3 font-display text-3xl font-semibold">₹{data.stitchingRevenue.toLocaleString("en-IN")}</p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">
+                ₹{data.stitchingRevenue.toLocaleString("en-IN")}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">{data.stitchingCount} custom orders</p>
-            </Card>
+            </div>
 
-            <Card className="p-5">
+            <div className="p-5">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Pending Tailor Payouts</span>
+                <span className="text-xs font-medium">Pending Tailor Payouts</span>
                 <Clock className="h-4 w-4 text-destructive" />
               </div>
-              <p className="mt-3 font-display text-3xl font-semibold">₹{data.pendingPayoutAmount.toLocaleString("en-IN")}</p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">
+                ₹{data.pendingPayoutAmount.toLocaleString("en-IN")}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">{data.pendingPayoutCount} assignments pending</p>
-            </Card>
+            </div>
 
-            <Card className="p-5">
+            <div className="p-5">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">Settled Payouts</span>
-                <CheckCircle2 className="h-4 w-4 text-emerald-600" />
+                <span className="text-xs font-medium">Settled Payouts</span>
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
               </div>
-              <p className="mt-3 font-display text-3xl font-semibold">₹{data.paidPayoutAmount.toLocaleString("en-IN")}</p>
+              <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">
+                ₹{data.paidPayoutAmount.toLocaleString("en-IN")}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 Approved queue: ₹{data.approvedPayoutAmount.toLocaleString("en-IN")}
               </p>
-            </Card>
+            </div>
           </div>
 
           <Card className="p-6">

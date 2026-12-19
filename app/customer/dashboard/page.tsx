@@ -119,28 +119,30 @@ export default function CustomerDashboard() {
             Track your bespoke stitching progress, manage measurements, and shop ready-made fashion.
           </p>
         </div>
-        <Button asChild>
-          {(permsLoading || can("custom_orders", "add")) && (
+        {(permsLoading || can("custom_orders", "add")) && (
+          <Button asChild>
             <Link href="/custom-stitching">
               <Sparkles className="mr-2 h-4 w-4" />
               New Custom Order
             </Link>
-          )}
-        </Button>
+          </Button>
+        )}
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-3">
-        {stats.map((stat) => {
+      <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        {stats.map((stat, idx) => {
           const Icon = stat.icon
           return (
-            <Card key={stat.label} className="p-5">
+            <div key={stat.label} className="p-5">
               <div className="flex items-center justify-between text-muted-foreground">
-                <span className="text-xs font-medium uppercase tracking-wider">{stat.label}</span>
-                <Icon className="h-4 w-4 text-primary" />
+                <span className="text-xs font-medium">{stat.label}</span>
+                <Icon className="h-4 w-4 opacity-75" />
               </div>
-              <p className="mt-3 font-display text-3xl font-semibold">{loading ? "-" : stat.value}</p>
+              <p className={`mt-3 text-2xl font-semibold tabular-nums sm:text-3xl ${idx === 0 ? "text-accent dark:text-primary" : ""}`}>
+                {loading ? "-" : stat.value}
+              </p>
               <p className="mt-1 text-xs text-muted-foreground">{stat.note}</p>
-            </Card>
+            </div>
           )
         })}
       </div>

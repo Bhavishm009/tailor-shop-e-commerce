@@ -307,7 +307,7 @@ export default function LoginPage() {
                     className="cursor-pointer rounded-lg border border-border/80 bg-background px-3 py-2 text-left transition hover:border-primary hover:bg-muted/50"
                   >
                     <p className="text-xs font-semibold">{acc.role}</p>
-                    <p className="truncate text-[11px] text-muted-foreground">{acc.email}</p>
+                    <p className="truncate text-xs text-muted-foreground">{acc.email}</p>
                   </button>
                 ))}
               </div>
@@ -458,11 +458,11 @@ export default function LoginPage() {
               </TabsContent>
             </Tabs>
 
-            <div className="my-5 flex items-center gap-3">
-              <div className="h-px flex-1 bg-border" />
-              <span className="text-[11px] uppercase tracking-wider text-muted-foreground">Or continue with</span>
-              <div className="h-px flex-1 bg-border" />
-            </div>
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-border" />
+                <span className="text-xs uppercase tracking-wider text-muted-foreground">Or continue with</span>
+                <div className="h-px flex-1 bg-border" />
+              </div>
 
             <div className="space-y-2.5">
               <Button
@@ -504,7 +504,7 @@ export default function LoginPage() {
 
             {/* Mobile Quick-Fill */}
             <div className="mt-6 border-t border-border pt-4 lg:hidden">
-              <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 Quick-Fill Role Accounts
               </p>
               <div className="flex flex-wrap gap-1.5">

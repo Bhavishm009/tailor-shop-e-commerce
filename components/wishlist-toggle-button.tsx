@@ -6,6 +6,7 @@ import { useCart } from "@/components/cart-provider"
 
 type Props = {
   id: string
+  slug?: string | null
   name: string
   price: number
   image?: string | null
@@ -13,7 +14,7 @@ type Props = {
   iconOnly?: boolean
 }
 
-export function WishlistToggleButton({ id, name, price, image, className, iconOnly = false }: Props) {
+export function WishlistToggleButton({ id, slug, name, price, image, className, iconOnly = false }: Props) {
   const { isInWishlist, toggleWishlist } = useCart()
   const active = isInWishlist(id)
 
@@ -24,7 +25,7 @@ export function WishlistToggleButton({ id, name, price, image, className, iconOn
       className={className}
       onClick={(event) => {
         event.stopPropagation()
-        toggleWishlist({ id, name, price, image })
+        toggleWishlist({ id, slug, name, price, image })
       }}
       aria-label={active ? "Remove from wishlist" : "Add to wishlist"}
     >

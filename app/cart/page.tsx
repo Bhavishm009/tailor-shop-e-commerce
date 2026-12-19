@@ -3,6 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { GlobalNavbar } from "@/components/global-navbar"
+import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { useCart } from "@/components/cart-provider"
@@ -27,48 +28,70 @@ export default function CartPage() {
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-6xl mx-auto px-4 py-10 space-y-6">
+      <section className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <div className="space-y-1">
-          <h1 className="text-2xl md:text-3xl font-bold">Your Cart</h1>
+          <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Your Cart</h1>
           <p className="text-sm text-muted-foreground">Review your items and proceed to checkout.</p>
         </div>
 
         {items.length === 0 ? (
-          <Card className="p-6 md:p-8 text-center space-y-3">
+          <Card className="space-y-4 p-8 text-center">
             <p className="text-muted-foreground">Your cart is empty.</p>
             <Button asChild>
               <Link href="/products">Browse Products</Link>
             </Button>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-[1fr_320px] gap-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
             <div className="space-y-4">
               {items.map((item) => (
-                <Card key={item.id} className="p-4">
-                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-                    <div className="flex items-center gap-3">
+                <Card key={item.id} className="p-4 sm:p-5">
+                  <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-3.5">
                       {item.image ? (
-                        <Image src={item.image} alt={item.name} width={120} height={120} className="h-16 w-16 rounded-md object-cover border" />
+                        <Image
+                          src={item.image}
+                          alt={item.name}
+                          width={120}
+                          height={120}
+                          className="h-16 w-16 shrink-0 rounded-lg border border-border object-cover"
+                        />
                       ) : (
-                        <div className="h-16 w-16 rounded-md bg-muted border" />
+                        <div className="h-16 w-16 shrink-0 rounded-lg border border-border bg-muted" />
                       )}
-                      <div>
-                        <Link href={`/products/${item.id}`} className="font-semibold hover:text-primary hover:underline">
+                      <div className="min-w-0">
+                        <Link href={`/products/${encodeURIComponent(item.slug || item.id)}`} className="line-clamp-1 font-semibold hover:text-accent hover:underline">
                           {item.name}
                         </Link>
                         <p className="text-sm text-muted-foreground">Unit price: Rs. {item.price.toFixed(2)}</p>
-                        <p className="text-sm text-muted-foreground">Subtotal: Rs. {(item.price * item.quantity).toFixed(2)}</p>
+                        <p className="text-sm font-medium text-foreground">
+                          Subtotal: Rs. {(item.price * item.quantity).toFixed(2)}
+                        </p>
                       </div>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
-                      <Button variant="outline" size="sm" onClick={() => updateQuantity(item.id, item.quantity - 1)}>
-                        -
-                      </Button>
-                      <span className="min-w-8 text-center font-medium">{item.quantity}</span>
-                      <Button variant="outline" size="sm" onClick={() => updateQuantity(item.id, item.quantity + 1)}>
-                        +
-                      </Button>
+                      <div className="inline-flex items-center rounded-md border border-border bg-background">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-9 px-3"
+                          aria-label={`Decrease quantity for ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                        >
+                          -
+                        </Button>
+                        <span className="min-w-8 text-center text-sm font-medium tabular-nums">{item.quantity}</span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="h-9 px-3"
+                          aria-label={`Increase quantity for ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        >
+                          +
+                        </Button>
+                      </div>
                       <Button
                         variant="outline"
                         size="sm"
@@ -93,24 +116,24 @@ export default function CartPage() {
               </Button>
             </div>
 
-            <Card className="p-5 h-fit sticky top-24 space-y-4">
+            <Card className="h-fit space-y-4 p-5 lg:sticky lg:top-24">
               <h2 className="text-lg font-semibold">Order Summary</h2>
               <div className="space-y-2 text-sm">
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Subtotal</span>
-                  <span>Rs. {subtotal.toFixed(2)}</span>
+                  <span className="tabular-nums">Rs. {subtotal.toFixed(2)}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Shipping</span>
-                  <span>{shipping === 0 ? "Free" : `Rs. ${shipping.toFixed(2)}`}</span>
+                  <span className="tabular-nums">{shipping === 0 ? "Free" : `Rs. ${shipping.toFixed(2)}`}</span>
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-muted-foreground">Tax (5%)</span>
-                  <span>Rs. {tax.toFixed(2)}</span>
+                  <span className="tabular-nums">Rs. {tax.toFixed(2)}</span>
                 </div>
-                <div className="border-t pt-2 flex items-center justify-between font-semibold">
+                <div className="flex items-center justify-between border-t border-border pt-2 font-semibold">
                   <span>Total</span>
-                  <span>Rs. {grandTotal.toFixed(2)}</span>
+                  <span className="tabular-nums">Rs. {grandTotal.toFixed(2)}</span>
                 </div>
               </div>
 
@@ -126,6 +149,7 @@ export default function CartPage() {
           </div>
         )}
       </section>
+      <SiteFooter />
     </main>
   )
 }

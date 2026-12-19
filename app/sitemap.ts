@@ -1,6 +1,7 @@
 import type { MetadataRoute } from "next"
 import { db } from "@/lib/db"
 import { supportedLanguages } from "@/lib/i18n"
+import { getProductPath } from "@/lib/slug"
 
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
 const localeRegionMap: Record<string, string> = {
@@ -107,17 +108,21 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       where: { isActive: true },
       select: {
         id: true,
+        slug: true,
         updatedAt: true,
       },
       orderBy: { updatedAt: "desc" },
     })
-  ).map((product) => ({
-    url: `${baseUrl}/products/${product.id}`,
-    lastModified: product.updatedAt,
-    changeFrequency: "daily",
-    priority: 0.85,
-    alternates: { languages: getLanguageAlternates(`/products/${product.id}`) },
-  }))
+  ).map((product) => {
+    const productPath = getProductPath(product)
+    return {
+      url: `${baseUrl}${productPath}`,
+      lastModified: product.updatedAt,
+      changeFrequency: "daily",
+      priority: 0.85,
+      alternates: { languages: getLanguageAlternates(productPath) },
+    }
+  })
 
   return [...staticRoutes, ...blogRoutes, ...productRoutes]
 }

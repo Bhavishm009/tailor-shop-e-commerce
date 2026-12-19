@@ -1,9 +1,9 @@
 import Link from "next/link"
-import Image from "next/image"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
+import { SafeCoverImage } from "@/components/safe-cover-image"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -19,7 +19,7 @@ export const revalidate = 0
 const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
 
 function getCanonicalUrl(postSlug: string, canonicalUrl?: string | null) {
-  if (!canonicalUrl) return `${baseUrl}/blog/${postSlug}`
+  if (!canonicalUrl || canonicalUrl.includes(".example.com")) return `${baseUrl}/blog/${postSlug}`
   if (canonicalUrl.startsWith("http://") || canonicalUrl.startsWith("https://")) return canonicalUrl
   return `${baseUrl}${canonicalUrl.startsWith("/") ? canonicalUrl : `/${canonicalUrl}`}`
 }
@@ -56,6 +56,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const keywords = parseKeywords(post.seoKeywords)
   const ogTitle = post.ogTitle || title
   const ogDescription = post.ogDescription || description
+  const dynamicOgImage = `${baseUrl}/blog/${post.slug}/opengraph-image`
   const ogImage = post.ogImage || post.coverImage
 
   return {
@@ -68,15 +69,18 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       description: ogDescription,
       url: canonical,
       type: "article",
-      images: ogImage ? [{ url: ogImage }] : undefined,
+      images: [
+        { url: dynamicOgImage, width: 1200, height: 630, alt: title },
+        ...(ogImage ? [{ url: ogImage, alt: title }] : []),
+      ],
       publishedTime: post.createdAt.toISOString(),
       modifiedTime: post.updatedAt.toISOString(),
     },
     twitter: {
-      card: ogImage ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title: ogTitle,
       description: ogDescription,
-      images: ogImage ? [ogImage] : undefined,
+      images: [dynamicOgImage],
     },
   }
 }
@@ -157,12 +161,11 @@ export default async function BlogDetailPage({ params }: PageProps) {
           <article className="space-y-6">
             <Card className="overflow-hidden border-border/70">
               {post.coverImage ? (
-                <Image
+                <SafeCoverImage
                   src={post.coverImage}
                   alt={getLocalizedText(post.title, lang, post.title)}
                   width={1600}
                   height={900}
-                  placeholder={post.coverImageBlurDataUrl ? "blur" : "empty"}
                   blurDataURL={post.coverImageBlurDataUrl || undefined}
                   className="h-[260px] w-full object-cover md:h-[360px]"
                 />

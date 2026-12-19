@@ -18,7 +18,7 @@ function getSocket() {
 
 async function bootstrapSocketServer() {
   if (!socketBootstrapPromise) {
-    socketBootstrapPromise = fetch("/api/socket/io", { cache: "no-store" })
+    socketBootstrapPromise = fetch("/api/socket/init", { cache: "no-store" })
       .then(() => undefined)
       .catch(() => undefined)
   }

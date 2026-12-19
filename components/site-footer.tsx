@@ -8,48 +8,81 @@ export function SiteFooter() {
   const { dictionary } = useI18n()
 
   return (
-    <footer className="mt-14 border-t border-border/60 bg-gradient-to-b from-secondary/35 to-background">
-      <div className="mx-auto grid max-w-7xl gap-8 px-4 py-10 md:grid-cols-4 md:py-12">
+    <footer className="mt-16 border-t border-border/75 bg-secondary/35">
+      <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:gap-10 lg:px-8">
         <div className="space-y-3">
-          <div className="flex items-center gap-2">
-            <Scissors className="h-5 w-5 text-primary" />
-            <p className="text-lg font-semibold">TailorHub</p>
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+              <Scissors className="h-4 w-4" />
+            </span>
+            <p className="font-display text-xl font-semibold tracking-tight">TailorHub</p>
           </div>
-          <p className="text-sm text-muted-foreground">{dictionary.footer.description}</p>
+          <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.footer.description}</p>
         </div>
 
         <div className="space-y-3">
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">{dictionary.footer.explore}</p>
-          <div className="space-y-2 text-sm">
-            <Link href="/products" className="block hover:text-primary">{dictionary.navbar.products}</Link>
-            <Link href="/custom-stitching" className="block hover:text-primary">{dictionary.navbar.customStitching}</Link>
-            <Link href="/features" className="block hover:text-primary">{dictionary.navbar.features}</Link>
-            <Link href="/blog" className="block hover:text-primary">{dictionary.navbar.blog}</Link>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            {dictionary.footer.explore}
+          </p>
+          <div className="space-y-2.5 text-sm">
+            <Link href="/products" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.navbar.products}
+            </Link>
+            <Link href="/custom-stitching" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.navbar.customStitching}
+            </Link>
+            <Link href="/features" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.navbar.features}
+            </Link>
+            <Link href="/blog" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.navbar.blog}
+            </Link>
           </div>
         </div>
 
         <div className="space-y-3">
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">{dictionary.footer.company}</p>
-          <div className="space-y-2 text-sm">
-            <Link href="/login" className="block hover:text-primary">{dictionary.navbar.signIn}</Link>
-            <Link href="/signup" className="block hover:text-primary">{dictionary.footer.createAccount}</Link>
-            <Link href="/notifications" className="block hover:text-primary">{dictionary.footer.notifications}</Link>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            {dictionary.footer.company}
+          </p>
+          <div className="space-y-2.5 text-sm">
+            <Link href="/login" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.navbar.signIn}
+            </Link>
+            <Link href="/signup" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.footer.createAccount}
+            </Link>
+            <Link href="/notifications" className="block text-foreground/85 transition-colors hover:text-accent">
+              {dictionary.footer.notifications}
+            </Link>
           </div>
         </div>
 
         <div className="space-y-3">
-          <p className="text-sm font-semibold uppercase tracking-[0.14em] text-muted-foreground">{dictionary.footer.contact}</p>
-          <div className="space-y-2 text-sm text-muted-foreground">
-            <p className="flex items-center gap-2"><Mail className="h-4 w-4" /> support@tailorhub.com</p>
-            <p className="flex items-center gap-2"><Phone className="h-4 w-4" /> +1 (800) 555-0148</p>
-            <p className="flex items-center gap-2"><MapPin className="h-4 w-4" /> New York, United States</p>
+          <p className="text-xs font-semibold uppercase tracking-[0.16em] text-muted-foreground">
+            {dictionary.footer.contact}
+          </p>
+          <div className="space-y-2.5 text-sm text-muted-foreground">
+            <p className="flex items-center gap-2.5">
+              <Mail className="h-4 w-4 shrink-0 text-accent" />
+              <span>support@tailorhub.com</span>
+            </p>
+            <p className="flex items-center gap-2.5">
+              <Phone className="h-4 w-4 shrink-0 text-accent" />
+              <span>+1 (800) 555-0148</span>
+            </p>
+            <p className="flex items-center gap-2.5">
+              <MapPin className="h-4 w-4 shrink-0 text-accent" />
+              <span>New York, United States</span>
+            </p>
           </div>
         </div>
       </div>
 
-      <div className="border-t border-border/60">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-muted-foreground">
-          <p>© {new Date().getFullYear()} TailorHub. {dictionary.footer.rights}</p>
+      <div className="border-t border-border/70">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-2 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:px-6 lg:px-8">
+          <p>
+            © {new Date().getFullYear()} TailorHub. {dictionary.footer.rights}
+          </p>
           <p>{dictionary.footer.tagline}</p>
         </div>
       </div>

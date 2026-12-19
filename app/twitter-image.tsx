@@ -1,14 +1,20 @@
 import { ImageResponse } from "next/og"
+import { getSiteAppearance } from "@/lib/appearance-server"
 
-export const runtime = "edge"
-export const alt = "TailorHub - Tailoring and Fashion Commerce"
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+export const alt = "TailorHub - Custom Stitching & Ready-Made Fashion"
 export const size = {
   width: 1200,
   height: 600,
 }
 export const contentType = "image/png"
 
-export default function TwitterImage() {
+export default async function TwitterImage() {
+  const appearance = await getSiteAppearance()
+  const brand = appearance.brandName || "TailorHub"
+  const accent = appearance.accentColor || "#B35B28"
+
   return new ImageResponse(
     (
       <div
@@ -18,22 +24,37 @@ export default function TwitterImage() {
           display: "flex",
           flexDirection: "column",
           justifyContent: "space-between",
-          background: "linear-gradient(130deg, #102a43 0%, #1f6f9b 65%, #8fbcd4 100%)",
-          color: "#f8fafc",
-          padding: "48px 56px",
-          fontFamily: "Inter, system-ui, sans-serif",
+          background: "linear-gradient(130deg, #111114 0%, #1F1917 65%, #342116 100%)",
+          color: "#F8F8FA",
+          padding: "52px 60px",
+          fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
-        <div style={{ fontSize: 32, fontWeight: 700 }}>TailorHub</div>
-        <div style={{ fontSize: 62, lineHeight: 1.08, fontWeight: 800, maxWidth: 940 }}>
-          Custom Stitching and Ready-Made Fashion
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <div
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 10,
+              background: accent,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              fontSize: 20,
+              fontWeight: 800,
+              color: "#FFFFFF",
+            }}
+          >
+            {brand.slice(0, 1).toUpperCase()}
+          </div>
+          <div style={{ fontSize: 30, fontWeight: 700 }}>{brand}</div>
         </div>
-        <div style={{ fontSize: 24, opacity: 0.95 }}>
-          Better fit. Better style. Better buying experience.
+        <div style={{ fontSize: 60, lineHeight: 1.08, fontWeight: 800, maxWidth: 960, letterSpacing: -1.8 }}>
+          Custom Stitching & Ready-Made Fashion
         </div>
+        <div style={{ fontSize: 24, color: "rgba(248,248,250,0.84)" }}>{appearance.tagline}</div>
       </div>
     ),
     size,
   )
 }
-

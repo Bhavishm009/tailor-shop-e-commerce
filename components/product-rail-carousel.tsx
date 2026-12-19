@@ -6,6 +6,7 @@ import { Carousel, CarouselApi, CarouselContent, CarouselItem, CarouselNext, Car
 
 type ProductRailItem = {
   id: string
+  slug?: string | null
   name: string
   price: number
   image: string | null
@@ -57,6 +58,7 @@ export function ProductRailCarousel({
             <CarouselItem key={item.id} className="basis-[72%] sm:basis-[48%] lg:basis-[31%] xl:basis-[24%]">
               <ProductListingCard
                 id={item.id}
+                slug={item.slug}
                 name={item.name}
                 price={item.price}
                 category={item.category}

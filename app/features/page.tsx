@@ -1,3 +1,4 @@
+import type { Metadata } from "next"
 import Link from "next/link"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
@@ -5,6 +6,26 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckCircle2, Scissors, ShoppingBag, TrendingUp } from "lucide-react"
 import { getServerDictionary } from "@/lib/i18n-server"
+
+export const metadata: Metadata = {
+  title: "Platform Features | TailorHub",
+  description:
+    "Explore TailorHub features: expert custom tailoring, curated ready-made apparel, verified measurement profiles, and live order tracking.",
+  alternates: { canonical: "/features" },
+  openGraph: {
+    title: "Platform Features | TailorHub",
+    description: "Expert tailoring, ready-made commerce, and live progress tracking.",
+    url: "/features",
+    type: "website",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "TailorHub Features" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Platform Features | TailorHub",
+    description: "Expert tailoring, ready-made commerce, and live progress tracking.",
+    images: ["/twitter-image"],
+  },
+}
 
 export default async function FeaturesPage() {
   const dict = await getServerDictionary()
@@ -58,33 +79,35 @@ export default async function FeaturesPage() {
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-7xl mx-auto px-4 py-10 space-y-10">
+      <section className="mx-auto max-w-7xl space-y-10 px-4 pb-12 pt-4 sm:px-6 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(pageSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(featureListSchema) }} />
-        <div className="text-center space-y-3">
-          <h1 className="text-3xl md:text-4xl font-bold">{dict.featuresPage.title}</h1>
-          <p className="text-muted-foreground max-w-2xl mx-auto">
+        <div className="mx-auto max-w-2xl space-y-3 text-center">
+          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl md:text-5xl">{dict.featuresPage.title}</h1>
+          <p className="text-sm leading-relaxed text-muted-foreground sm:text-base">
             {dict.featuresPage.subtitle}
           </p>
         </div>
 
-        <div className="grid sm:grid-cols-2 md:grid-cols-3 gap-4 md:gap-6">
-          {featureCards.map((feature) => (
-            <Card key={feature.title} className="p-6 space-y-3">
-              <div className="text-primary">{feature.icon}</div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 md:gap-6">
+          {featureCards.map((feature, index) => (
+            <Card key={feature.title} className={`space-y-3 p-6 ${index === 2 ? "sm:col-span-2 lg:col-span-1" : ""}`}>
+              <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl bg-secondary text-accent">
+                {feature.icon}
+              </div>
               <h2 className="text-xl font-semibold">{feature.title}</h2>
-              <p className="text-sm text-muted-foreground">{feature.description}</p>
+              <p className="text-sm leading-relaxed text-muted-foreground">{feature.description}</p>
             </Card>
           ))}
         </div>
 
-        <Card className="p-6">
-          <h2 className="text-2xl font-semibold mb-4">{dict.featuresPage.whatUsersCanDo}</h2>
-          <ul className="space-y-3">
+        <Card className="bg-secondary/35 p-6 sm:p-8">
+          <h2 className="mb-5 text-2xl font-semibold">{dict.featuresPage.whatUsersCanDo}</h2>
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             {points.map((point) => (
-              <li key={point} className="flex items-center gap-2">
-                <CheckCircle2 className="w-5 h-5 text-primary" />
+              <li key={point} className="flex items-start gap-2.5 text-sm sm:text-base">
+                <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-accent" />
                 <span>{point}</span>
               </li>
             ))}

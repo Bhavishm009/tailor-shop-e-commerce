@@ -3,7 +3,9 @@
 import Link from "next/link"
 import Image from "next/image"
 import { useMemo, useState } from "react"
+import { Trash2 } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
+import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { useCart } from "@/components/cart-provider"
@@ -77,15 +79,15 @@ export default function WishlistPage() {
   return (
     <main className="min-h-screen bg-background">
       <GlobalNavbar />
-      <section className="max-w-6xl mx-auto px-4 py-10 space-y-6">
+      <section className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <div className="space-y-2">
-          <h1 className="text-2xl md:text-3xl font-bold">Your Wishlists</h1>
+          <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Your Wishlists</h1>
           <p className="text-sm text-muted-foreground">Organize products into multiple wishlists and move items as needed.</p>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-[280px_1fr] gap-6">
-          <Card className="p-4 space-y-4 h-fit">
-            <h2 className="font-semibold">Lists</h2>
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[280px_1fr]">
+          <Card className="h-fit space-y-4 p-4">
+            <h2 className="font-sans text-base font-semibold">Lists</h2>
             <div className="space-y-2">
               {wishlistLists.map((list) => (
                 <div key={list.id} className="flex items-center gap-2">
@@ -96,10 +98,16 @@ export default function WishlistPage() {
                     onClick={() => setCurrentWishlist(list.id)}
                   >
                     <span className="truncate">{list.name}</span>
-                    <span className="text-xs">{list.items.length}</span>
+                    <span className="text-xs tabular-nums">{list.items.length}</span>
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" onClick={() => openDeleteFlow(list.id)} aria-label={`Delete ${list.name}`}>
-                    x
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    onClick={() => openDeleteFlow(list.id)}
+                    aria-label={`Delete ${list.name}`}
+                  >
+                    <Trash2 className="h-4 w-4 text-muted-foreground" />
                   </Button>
                 </div>
               ))}
@@ -192,7 +200,7 @@ export default function WishlistPage() {
                             <div className="h-16 w-16 rounded-md bg-muted border" />
                           )}
                           <div>
-                            <Link href={`/products/${item.id}`} className="font-semibold hover:text-primary hover:underline">
+                            <Link href={`/products/${encodeURIComponent(item.slug || item.id)}`} className="font-semibold hover:text-primary hover:underline">
                               {item.name}
                             </Link>
                             <p className="text-sm text-muted-foreground">Price: Rs. {item.price.toFixed(2)}</p>
@@ -200,12 +208,12 @@ export default function WishlistPage() {
                         </div>
 
                         <div className="flex flex-wrap items-center gap-2">
-                          <AddToCartButton id={item.id} name={item.name} price={item.price} image={item.image} stock={999} />
+                          <AddToCartButton id={item.id} slug={item.slug} name={item.name} price={item.price} image={item.image} stock={999} />
                           <Button
                             type="button"
                             variant="outline"
                             onClick={() => {
-                              addItem({ id: item.id, name: item.name, price: item.price, image: item.image })
+                              addItem({ id: item.id, slug: item.slug, name: item.name, price: item.price, image: item.image })
                               removeFromWishlist(item.id)
                             }}
                           >
@@ -252,6 +260,7 @@ export default function WishlistPage() {
           </div>
         </div>
       </section>
+      <SiteFooter />
     </main>
   )
 }

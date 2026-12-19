@@ -114,7 +114,7 @@ export function NotificationPermissionPrompt() {
   if (!showPrompt) return null
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-[120] rounded-xl border bg-background p-4 shadow-xl md:left-auto md:right-4 md:max-w-md">
+    <div className="fixed bottom-4 left-4 right-4 z-[120] rounded-xl border border-border bg-card/95 p-4 shadow-xl backdrop-blur-md md:left-auto md:right-4 md:max-w-md">
       <p className="text-sm font-medium">Enable notifications for order and offer updates.</p>
       <div className="mt-3 flex items-center gap-2">
         <Button type="button" size="sm" onClick={() => void askPermission(false)} disabled={busy}>

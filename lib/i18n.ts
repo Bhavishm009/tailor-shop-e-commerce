@@ -146,7 +146,7 @@ const englishDictionary: Dictionary = {
     blog: "Blog",
     products: "Products",
     customStitching: "Custom Stitching",
-    searchPlaceholder: "Search products, blogs, colors, styles...",
+    searchPlaceholder: "Search products, stitching services, colors...",
     searchButton: "Search",
     goButton: "Go",
     dashboard: "Dashboard",
