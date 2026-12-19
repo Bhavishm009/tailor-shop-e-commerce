@@ -25,6 +25,8 @@ const builtApkPath = path.join(
 
 const shouldBump = process.argv.includes("--bump")
 const shouldNotify = process.argv.includes("--notify") || shouldBump
+const shouldPush = process.argv.includes("--push")
+const skipBuild = process.argv.includes("--skip-build")
 const notesArgIdx = process.argv.indexOf("--notes")
 const customNotes =
   notesArgIdx >= 0 && process.argv[notesArgIdx + 1]
@@ -40,8 +42,20 @@ function bumpPatch(versionStr) {
   return `${parts[0]}.${parts[1]}.${parts[2]}`
 }
 
-function readDatabaseUrl() {
-  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
+function readAllDatabaseUrls() {
+  const seen = new Set()
+  const targets = []
+  const addUrl = (label, raw) => {
+    const url = raw?.trim()
+    if (!url || seen.has(url)) return
+    seen.add(url)
+    targets.push({ label, url })
+  }
+
+  if (process.env.DATABASE_URL) {
+    addUrl("env:DATABASE_URL", process.env.DATABASE_URL)
+  }
+
   for (const envFile of [
     path.join(rootDir, "apps", "web", ".env.local"),
     path.join(rootDir, "apps", "web", ".env.production"),
@@ -50,42 +64,57 @@ function readDatabaseUrl() {
     if (!fs.existsSync(envFile)) continue
     const content = fs.readFileSync(envFile, "utf8")
     const match = content.match(/^DATABASE_URL\s*=\s*"?([^"\r\n]+)"?/m)
-    if (match?.[1]) return match[1].trim()
+    if (match?.[1]) {
+      addUrl(path.relative(rootDir, envFile), match[1])
+    }
   }
-  return null
+  return targets
 }
 
 async function publishReleaseToDatabase(meta) {
-  const dbUrl = readDatabaseUrl()
-  if (!dbUrl) {
-    console.log("Skipping DB release sync (DATABASE_URL not found).")
+  const targets = readAllDatabaseUrls()
+  if (targets.length === 0) {
+    console.log("Skipping DB release sync (no DATABASE_URL found).")
     return
   }
-  try {
-    const { Client } = require("pg")
-    const client = new Client({ connectionString: dbUrl })
-    await client.connect()
-    const id = `rel_${Date.now()}_${meta.versionCode}`
-    await client.query(
-      `INSERT INTO "AppRelease" ("id", "platform", "versionName", "versionCode", "apkUrl", "releaseNotes", "isMandatory", "isActive", "createdAt", "updatedAt")
-       VALUES ($1, 'android', $2, $3, $4, $5, $6, true, NOW(), NOW())`,
-      [id, meta.versionName, meta.versionCode, meta.apkUrl, meta.releaseNotes, meta.isMandatory],
-    )
-    if (shouldNotify) {
-      await client.query(
-        `INSERT INTO "Notification" ("id", "userId", "title", "message", "type", "link", "isRead", "createdAt")
-         SELECT concat('upd_', md5(random()::text || "id")), "id", $1, $2, 'APP_UPDATE', '/api/app-release/download', false, NOW()
-         FROM "User"`,
-        [
-          `TailorHub Android v${meta.versionName} Available`,
-          meta.releaseNotes || "Open TailorHub Android to install the latest update.",
-        ],
+  const { Client } = require("pg")
+  for (const target of targets) {
+    try {
+      const client = new Client({ connectionString: target.url })
+      await client.connect()
+      const existing = await client.query(
+        `SELECT "id" FROM "AppRelease" WHERE "platform" = 'android' AND "versionCode" = $1 LIMIT 1`,
+        [meta.versionCode],
       )
+      if (existing.rows.length > 0) {
+        await client.query(
+          `UPDATE "AppRelease" SET "versionName" = $1, "apkUrl" = $2, "releaseNotes" = $3, "isMandatory" = $4, "isActive" = true, "updatedAt" = NOW() WHERE "id" = $5`,
+          [meta.versionName, meta.apkUrl, meta.releaseNotes, meta.isMandatory, existing.rows[0].id],
+        )
+      } else {
+        const id = `rel_${Date.now()}_${meta.versionCode}`
+        await client.query(
+          `INSERT INTO "AppRelease" ("id", "platform", "versionName", "versionCode", "apkUrl", "releaseNotes", "isMandatory", "isActive", "createdAt", "updatedAt")
+           VALUES ($1, 'android', $2, $3, $4, $5, $6, true, NOW(), NOW())`,
+          [id, meta.versionName, meta.versionCode, meta.apkUrl, meta.releaseNotes, meta.isMandatory],
+        )
+        if (shouldNotify) {
+          await client.query(
+            `INSERT INTO "Notification" ("id", "userId", "title", "message", "type", "link", "isRead", "createdAt")
+             SELECT concat('upd_', md5(random()::text || "id")), "id", $1, $2, 'APP_UPDATE', '/api/app-release/download', false, NOW()
+             FROM "User"`,
+            [
+              `TailorHub Android v${meta.versionName} Available`,
+              meta.releaseNotes || "Open TailorHub Android to install the latest update.",
+            ],
+          )
+        }
+      }
+      await client.end()
+      console.log(`Synced AppRelease v${meta.versionName} (code ${meta.versionCode}) -> ${target.label}`)
+    } catch (err) {
+      console.warn(`DB release sync skipped (${target.label}):`, err instanceof Error ? err.message : String(err))
     }
-    await client.end()
-    console.log(`Synced AppRelease v${meta.versionName} (code ${meta.versionCode}) to PostgreSQL.`)
-  } catch (err) {
-    console.warn("DB release sync skipped:", err instanceof Error ? err.message : String(err))
   }
 }
 
@@ -108,26 +137,30 @@ gradleText = gradleText.replace(/versionCode\s+\d+/, `versionCode ${versionCode}
 gradleText = gradleText.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`)
 fs.writeFileSync(buildGradlePath, gradleText, "utf8")
 
-console.log(`Building TailorHub Android v${versionName} (versionCode ${versionCode})...`)
-const gradlew = process.platform === "win32" ? "gradlew.bat" : "./gradlew"
-execSync(`${gradlew} assembleRelease`, {
-  cwd: path.join(rootDir, "apps", "mobile", "android"),
-  stdio: "inherit",
-})
+if (!skipBuild) {
+  console.log(`Building TailorHub Android v${versionName} (versionCode ${versionCode})...`)
+  const gradlew = process.platform === "win32" ? "gradlew.bat" : "./gradlew"
+  execSync(`${gradlew} assembleRelease`, {
+    cwd: path.join(rootDir, "apps", "mobile", "android"),
+    stdio: "inherit",
+  })
 
-if (!fs.existsSync(builtApkPath)) {
-  throw new Error(`Release APK not found at ${builtApkPath}`)
-}
+  if (!fs.existsSync(builtApkPath)) {
+    throw new Error(`Release APK not found at ${builtApkPath}`)
+  }
 
-fs.mkdirSync(downloadsDir, { recursive: true })
-const targets = [
-  path.join(rootDir, "TailorHub-release.apk"),
-  path.join(rootDir, "apps", "mobile", "TailorHub-release.apk"),
-  path.join(downloadsDir, "TailorHub-latest.apk"),
-]
-for (const dest of targets) {
-  fs.copyFileSync(builtApkPath, dest)
-  console.log(`Copied APK -> ${path.relative(rootDir, dest)}`)
+  fs.mkdirSync(downloadsDir, { recursive: true })
+  const targets = [
+    path.join(rootDir, "TailorHub-release.apk"),
+    path.join(rootDir, "apps", "mobile", "TailorHub-release.apk"),
+    path.join(downloadsDir, "TailorHub-latest.apk"),
+  ]
+  for (const dest of targets) {
+    fs.copyFileSync(builtApkPath, dest)
+    console.log(`Copied APK -> ${path.relative(rootDir, dest)}`)
+  }
+} else {
+  console.log(`Skipping Gradle build; syncing TailorHub Android v${versionName} (versionCode ${versionCode})...`)
 }
 
 const releaseMeta = {
@@ -143,3 +176,19 @@ fs.writeFileSync(releaseJsonPath, JSON.stringify(releaseMeta, null, 2) + "\n", "
 console.log(`Updated release metadata -> ${path.relative(rootDir, releaseJsonPath)}`)
 
 await publishReleaseToDatabase(releaseMeta)
+
+if (shouldPush) {
+  console.log("Publishing updated APK & release metadata to git remote...")
+  execSync(
+    "git add TailorHub-release.apk apps/mobile/TailorHub-release.apk apps/mobile/app.json apps/web/public/downloads/TailorHub-latest.apk apps/web/public/downloads/android-release.json",
+    { cwd: rootDir, stdio: "inherit" },
+  )
+  execSync(
+    `git commit -m "chore(mobile): release Android v${versionName} (code ${versionCode})"`,
+    { cwd: rootDir, stdio: "inherit" },
+  )
+  execSync("git push origin HEAD", { cwd: rootDir, stdio: "inherit" })
+  console.log("Pushed Android release to origin for live Forkrail deployment.")
+}
+
+process.exit(0)

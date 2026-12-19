@@ -416,7 +416,7 @@ export function CustomerShopScreen({
           </View>
         }
       >
-        <View style={{ maxHeight: "82%" }}>
+        <View style={{ flexShrink: 1 }}>
 
             <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 12 }}>
               <View style={{ gap: 8 }}>
@@ -615,7 +615,7 @@ export function CustomerShopScreen({
         }
       >
         {activeProduct ? (
-          <View>
+          <View style={{ flexShrink: 1 }}>
 
               <ScrollView contentContainerStyle={{ gap: 12 }}>
                 <View style={[styles.modalImgBox, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>

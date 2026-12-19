@@ -1,11 +1,22 @@
 import fs from "fs"
 import { NextResponse } from "next/server"
-import { getLatestAppRelease, resolveLatestApkFilePath } from "@/lib/app-release"
+import { getLatestAppRelease, readJsonReleaseFallback, resolveLatestApkFilePath } from "@/lib/app-release"
 
 export async function GET(request: Request) {
   try {
     const release = await getLatestAppRelease("android")
+    const bundledMeta = readJsonReleaseFallback()
+    const bundledVersionCode = Number(bundledMeta?.versionCode || 0)
     const apkFile = resolveLatestApkFilePath()
+
+    // Prefer an external HTTPS APK URL if no bundled APK exists OR DB points to a newer versionCode
+    if (
+      release.apkUrl &&
+      /^https?:\/\//i.test(release.apkUrl) &&
+      (!apkFile || release.versionCode > bundledVersionCode)
+    ) {
+      return NextResponse.redirect(release.apkUrl, 302)
+    }
 
     if (apkFile) {
       const buffer = fs.readFileSync(apkFile)

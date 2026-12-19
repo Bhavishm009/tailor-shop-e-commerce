@@ -22,7 +22,7 @@ const DEFAULT_ANDROID_RELEASE: AppReleaseInfo = {
   updatedAt: new Date().toISOString(),
 }
 
-function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
+export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
   try {
     const candidates = [
       path.join(process.cwd(), "public", "downloads", "android-release.json"),

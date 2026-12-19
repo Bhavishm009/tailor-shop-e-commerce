@@ -33,6 +33,9 @@ export function SwipeableBottomSheet({
   const translateY = useRef(new Animated.Value(SCREEN_HEIGHT)).current
   const backdropOpacity = useRef(new Animated.Value(0)).current
   const closingRef = useRef(false)
+  const wasVisibleRef = useRef(false)
+  const parentOnCloseRef = useRef(onClose)
+  parentOnCloseRef.current = onClose
 
   const animateClose = useCallback(
     (notifyParent = true) => {
@@ -52,14 +55,17 @@ export function SwipeableBottomSheet({
       ]).start(() => {
         closingRef.current = false
         setRendered(false)
-        if (notifyParent) onClose()
+        if (notifyParent) parentOnCloseRef.current()
       })
     },
-    [backdropOpacity, onClose, translateY],
+    [backdropOpacity, translateY],
   )
 
   useEffect(() => {
-    if (visible) {
+    const wasVisible = wasVisibleRef.current
+    wasVisibleRef.current = visible
+
+    if (visible && !wasVisible) {
       closingRef.current = false
       setRendered(true)
       translateY.setValue(SCREEN_HEIGHT * 0.65)
@@ -78,10 +84,10 @@ export function SwipeableBottomSheet({
           useNativeDriver: true,
         }),
       ]).start()
-    } else if (rendered) {
+    } else if (!visible && wasVisible) {
       animateClose(false)
     }
-  }, [animateClose, backdropOpacity, rendered, translateY, visible])
+  }, [animateClose, backdropOpacity, translateY, visible])
 
   const onCloseRef = useRef(animateClose)
   onCloseRef.current = animateClose

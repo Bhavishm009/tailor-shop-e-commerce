@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.7",
-  "versionCode": 9,
+  "versionName": "1.1.8",
+  "versionCode": 10,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Forkrail API URL, ImageKit products & stitching services with images",
+  "releaseNotes": "Fix filter bottom sheet glitch, sync production AppRelease, verify Forkrail API URL",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T13:45:49.759Z"
+  "updatedAt": "2026-12-19T14:07:17.850Z"
 }
