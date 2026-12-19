@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.4",
-  "versionCode": 6,
+  "versionName": "1.1.5",
+  "versionCode": 7,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "DB-driven studio product images & removed hardcoded image fallbacks",
+  "releaseNotes": "New TailorHub Android release with storefront updates, notifications & auto-update.",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T12:01:20.878Z"
+  "updatedAt": "2026-12-19T12:34:01.614Z"
 }

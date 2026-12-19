@@ -89,7 +89,7 @@ export function FeaturedProductsCarousel({ products }: { products: StorefrontPro
             return (
               <div
                 key={product.id}
-                className="w-[220px] shrink-0 snap-start rounded-xl border border-border/80 bg-card p-3 transition-colors hover:border-accent/50 sm:w-[250px]"
+                className="th-card-hover w-[220px] shrink-0 snap-start rounded-xl border border-border/80 bg-card p-3 transition-all hover:border-accent/50 hover:shadow-md sm:w-[250px]"
               >
                 <div className="relative mb-3 aspect-[3/4] overflow-hidden rounded-lg bg-secondary/45">
                   <Link href={href} className="block h-full w-full">
@@ -177,7 +177,7 @@ export function FeaturedProductsCarousel({ products }: { products: StorefrontPro
               <Link
                 key={`best-${product.id}`}
                 href={href}
-                className="group rounded-xl border border-border/80 bg-card p-3 transition-colors hover:border-accent/50"
+                className="th-card-hover group rounded-xl border border-border/80 bg-card p-3 transition-all hover:border-accent/50 hover:shadow-md"
               >
                 <div className="relative mb-3 aspect-[3/4] overflow-hidden rounded-lg bg-secondary/45">
                   {product.image && !brokenIds[product.id] ? (

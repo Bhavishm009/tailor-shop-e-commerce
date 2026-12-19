@@ -49,7 +49,7 @@ export function ProductListingCard(props: ProductListingCardProps) {
 
   return (
     <Link href={getProductPath({ id: props.id, slug: props.slug })} className="group block h-full focus:outline-none">
-      <SpotlightCard className="flex h-full flex-col gap-3 overflow-hidden p-2.5 transition-colors hover:border-primary/35 group-focus-visible:ring-2 group-focus-visible:ring-ring sm:p-3">
+      <SpotlightCard className="th-card-hover flex h-full flex-col gap-3 overflow-hidden p-2.5 transition-all duration-300 hover:border-primary/35 hover:shadow-md group-focus-visible:ring-2 group-focus-visible:ring-ring sm:p-3">
         <div className="relative aspect-[3/4] overflow-hidden rounded-lg bg-secondary/45">
           {displayImage ? (
             <Image

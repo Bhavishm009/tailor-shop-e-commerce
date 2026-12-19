@@ -65,10 +65,10 @@ export function MainHeroCarousel() {
       <div className="mx-auto max-w-7xl px-4 py-5 sm:px-6 md:py-8 lg:px-8">
         <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-card shadow-sm">
           <div className="grid grid-cols-1 items-stretch lg:grid-cols-[1.08fr_0.92fr]">
-            <div className="flex flex-col justify-between p-6 sm:p-8 lg:p-10">
+            <div key={slide.id} className="flex flex-col justify-between p-6 sm:p-8 lg:p-10 th-animate-fade-up">
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 rounded-full border border-border bg-secondary/70 px-3.5 py-1 text-[11px] font-semibold uppercase tracking-[0.16em] text-accent">
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5 animate-pulse" />
                   <span>{slide.badge}</span>
                 </div>
 
@@ -135,16 +135,21 @@ export function MainHeroCarousel() {
               </div>
             </div>
 
-            {/* Visual Editorial Banner Image */}
+            {/* Visual Editorial Banner Image with Smooth Crossfade */}
             <div className="relative order-first aspect-[16/9] min-h-[210px] w-full overflow-hidden bg-secondary lg:order-last lg:aspect-auto lg:min-h-[380px]">
-              <Image
-                src={slide.image}
-                alt={slide.imageAlt}
-                fill
-                priority
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                className="object-cover transition-transform duration-500"
-              />
+              {HERO_SLIDES.map((item, idx) => (
+                <Image
+                  key={item.id}
+                  src={item.image}
+                  alt={item.imageAlt}
+                  fill
+                  priority={idx === 0}
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  className={`object-cover transition-all duration-700 ease-out ${
+                    idx === activeIndex ? "scale-100 opacity-100" : "pointer-events-none scale-105 opacity-0"
+                  }`}
+                />
+              ))}
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent lg:bg-gradient-to-r lg:from-card/20 lg:via-transparent lg:to-transparent" />
               <span className="absolute bottom-3 right-3 rounded-full border border-white/25 bg-black/55 px-3 py-1 text-[11px] font-semibold tracking-wider text-white backdrop-blur-sm">
                 0{activeIndex + 1} / 0{HERO_SLIDES.length}

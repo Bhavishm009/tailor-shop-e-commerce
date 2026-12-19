@@ -46,6 +46,16 @@ export type MobileRoleNavItem = {
   permissionModule?: string
 }
 
+export const ALL_ROLES_LIST: AppRole[] = [
+  "ADMIN",
+  "MANAGER",
+  "ACCOUNTANT",
+  "CUSTOMER_CARE",
+  "TAILOR",
+  "CUTTER",
+  "CUSTOMER",
+]
+
 export const ROLE_LABELS: Record<AppRole, string> = {
   ADMIN: "Admin",
   MANAGER: "Manager",
@@ -109,6 +119,7 @@ export const ROLE_NAV_ITEMS: Record<AppRole, MobileRoleNavItem[]> = {
     { key: "tailor_accounts", label: "Tailor Payouts", permissionModule: "tailor_payouts" },
     { key: "orders", label: "Ready-Made Orders", permissionModule: "ready_made_orders" },
     { key: "custom_orders", label: "Custom Orders", permissionModule: "custom_orders" },
+    { key: "notifications", label: "Notifications", permissionModule: "settings" },
     { key: "profile", label: "Profile", permissionModule: "settings" },
   ],
   CUSTOMER_CARE: [
@@ -117,6 +128,8 @@ export const ROLE_NAV_ITEMS: Record<AppRole, MobileRoleNavItem[]> = {
     { key: "complaints", label: "Complaints & Returns", permissionModule: "complaints" },
     { key: "custom_orders", label: "Order Lookup", permissionModule: "custom_orders" },
     { key: "orders", label: "Ready-Made Orders", permissionModule: "ready_made_orders" },
+    { key: "notifications", label: "Notifications", permissionModule: "settings" },
+    { key: "profile", label: "Profile", permissionModule: "settings" },
   ],
   CUSTOMER: [
     { key: "dashboard", label: "Dashboard", permissionModule: "dashboard" },

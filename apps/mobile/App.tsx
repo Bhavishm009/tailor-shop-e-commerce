@@ -17,6 +17,7 @@ import { CustomerCustomOrderScreen } from "./src/screens/CustomerCustomOrderScre
 import { CustomerBagScreen } from "./src/screens/CustomerBagScreen"
 import { CustomerAccountScreen } from "./src/screens/CustomerAccountScreen"
 import { RoleDashboardScreen } from "./src/screens/RoleDashboardScreen"
+import { AnimatedPressable, FadeSlideView } from "./src/components/Motion"
 
 type CustomerTab = "home" | "shop" | "custom" | "bag" | "account"
 
@@ -36,8 +37,14 @@ function AppUpdateModal() {
 
   return (
     <Modal visible transparent animationType="fade" onRequestClose={dismissUpdateModal}>
-      <View style={styles.updateBackdrop}>
-        <View
+      <Pressable
+        style={styles.updateBackdrop}
+        onPress={() => {
+          if (!availableUpdate.isMandatory && !downloadingUpdate) dismissUpdateModal()
+        }}
+      >
+        <Pressable
+          onPress={(e) => e.stopPropagation()}
           style={[
             styles.updateCard,
             { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 },
@@ -96,8 +103,8 @@ function AppUpdateModal() {
               </Text>
             </Pressable>
           </View>
-        </View>
-      </View>
+        </Pressable>
+      </Pressable>
     </Modal>
   )
 }
@@ -150,7 +157,7 @@ function AppShell() {
             </Pressable>
           ) : null}
 
-          <View style={{ flex: 1 }}>
+          <FadeSlideView triggerKey={tab} style={{ flex: 1 }} distance={8} duration={210}>
             {tab === "home" ? (
               <CustomerHomeScreen
                 onGoShop={(cat) => {
@@ -196,7 +203,7 @@ function AppShell() {
             ) : (
               <CustomerAccountScreen initialSection={accountSection} />
             )}
-          </View>
+          </FadeSlideView>
 
           {/* Frosted Glass Floating Pill Bottom Bar (ONLY for Customers & Guests) */}
           {!isStaff ? (
@@ -231,8 +238,9 @@ function AppShell() {
                     const active = tab === item.key
 
                     return (
-                      <Pressable
+                      <AnimatedPressable
                         key={item.key}
+                        scaleTo={0.92}
                         onPress={() => {
                           if (item.key === "account") setAccountSection("orders")
                           setTab(item.key)
@@ -269,7 +277,7 @@ function AppShell() {
                         >
                           {item.label}
                         </Text>
-                      </Pressable>
+                      </AnimatedPressable>
                     )
                   })}
                 </BlurView>

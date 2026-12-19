@@ -6,7 +6,7 @@ const THEME_PREF_KEY = "tailorhub_mobile_theme"
 const API_URL_KEY = "tailorhub_mobile_api_url"
 const APPEARANCE_CACHE_KEY = "tailorhub_mobile_appearance"
 
-export const PRODUCTION_API_URL = "https://tailor-shop-e-commerce.forkrail.app"
+export const PRODUCTION_API_URL = "https://tailor-shop-e-commerce.bhavishm009.workers.dev"
 export const DEFAULT_API_URLS = [PRODUCTION_API_URL]
 
 export type AppearancePayload = {

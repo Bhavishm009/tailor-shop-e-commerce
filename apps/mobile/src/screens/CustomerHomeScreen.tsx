@@ -29,6 +29,7 @@ import { useCartWishlist } from "../context/CartWishlistContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
 import { ProductImage } from "../components/ProductImage"
 import { BrandLogoMark } from "../components/BrandLogoMark"
+import { AnimatedPressable } from "../components/Motion"
 
 type OfferSlide = {
   id: string
@@ -270,7 +271,7 @@ export function CustomerHomeScreen({
                   <Text style={[styles.heroTitle, { color: tokens.foreground }]}>{slide.title}</Text>
                   <Text style={{ fontSize: 13, lineHeight: 19, color: tokens.mutedForeground }}>{slide.desc}</Text>
 
-                  <Pressable
+                  <AnimatedPressable
                     onPress={() => (slide.target === "custom" ? onGoCustom() : onGoShop())}
                     style={[styles.primaryBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
                   >
@@ -278,7 +279,7 @@ export function CustomerHomeScreen({
                       {slide.ctaLabel}
                     </Text>
                     <ArrowRight size={14} color={tokens.primaryForeground} />
-                  </Pressable>
+                  </AnimatedPressable>
                 </View>
               </View>
             ))}
@@ -304,13 +305,13 @@ export function CustomerHomeScreen({
         {categories.length > 0 ? (
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
             {categories.map((cat) => (
-              <Pressable
+              <AnimatedPressable
                 key={cat}
                 onPress={() => onGoShop(cat)}
                 style={[styles.catChip, { backgroundColor: tokens.card, borderColor: tokens.border }]}
               >
                 <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{cat}</Text>
-              </Pressable>
+              </AnimatedPressable>
             ))}
           </ScrollView>
         ) : null}
@@ -332,7 +333,7 @@ export function CustomerHomeScreen({
           {services.length > 0 ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselRow}>
               {services.slice(0, 8).map((svc) => (
-                <Pressable
+                <AnimatedPressable
                   key={svc.id}
                   onPress={() => onGoCustom(svc.key)}
                   style={[
@@ -352,7 +353,7 @@ export function CustomerHomeScreen({
                   <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>
                     Rs. {svc.customerPrice.toLocaleString("en-IN")}
                   </Text>
-                </Pressable>
+                </AnimatedPressable>
               ))}
             </ScrollView>
           ) : (

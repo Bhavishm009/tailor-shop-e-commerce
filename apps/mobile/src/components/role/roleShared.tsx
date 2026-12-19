@@ -1,0 +1,209 @@
+import React from "react"
+import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
+import { Plus, Search } from "lucide-react-native"
+import { useMobileTheme } from "../../context/ThemeContext"
+import { AnimatedPressable } from "../Motion"
+
+export type RolePanelContext = {
+  role: string
+  userId: string
+  can: (moduleKey: string, action: "view" | "add" | "edit" | "delete") => boolean
+  authFetch: (path: string, init?: RequestInit) => Promise<Response>
+  onOpenChatOrder?: (orderId: string) => void
+}
+
+export function StatusPill({ status }: { status?: string | null }) {
+  const { tokens } = useMobileTheme()
+  const raw = (status || "").toUpperCase()
+  let bg = tokens.secondary
+  let fg = tokens.foreground
+  if (["COMPLETED", "DELIVERED", "PAID", "APPROVED", "RESOLVED", "ACTIVE", "PUBLISHED"].includes(raw)) {
+    bg = "rgba(22,163,74,0.14)"
+    fg = "#16A34A"
+  } else if (["PENDING", "OPEN", "IN_REVIEW", "ASSIGNED", "PROCESSING"].includes(raw)) {
+    bg = "rgba(217,119,6,0.14)"
+    fg = "#D97706"
+  } else if (["STITCHING", "SHIPPED"].includes(raw)) {
+    bg = tokens.sidebarAccent
+    fg = tokens.sidebarAccentForeground
+  } else if (["CANCELLED", "REJECTED", "INACTIVE", "DRAFT"].includes(raw)) {
+    bg = "rgba(200,40,40,0.12)"
+    fg = tokens.destructive
+  }
+
+  return (
+    <View style={[styles.pill, { backgroundColor: bg }]}>
+      <Text style={{ fontSize: 10, fontWeight: "700", color: fg }}>{status || "N/A"}</Text>
+    </View>
+  )
+}
+
+export function RoleSectionToolbar({
+  title,
+  count,
+  search,
+  onSearchChange,
+  searchPlaceholder = "Search...",
+  canAdd,
+  addLabel = "Add",
+  onAdd,
+  filters,
+  activeFilter,
+  onSelectFilter,
+}: {
+  title: string
+  count: number
+  search?: string
+  onSearchChange?: (text: string) => void
+  searchPlaceholder?: string
+  canAdd?: boolean
+  addLabel?: string
+  onAdd?: () => void
+  filters?: string[]
+  activeFilter?: string
+  onSelectFilter?: (value: string) => void
+}) {
+  const { tokens } = useMobileTheme()
+
+  return (
+    <View style={{ gap: 10 }}>
+      <View style={styles.titleRow}>
+        <View style={{ flexDirection: "row", alignItems: "baseline", gap: 8, flex: 1 }}>
+          <Text style={[styles.heading, { color: tokens.foreground }]} numberOfLines={1}>
+            {title}
+          </Text>
+          <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>({count})</Text>
+        </View>
+        {canAdd && onAdd ? (
+          <AnimatedPressable
+            onPress={onAdd}
+            style={[styles.addBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+          >
+            <Plus size={14} color={tokens.primaryForeground} />
+            <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>{addLabel}</Text>
+          </AnimatedPressable>
+        ) : null}
+      </View>
+
+      {onSearchChange !== undefined ? (
+        <View style={[styles.searchBox, { borderBottomColor: tokens.input }]}>
+          <Search size={15} color={tokens.mutedForeground} />
+          <TextInput
+            value={search}
+            onChangeText={onSearchChange}
+            placeholder={searchPlaceholder}
+            placeholderTextColor={tokens.mutedForeground}
+            style={[styles.searchInput, { color: tokens.foreground }]}
+          />
+        </View>
+      ) : null}
+
+      {filters && filters.length > 0 && onSelectFilter ? (
+        <View style={styles.filterWrap}>
+          {filters.map((f) => {
+            const active = activeFilter === f
+            return (
+              <Pressable
+                key={f}
+                onPress={() => onSelectFilter(f)}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: active ? tokens.primary : tokens.card,
+                    borderColor: active ? tokens.primary : tokens.border,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: active ? "700" : "500",
+                    color: active ? tokens.primaryForeground : tokens.mutedForeground,
+                  }}
+                >
+                  {f}
+                </Text>
+              </Pressable>
+            )
+          })}
+        </View>
+      ) : null}
+    </View>
+  )
+}
+
+export function RoleEmptyOrLoading({ loading, emptyText }: { loading: boolean; emptyText: string }) {
+  const { tokens } = useMobileTheme()
+  if (loading) return <ActivityIndicator color={tokens.accent} style={{ marginVertical: 24 }} />
+  return (
+    <View style={[styles.emptyCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+      <Text style={{ fontSize: 13, color: tokens.mutedForeground }}>{emptyText}</Text>
+    </View>
+  )
+}
+
+export function DetailField({ label, value }: { label: string; value?: string | number | null }) {
+  const { tokens } = useMobileTheme()
+  if (value === undefined || value === null || value === "") return null
+  return (
+    <View style={{ gap: 2 }}>
+      <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.mutedForeground, letterSpacing: 0.6 }}>
+        {label.toUpperCase()}
+      </Text>
+      <Text style={{ fontSize: 13, fontWeight: "500", color: tokens.foreground }}>{String(value)}</Text>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  heading: {
+    fontSize: 19,
+    fontWeight: "700",
+  },
+  addBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderBottomWidth: 1.25,
+    paddingVertical: 6,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    paddingVertical: 2,
+  },
+  filterWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  filterChip: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  pill: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  emptyCard: {
+    borderWidth: 1,
+    padding: 16,
+  },
+})

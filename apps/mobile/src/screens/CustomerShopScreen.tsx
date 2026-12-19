@@ -1,7 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import {
   ActivityIndicator,
-  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -17,6 +16,8 @@ import { useMobileTheme } from "../context/ThemeContext"
 import { useCartWishlist } from "../context/CartWishlistContext"
 import { ProductImage } from "../components/ProductImage"
 import { UnderlineInput } from "../components/UnderlineInput"
+import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
+import { AnimatedPressable, FadeSlideView } from "../components/Motion"
 
 type SortOption = "newest" | "price_asc" | "price_desc"
 
@@ -395,28 +396,27 @@ export function CustomerShopScreen({
         )}
       </ScrollView>
 
-      {/* Multi-Select Filter Sheet Modal */}
-      <Modal
+      {/* Multi-Select Filter Swipeable Bottom Sheet (drag down or tap outside to close) */}
+      <SwipeableBottomSheet
         visible={filterSheetOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFilterSheetOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View style={[styles.modalSheet, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
-            <View style={styles.modalTop}>
-              <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
-                Filter &amp; Sort ({filtered.length})
-              </Text>
-              {activeFilterCount > 0 ? (
-                <Pressable onPress={clearAllFilters} style={{ paddingHorizontal: 8 }}>
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>Reset</Text>
-                </Pressable>
-              ) : null}
-              <Pressable onPress={() => setFilterSheetOpen(false)} style={{ padding: 4 }}>
-                <X size={20} color={tokens.foreground} />
+        onClose={() => setFilterSheetOpen(false)}
+        header={
+          <View style={styles.modalTop}>
+            <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.foreground, flex: 1 }}>
+              Filter &amp; Sort ({filtered.length})
+            </Text>
+            {activeFilterCount > 0 ? (
+              <Pressable onPress={clearAllFilters} style={{ paddingHorizontal: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>Reset</Text>
               </Pressable>
-            </View>
+            ) : null}
+            <Pressable onPress={() => setFilterSheetOpen(false)} style={{ padding: 4 }}>
+              <X size={20} color={tokens.foreground} />
+            </Pressable>
+          </View>
+        }
+      >
+        <View style={{ maxHeight: "82%" }}>
 
             <ScrollView contentContainerStyle={{ gap: 16, paddingBottom: 12 }}>
               <View style={{ gap: 8 }}>
@@ -586,31 +586,36 @@ export function CustomerShopScreen({
               </View>
             </ScrollView>
 
-            <Pressable
+            <AnimatedPressable
               onPress={() => setFilterSheetOpen(false)}
               style={[styles.modalAddBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
             >
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
                 Show {filtered.length} Products
               </Text>
-            </Pressable>
-          </View>
+            </AnimatedPressable>
         </View>
-      </Modal>
+      </SwipeableBottomSheet>
 
-      {/* Product Quick Detail Modal */}
-      <Modal visible={Boolean(activeProduct)} transparent animationType="slide" onRequestClose={() => setActiveProduct(null)}>
+      {/* Product Quick Detail Swipeable Bottom Sheet (drag down or tap outside to close) */}
+      <SwipeableBottomSheet
+        visible={Boolean(activeProduct)}
+        onClose={() => setActiveProduct(null)}
+        header={
+          activeProduct ? (
+            <View style={styles.modalTop}>
+              <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.foreground, flex: 1 }} numberOfLines={2}>
+                {activeProduct.name}
+              </Text>
+              <Pressable onPress={() => setActiveProduct(null)} style={{ padding: 4 }}>
+                <X size={20} color={tokens.foreground} />
+              </Pressable>
+            </View>
+          ) : undefined
+        }
+      >
         {activeProduct ? (
-          <View style={styles.modalBackdrop}>
-            <View style={[styles.modalSheet, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
-              <View style={styles.modalTop}>
-                <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.foreground, flex: 1 }} numberOfLines={2}>
-                  {activeProduct.name}
-                </Text>
-                <Pressable onPress={() => setActiveProduct(null)} style={{ padding: 4 }}>
-                  <X size={20} color={tokens.foreground} />
-                </Pressable>
-              </View>
+          <View>
 
               <ScrollView contentContainerStyle={{ gap: 12 }}>
                 <View style={[styles.modalImgBox, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>
@@ -708,10 +713,9 @@ export function CustomerShopScreen({
                   </Pressable>
                 </View>
               </ScrollView>
-            </View>
           </View>
         ) : null}
-      </Modal>
+      </SwipeableBottomSheet>
     </View>
   )
 }

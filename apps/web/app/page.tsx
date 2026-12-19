@@ -156,7 +156,7 @@ export default async function Home() {
       <section className="relative overflow-hidden border-b border-border/70">
         <div className="mx-auto max-w-7xl px-4 pb-12 pt-6 sm:px-6 md:pb-16 md:pt-8 lg:px-8 lg:py-14">
           <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-[1.15fr_0.85fr] lg:gap-12">
-            <div className="space-y-6 text-center lg:text-left">
+            <div className="space-y-6 text-center lg:text-left th-animate-fade-up">
               <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-accent shadow-xs">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
                 <span>Bespoke Atelier & Ready-Made Commerce</span>
@@ -187,7 +187,7 @@ export default async function Home() {
             </div>
 
             {/* Structured Atelier Quick-Summary Panel */}
-            <Card className="border-border/80 bg-card/95 p-5 shadow-sm sm:p-6">
+            <Card className="th-animate-scale-in border-border/80 bg-card/95 p-5 shadow-sm sm:p-6">
               <div className="space-y-5">
                 <div className="flex items-center justify-between border-b border-border/70 pb-4">
                   <div>
@@ -245,7 +245,7 @@ export default async function Home() {
               <Link
                 key={svc.id}
                 href={`/customer/orders/custom?service=${encodeURIComponent(svc.key)}`}
-                className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4 transition-colors hover:border-accent/50"
+                className="th-card-hover flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4 transition-all hover:border-accent/50 hover:shadow-sm"
               >
                 <div className="min-w-0">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
