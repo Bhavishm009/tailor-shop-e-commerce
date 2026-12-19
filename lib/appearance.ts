@@ -1,6 +1,7 @@
 export type SiteAppearanceConfig = {
   brandName: string
   tagline: string
+  logoUrl: string | null
   primaryColor: string
   accentColor: string
   backgroundColor: string
@@ -17,6 +18,7 @@ export type SiteAppearanceConfig = {
 export const DEFAULT_SITE_APPEARANCE: SiteAppearanceConfig = {
   brandName: "TailorHub",
   tagline: "Bespoke Atelier & Ready-Made Fashion",
+  logoUrl: null,
   primaryColor: "#18181B",
   accentColor: "#B35B28",
   backgroundColor: "#F8F8FA",
@@ -39,6 +41,16 @@ export function sanitizeHexColor(value: unknown, fallback: string): string {
   if (typeof value !== "string") return fallback
   const trimmed = value.trim()
   return HEX_COLOR_RE.test(trimmed) ? trimmed.toUpperCase() : fallback
+}
+
+export function sanitizeLogoUrl(value: unknown): string | null {
+  if (typeof value !== "string") return null
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith("/") || trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+    return trimmed.slice(0, 1000)
+  }
+  return null
 }
 
 export function sanitizeAppearanceInput(input: Partial<Record<keyof SiteAppearanceConfig, unknown>>): SiteAppearanceConfig {
@@ -67,6 +79,7 @@ export function sanitizeAppearanceInput(input: Partial<Record<keyof SiteAppearan
       typeof input.tagline === "string" && input.tagline.trim()
         ? input.tagline.trim().slice(0, 140)
         : DEFAULT_SITE_APPEARANCE.tagline,
+    logoUrl: sanitizeLogoUrl(input.logoUrl),
     primaryColor: sanitizeHexColor(input.primaryColor, DEFAULT_SITE_APPEARANCE.primaryColor),
     accentColor: sanitizeHexColor(input.accentColor, DEFAULT_SITE_APPEARANCE.accentColor),
     backgroundColor: sanitizeHexColor(input.backgroundColor, DEFAULT_SITE_APPEARANCE.backgroundColor),

@@ -1,21 +1,23 @@
 ﻿"use client"
 
 import Link from "next/link"
-import { Scissors, Mail, Phone, MapPin } from "lucide-react"
+import { Mail, Phone, MapPin } from "lucide-react"
 import { useI18n } from "@/components/i18n-provider"
+import { BrandMark } from "@/components/brand-logo"
+import { useSiteAppearance } from "@/components/providers"
 
 export function SiteFooter() {
   const { dictionary } = useI18n()
+  const appearance = useSiteAppearance()
+  const brand = appearance.brandName || "TailorHub"
 
   return (
-    <footer className="mt-16 border-t border-border/75 bg-secondary/35">
+    <footer className="mt-16 border-t border-border/75 bg-secondary/35 pb-[env(safe-area-inset-bottom)]">
       <div className="mx-auto grid max-w-7xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:gap-10 lg:px-8">
         <div className="space-y-3">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-              <Scissors className="h-4 w-4" />
-            </span>
-            <p className="font-display text-xl font-semibold tracking-tight">TailorHub</p>
+            <BrandMark size="sm" />
+            <p className="font-display text-xl font-semibold tracking-tight">{brand}</p>
           </div>
           <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.footer.description}</p>
         </div>
@@ -81,7 +83,7 @@ export function SiteFooter() {
       <div className="border-t border-border/70">
         <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-2 px-4 py-4 text-xs text-muted-foreground sm:flex-row sm:items-center sm:px-6 lg:px-8">
           <p>
-            © {new Date().getFullYear()} TailorHub. {dictionary.footer.rights}
+            © {new Date().getFullYear()} {brand}. {dictionary.footer.rights}
           </p>
           <p>{dictionary.footer.tagline}</p>
         </div>

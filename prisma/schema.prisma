@@ -736,6 +736,7 @@ model SiteAppearance {
   id              String   @id @default("default")
   brandName       String   @default("TailorHub")
   tagline         String   @default("Bespoke Atelier & Ready-Made Fashion")
+  logoUrl         String?
   primaryColor    String   @default("#1C1917")
   accentColor     String   @default("#A16207")
   backgroundColor String   @default("#FAFAF9")

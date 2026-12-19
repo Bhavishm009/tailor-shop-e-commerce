@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { BrandMark } from "@/components/brand-logo"
 import { getOrCreateVisitorId } from "@/lib/visitor-id"
 import { buildPushUserAgent } from "@/lib/push-client-id"
 
@@ -114,15 +115,20 @@ export function NotificationPermissionPrompt() {
   if (!showPrompt) return null
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-[120] rounded-xl border border-border bg-card/95 p-4 shadow-xl backdrop-blur-md md:left-auto md:right-4 md:max-w-md">
-      <p className="text-sm font-medium">Enable notifications for order and offer updates.</p>
-      <div className="mt-3 flex items-center gap-2">
-        <Button type="button" size="sm" onClick={() => void askPermission(false)} disabled={busy}>
-          {busy ? "Requesting..." : "Allow Notifications"}
-        </Button>
-        <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy}>
-          Maybe Later
-        </Button>
+    <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 z-[120] rounded-xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur-md md:left-auto md:right-4 md:max-w-md">
+      <div className="flex items-start gap-3">
+        <BrandMark size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Enable notifications for order and offer updates.</p>
+          <div className="mt-3 flex items-center gap-2">
+            <Button type="button" size="sm" onClick={() => void askPermission(false)} disabled={busy}>
+              {busy ? "Requesting..." : "Allow Notifications"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy}>
+              Maybe Later
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   )

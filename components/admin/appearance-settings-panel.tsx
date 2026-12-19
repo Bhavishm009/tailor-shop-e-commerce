@@ -1,8 +1,8 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
-import { Palette, RotateCcw, Sparkles } from "lucide-react"
+import { ImagePlus, Palette, RotateCcw, Scissors, Sparkles, Trash2 } from "lucide-react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -81,8 +81,10 @@ export function AppearanceSettingsPanel({
   onStatus: (next: { error?: string; success?: string }) => void
 }) {
   const router = useRouter()
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [uploadingLogo, setUploadingLogo] = useState(false)
   const [config, setConfig] = useState<SiteAppearanceConfig>(DEFAULT_SITE_APPEARANCE)
 
   useEffect(() => {
@@ -109,6 +111,34 @@ export function AppearanceSettingsPanel({
     document.documentElement.dataset.cardStyle = next.cardStyle
     document.documentElement.dataset.buttonStyle = next.buttonStyle
     document.documentElement.dataset.tableStyle = next.tableStyle
+    window.dispatchEvent(new CustomEvent("tailorhub:appearance-updated", { detail: next }))
+  }
+
+  const handleLogoUpload = async (file: File | undefined) => {
+    if (!file) return
+    onStatus({ error: "", success: "" })
+    setUploadingLogo(true)
+    try {
+      const formData = new FormData()
+      formData.append("file", file)
+      formData.append("folder", "/tailorhub/branding")
+      const res = await fetch("/api/uploads/imagekit", {
+        method: "POST",
+        body: formData,
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok || !data.url) {
+        onStatus({ error: data.error || "Failed to upload logo." })
+        return
+      }
+      updateField("logoUrl", String(data.url))
+      onStatus({ success: "Logo uploaded. Click Save Theme Settings to apply across site, app & notifications." })
+    } catch {
+      onStatus({ error: "Failed to upload logo." })
+    } finally {
+      setUploadingLogo(false)
+      if (fileInputRef.current) fileInputRef.current.value = ""
+    }
   }
 
   const updateField = <K extends keyof SiteAppearanceConfig>(key: K, value: SiteAppearanceConfig[K]) => {
@@ -231,31 +261,113 @@ export function AppearanceSettingsPanel({
             </div>
           </div>
 
-          {/* Brand Identity */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <label htmlFor="appearance-brand" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Brand Name
-              </label>
-              <input
-                id="appearance-brand"
-                value={config.brandName}
-                onChange={(e) => updateField("brandName", e.target.value)}
-                disabled={!canEdit}
-                className="h-10 w-full px-1 text-sm"
-              />
+          {/* Brand Identity & Logo Upload */}
+          <div className="space-y-4">
+            <div className="rounded-xl border border-border/80 bg-background/60 p-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3.5">
+                  {config.logoUrl ? (
+                    <div className="relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card p-1">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={config.logoUrl} alt={config.brandName} className="h-full w-full object-contain" />
+                    </div>
+                  ) : (
+                    <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-xs">
+                      <Scissors className="h-6 w-6" />
+                    </div>
+                  )}
+                  <div className="space-y-0.5">
+                    <p className="text-sm font-semibold text-foreground">Site, PWA App & Notification Logo</p>
+                    <p className="text-xs text-muted-foreground">
+                      Auto-updates Navbar, Footer, Sidebars, PWA App Icon, and Push Notifications.
+                    </p>
+                  </div>
+                </div>
+
+                {canEdit ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/svg+xml,image/gif"
+                      className="hidden"
+                      onChange={(e) => void handleLogoUpload(e.target.files?.[0])}
+                    />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={uploadingLogo}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      {uploadingLogo ? (
+                        <>
+                          <Spinner className="mr-1.5" />
+                          Uploading...
+                        </>
+                      ) : (
+                        <>
+                          <ImagePlus className="mr-1.5 h-3.5 w-3.5" />
+                          Upload Logo
+                        </>
+                      )}
+                    </Button>
+                    {config.logoUrl ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={() => updateField("logoUrl", null)}
+                      >
+                        <Trash2 className="mr-1.5 h-3.5 w-3.5" />
+                        Use Default
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="mt-3 space-y-1">
+                <label htmlFor="appearance-logo-url" className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  Or Logo Image URL
+                </label>
+                <input
+                  id="appearance-logo-url"
+                  type="url"
+                  value={config.logoUrl || ""}
+                  onChange={(e) => updateField("logoUrl", e.target.value.trim() || null)}
+                  placeholder="https://... or /android-192x192.png (leave blank for default icon)"
+                  disabled={!canEdit}
+                  className="h-9 w-full px-1 text-xs"
+                />
+              </div>
             </div>
-            <div className="space-y-1.5">
-              <label htmlFor="appearance-tagline" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Site Tagline (SEO & OG)
-              </label>
-              <input
-                id="appearance-tagline"
-                value={config.tagline}
-                onChange={(e) => updateField("tagline", e.target.value)}
-                disabled={!canEdit}
-                className="h-10 w-full px-1 text-sm"
-              />
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <label htmlFor="appearance-brand" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Brand Name
+                </label>
+                <input
+                  id="appearance-brand"
+                  value={config.brandName}
+                  onChange={(e) => updateField("brandName", e.target.value)}
+                  disabled={!canEdit}
+                  className="h-10 w-full px-1 text-sm"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <label htmlFor="appearance-tagline" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                  Site Tagline (SEO & OG)
+                </label>
+                <input
+                  id="appearance-tagline"
+                  value={config.tagline}
+                  onChange={(e) => updateField("tagline", e.target.value)}
+                  disabled={!canEdit}
+                  className="h-10 w-full px-1 text-sm"
+                />
+              </div>
             </div>
           </div>
 

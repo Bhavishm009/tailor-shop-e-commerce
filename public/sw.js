@@ -59,15 +59,15 @@ self.addEventListener("push", (event) => {
   }
 
   const options = {
-    body: data.body,
-    icon: "/icon-192x192.png",
-    badge: "/icon-192x192.png",
+    body: data.body || "",
+    icon: data.icon || "/android-192x192.png",
+    badge: data.badge || data.icon || "/android-192x192.png",
     vibrate: [100, 50, 100],
     data: { url: data.url || "/" },
     actions: data.actions || [],
   };
 
-  event.waitUntil(self.registration.showNotification(data.title, options));
+  event.waitUntil(self.registration.showNotification(data.title || "TailorHub", options));
 });
 
 self.addEventListener("notificationclick", (event) => {

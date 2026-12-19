@@ -6,6 +6,8 @@ import { useSession } from "next-auth/react"
 import { Bell } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
 import { Button } from "@/components/ui/button"
+import { BrandMark } from "@/components/brand-logo"
+import { useSiteAppearance } from "@/components/providers"
 import { useRealtimeSocket } from "@/hooks/use-realtime-socket"
 import { buildPushUserAgent } from "@/lib/push-client-id"
 import { getOrCreateVisitorId } from "@/lib/visitor-id"
@@ -64,6 +66,8 @@ async function persistPushSubscription(payload: {
 
 export function NotificationsDropdown({ className }: Props) {
   const { data: session } = useSession()
+  const appearance = useSiteAppearance()
+  const logoIcon = appearance.logoUrl || "/android-192x192.png"
   const userId = session?.user?.id ?? null
   const socket = useRealtimeSocket(userId)
   const [items, setItems] = useState<NotificationItem[]>([])
@@ -297,8 +301,8 @@ export function NotificationsDropdown({ className }: Props) {
       if (registration) {
         await registration.showNotification(item.title, {
           body: item.message,
-          icon: "/android-192x192.png",
-          badge: "/android-192x192.png",
+          icon: logoIcon,
+          badge: logoIcon,
           data: {
             url: item.link || "/",
           },
@@ -306,6 +310,7 @@ export function NotificationsDropdown({ className }: Props) {
       } else {
         new Notification(item.title, {
           body: item.message,
+          icon: logoIcon,
         })
       }
     }
@@ -325,7 +330,10 @@ export function NotificationsDropdown({ className }: Props) {
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-96">
         <div className="flex items-center justify-between px-2">
-          <DropdownMenuLabel>Notifications</DropdownMenuLabel>
+          <div className="flex items-center gap-2">
+            <BrandMark size="sm" className="h-6 w-6 rounded-md" />
+            <DropdownMenuLabel className="px-0">Notifications</DropdownMenuLabel>
+          </div>
           <div className="flex items-center gap-2">
             {!pushSubscribed ? (
               <Button type="button" variant="ghost" size="sm" onClick={enablePush} disabled={pushBusy}>

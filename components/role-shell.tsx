@@ -5,7 +5,9 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { signOut } from "next-auth/react"
-import { ChevronRight, LogOut, Menu, Scissors, Settings, Store, User, X } from "lucide-react"
+import { ChevronRight, LogOut, Menu, Settings, Store, User, X } from "lucide-react"
+import { BrandMark } from "@/components/brand-logo"
+import { useSiteAppearance } from "@/components/providers"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -53,6 +55,7 @@ export function RoleShell({
 }: RoleShellProps) {
   const pathname = usePathname() ?? ""
   const router = useRouter()
+  const appearance = useSiteAppearance()
   const { session, isLoading } = useAuth(requiredRole)
   const { permissions, can, loading: permsLoading } = usePermissions()
 
@@ -160,10 +163,8 @@ export function RoleShell({
         <div className="shrink-0 space-y-3 p-4 pb-2">
           <div className="flex items-center justify-between">
             <Link href="/" className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-                <Scissors className="h-4 w-4" />
-              </span>
-              <span className="text-lg font-semibold tracking-tight">TailorHub</span>
+              <BrandMark size="sm" />
+              <span className="text-lg font-semibold tracking-tight">{appearance.brandName || "TailorHub"}</span>
             </Link>
             {isMobile ? (
               <Button variant="ghost" size="icon-sm" onClick={() => setMobileOpen(false)} aria-label="Close menu">

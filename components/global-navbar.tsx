@@ -9,9 +9,11 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { useCart } from "@/components/cart-provider"
 import { ThemeToggle } from "@/components/theme-toggle"
-import { Heart, Menu, Scissors, Search, ShoppingCart, X } from "lucide-react"
+import { Heart, Menu, Search, ShoppingCart, X } from "lucide-react"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { useI18n } from "@/components/i18n-provider"
+import { BrandMark } from "@/components/brand-logo"
+import { useSiteAppearance } from "@/components/providers"
 import { cn } from "@/lib/utils"
 
 export function GlobalNavbar() {
@@ -22,6 +24,7 @@ export function GlobalNavbar() {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState("")
   const { dictionary } = useI18n()
+  const appearance = useSiteAppearance()
 
   const navLinks = [
     { href: "/features", label: dictionary.navbar.features },
@@ -47,10 +50,10 @@ export function GlobalNavbar() {
         <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 lg:gap-4">
             <Link href="/" className="flex shrink-0 items-center gap-2.5">
-              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground shadow-xs">
-                <Scissors className="h-4 w-4" />
+              <BrandMark />
+              <span className="font-display text-xl font-semibold tracking-tight sm:text-2xl">
+                {appearance.brandName || "TailorHub"}
               </span>
-              <span className="font-display text-xl font-semibold tracking-tight sm:text-2xl">TailorHub</span>
             </Link>
 
             <nav aria-label="Primary navigation" className="hidden items-center gap-1 lg:flex xl:gap-2">

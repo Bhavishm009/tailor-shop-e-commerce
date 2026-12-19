@@ -1,4 +1,5 @@
 import { db } from "@/lib/db"
+import { getSiteAppearance } from "@/lib/appearance-server"
 import { sendWebPushNotification } from "@/lib/push"
 import { emitToUser } from "@/lib/realtime-server"
 
@@ -33,6 +34,8 @@ export async function createNotification(input: NotificationInput) {
   ])
 
   if (user?.notifyPush && subscriptions.length > 0) {
+    const appearance = await getSiteAppearance()
+    const iconUrl = appearance.logoUrl || "/android-192x192.png"
     const pushResults = await Promise.all(
       subscriptions.map(async (subscription) => ({
         endpoint: subscription.endpoint,
@@ -40,6 +43,8 @@ export async function createNotification(input: NotificationInput) {
           title: input.title,
           body: input.message,
           url: input.link || "/",
+          icon: iconUrl,
+          badge: iconUrl,
         }),
       })),
     )

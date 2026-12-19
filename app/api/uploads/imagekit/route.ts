@@ -7,7 +7,7 @@ import {
 } from "@/lib/imagekit"
 import { getOptimizedImageUrl } from "@/lib/media-url"
 
-const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]
+const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"]
 const ALLOWED_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quicktime"]
 const MAX_IMAGE_SIZE_BYTES = 10 * 1024 * 1024
 const MAX_VIDEO_SIZE_BYTES = 100 * 1024 * 1024
@@ -63,7 +63,7 @@ export async function POST(request: Request) {
     })
 
     let blurDataUrl: string | null = null
-    if (isImage) {
+    if (isImage && file.type !== "image/svg+xml" && !file.type.includes("icon")) {
       try {
         blurDataUrl = await createBlurDataUrlFromImageUrl(uploaded.url)
       } catch (blurError) {

@@ -116,33 +116,39 @@ export async function generateMetadata(): Promise<Metadata> {
       statusBarStyle: "default",
       title: brand,
     },
-    icons: {
-      icon: [
-        { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
-        { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
-        { url: "/favicon-48x48.png", sizes: "48x48", type: "image/png" },
-      ],
-      shortcut: ["/favicon-32x32.png"],
-      apple: [
-        { url: "/apple-touch-icon-120x120.png", sizes: "120x120" },
-        { url: "/apple-touch-icon-152x152.png", sizes: "152x152" },
-        { url: "/apple-touch-icon-167x167.png", sizes: "167x167" },
-        { url: "/apple-touch-icon-180x180.png", sizes: "180x180" },
-      ],
-    },
+    icons: appearance.logoUrl
+      ? {
+          icon: [{ url: appearance.logoUrl }],
+          shortcut: [appearance.logoUrl],
+          apple: [{ url: appearance.logoUrl }],
+        }
+      : {
+          icon: [
+            { url: "/favicon-16x16.png", sizes: "16x16", type: "image/png" },
+            { url: "/favicon-32x32.png", sizes: "32x32", type: "image/png" },
+            { url: "/favicon-48x48.png", sizes: "48x48", type: "image/png" },
+          ],
+          shortcut: ["/favicon-32x32.png"],
+          apple: [
+            { url: "/apple-touch-icon-120x120.png", sizes: "120x120" },
+            { url: "/apple-touch-icon-152x152.png", sizes: "152x152" },
+            { url: "/apple-touch-icon-167x167.png", sizes: "167x167" },
+            { url: "/apple-touch-icon-180x180.png", sizes: "180x180" },
+          ],
+        },
   }
 }
 
-export const viewport: Viewport = {
-  width: "device-width",
-  initialScale: 1,
-  maximumScale: 1,
-  viewportFit: "cover",
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F8F8FA" },
-    { media: "(prefers-color-scheme: dark)", color: "#0C0C0E" },
-  ],
-  colorScheme: "light dark",
+export async function generateViewport(): Promise<Viewport> {
+  const appearance = await getSiteAppearance()
+  return {
+    width: "device-width",
+    initialScale: 1,
+    maximumScale: 1,
+    viewportFit: "cover",
+    themeColor: appearance.backgroundColor || "#F8F8FA",
+    colorScheme: "light dark",
+  }
 }
 
 export default async function RootLayout({
@@ -159,7 +165,7 @@ export default async function RootLayout({
     name: appearance.brandName,
     description: appearance.tagline,
     url: siteUrl,
-    logo: `${siteUrl}/android-512x512.png`,
+    logo: appearance.logoUrl || `${siteUrl}/android-512x512.png`,
   }
   const websiteJsonLd = {
     "@context": "https://schema.org",
@@ -173,6 +179,7 @@ export default async function RootLayout({
       "query-input": "required name=search_term_string",
     },
   }
+  const pwaThemeSyncScript = `try{var t=localStorage.getItem("theme");var d=t==="dark"||((!t||t==="system")&&window.matchMedia("(prefers-color-scheme: dark)").matches);var c=d?"#0C0C0E":${JSON.stringify(appearance.backgroundColor || "#F8F8FA")};document.documentElement.style.backgroundColor=c;document.documentElement.style.colorScheme=d?"dark":"light";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});}catch(e){}`
   return (
     <html
       lang={lang}
@@ -187,11 +194,12 @@ export default async function RootLayout({
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <style id="site-appearance-vars" dangerouslySetInnerHTML={{ __html: appearanceCss }} />
+        <script dangerouslySetInnerHTML={{ __html: pwaThemeSyncScript }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }} />
       </head>
       <body className="font-sans antialiased">
-        <Providers initialLanguage={lang}>
+        <Providers initialLanguage={lang} initialAppearance={appearance}>
           {children}
           <PwaInstallPrompt />
           <NotificationPermissionPrompt />

@@ -168,7 +168,6 @@
   body {
     @apply bg-background text-foreground;
     min-height: 100dvh;
-    padding-bottom: env(safe-area-inset-bottom);
     overflow-x: clip;
     -webkit-tap-highlight-color: transparent;
     background-image: radial-gradient(ellipse 70% 40% at 50% -10%, color-mix(in oklab, var(--accent) 6%, transparent) 0%, transparent 70%);

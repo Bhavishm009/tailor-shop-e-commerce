@@ -31,6 +31,7 @@ export async function PATCH(req: NextRequest) {
         id: "default",
         brandName: clean.brandName,
         tagline: clean.tagline,
+        logoUrl: clean.logoUrl,
         primaryColor: clean.primaryColor,
         accentColor: clean.accentColor,
         backgroundColor: clean.backgroundColor,
@@ -47,6 +48,7 @@ export async function PATCH(req: NextRequest) {
       update: {
         brandName: clean.brandName,
         tagline: clean.tagline,
+        logoUrl: clean.logoUrl,
         primaryColor: clean.primaryColor,
         accentColor: clean.accentColor,
         backgroundColor: clean.backgroundColor,
@@ -63,6 +65,9 @@ export async function PATCH(req: NextRequest) {
     })
 
     revalidatePath("/", "layout")
+    revalidatePath("/manifest.webmanifest")
+    revalidatePath("/opengraph-image")
+    revalidatePath("/twitter-image")
 
     return NextResponse.json({
       ...sanitizeAppearanceInput(saved),

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { getSiteAppearance } from "@/lib/appearance-server"
 import { createNotification } from "@/lib/notifications"
 import { listGuestPushSubscriptions, deleteGuestSubscriptionsByEndpoints } from "@/lib/guest-push-db"
 import { sendWebPushNotification } from "@/lib/push"
@@ -52,6 +53,9 @@ export async function POST(request: Request) {
       sent += results.filter((result) => result.status === "fulfilled").length
     }
 
+    const appearance = await getSiteAppearance()
+    const iconUrl = appearance.logoUrl || "/android-192x192.png"
+
     const userPushSubscriptions = await db.pushSubscription.findMany({
       select: {
         endpoint: true,
@@ -76,6 +80,8 @@ export async function POST(request: Request) {
               title,
               body: message,
               url: link || "/",
+              icon: iconUrl,
+              badge: iconUrl,
             },
           ),
         })),
@@ -114,6 +120,8 @@ export async function POST(request: Request) {
               title,
               body: message,
               url: link || "/",
+              icon: iconUrl,
+              badge: iconUrl,
             },
           ),
         })),

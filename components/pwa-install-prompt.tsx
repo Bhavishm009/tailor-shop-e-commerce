@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react"
 import { Button } from "@/components/ui/button"
+import { BrandMark } from "@/components/brand-logo"
+import { useSiteAppearance } from "@/components/providers"
 
 const INSTALL_DISMISSED_KEY = "tailorhub_pwa_install_dismissed"
 const INSTALL_COMPLETED_KEY = "tailorhub_pwa_install_completed"
@@ -29,6 +31,8 @@ function isStandaloneMode() {
 }
 
 export function PwaInstallPrompt() {
+  const appearance = useSiteAppearance()
+  const brand = appearance.brandName || "TailorHub"
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [deferredPrompt, setDeferredPrompt] = useState<DeferredInstallPromptEvent | null>(null)
@@ -98,22 +102,27 @@ export function PwaInstallPrompt() {
   if (!show || isStandaloneMode()) return null
 
   return (
-    <div className="fixed bottom-4 left-4 right-4 z-[121] rounded-xl border bg-background/95 p-4 shadow-xl backdrop-blur md:left-auto md:max-w-md">
-      <p className="text-sm font-medium">Install TailorHub for faster access and app-like experience.</p>
-      <p className="mt-1 text-xs text-muted-foreground">
-        {iosManualMode
-          ? "On iPhone/iPad Safari: tap Share and choose Add to Home Screen."
-          : "Install the app to get a better mobile experience and quicker launch."}
-      </p>
-      <div className="mt-3 flex items-center gap-2">
-        {!iosManualMode ? (
-          <Button type="button" size="sm" onClick={install} disabled={busy}>
-            {busy ? "Opening..." : "Install App"}
-          </Button>
-        ) : null}
-        <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy}>
-          {iosManualMode ? "OK" : "Maybe Later"}
-        </Button>
+    <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 z-[121] rounded-xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur-md md:left-auto md:max-w-md">
+      <div className="flex items-start gap-3">
+        <BrandMark size="sm" />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-medium">Install {brand} for faster access and app-like experience.</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {iosManualMode
+              ? "On iPhone/iPad Safari: tap Share and choose Add to Home Screen."
+              : "Install the app to get a better mobile experience and quicker launch."}
+          </p>
+          <div className="mt-3 flex items-center gap-2">
+            {!iosManualMode ? (
+              <Button type="button" size="sm" onClick={install} disabled={busy}>
+                {busy ? "Opening..." : "Install App"}
+              </Button>
+            ) : null}
+            <Button type="button" size="sm" variant="outline" onClick={dismiss} disabled={busy}>
+              {iosManualMode ? "OK" : "Maybe Later"}
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   )
