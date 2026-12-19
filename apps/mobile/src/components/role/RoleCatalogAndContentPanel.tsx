@@ -82,7 +82,16 @@ export function RoleCatalogAndContentPanel({
     reviews: "Review",
   }
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = true) => {
+    const cacheKey = `catalog:${section}`
+    if (!force) {
+      const cached = ctx.getCache<GenericItem[]>(cacheKey)
+      if (cached) {
+        setRows(cached)
+        setLoading(false)
+        return
+      }
+    }
     setLoading(true)
     try {
       const endpoint =
@@ -104,10 +113,11 @@ export function RoleCatalogAndContentPanel({
         return
       }
       const data = (await res.json()) as GenericItem[] | Record<string, unknown>
+      let list: GenericItem[] = []
       if (Array.isArray(data)) {
-        setRows(data)
+        list = data
       } else {
-        const list =
+        const extracted =
           (data.items as GenericItem[] | undefined) ||
           (data.blogs as GenericItem[] | undefined) ||
           (data.posts as GenericItem[] | undefined) ||
@@ -116,8 +126,10 @@ export function RoleCatalogAndContentPanel({
           (data.fabrics as GenericItem[] | undefined) ||
           (data.masters as GenericItem[] | undefined) ||
           []
-        setRows(Array.isArray(list) ? list : [])
+        list = Array.isArray(extracted) ? extracted : []
       }
+      ctx.setCache(cacheKey, list)
+      setRows(list)
     } catch {
       setRows([])
     } finally {
@@ -132,7 +144,7 @@ export function RoleCatalogAndContentPanel({
     setSelectedIds([])
     setEditingId(null)
     setSubView("list")
-    void load()
+    void load(false)
   }, [load, section])
 
   const openCreatePage = () => {

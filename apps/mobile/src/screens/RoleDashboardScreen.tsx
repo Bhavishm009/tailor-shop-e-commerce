@@ -10,6 +10,7 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   View,
 } from "react-native"
@@ -22,6 +23,7 @@ import {
   ChevronRight,
   DollarSign,
   FileText,
+  Fingerprint,
   KeyRound,
   Layers,
   Lock,
@@ -128,12 +130,16 @@ export function RoleDashboardScreen({
 }) {
   const insets = useSafeAreaInsets()
   const { tokens, isDark, toggleTheme, refreshAppearance, apiBaseUrl } = useMobileTheme()
-  const { user, permissions, can, refreshPermissions, logout, authFetch } = useAuth()
+  const { user, permissions, can, refreshPermissions, logout, authFetch, biometricSupported, biometricEnabled, toggleBiometrics } = useAuth()
 
   const [drawerMounted, setDrawerMounted] = useState(false)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false)
   const [activeNavKey, setActiveNavKey] = useState<RoleNavKey>("dashboard")
   const [chatTargetOrderId, setChatTargetOrderId] = useState<string | null>(null)
+  const [refreshTick, setRefreshTick] = useState(0)
+
+  const sectionCacheRef = useRef<Record<string, unknown>>({})
+  const overviewLoadedRef = useRef(false)
 
   const [metrics, setMetrics] = useState<MetricCard[]>([])
   const [trendPoints, setTrendPoints] = useState<TrendPoint[]>([])
@@ -220,8 +226,10 @@ export function RoleDashboardScreen({
     [activeNavKey, visibleNavItems],
   )
 
-  const loadOverviewMetrics = useCallback(async () => {
+  const loadOverviewMetrics = useCallback(async (force = false) => {
     if (!user) return
+    if (!force && overviewLoadedRef.current) return
+    overviewLoadedRef.current = true
     setLoading(true)
     try {
       const nextMetrics: MetricCard[] = []
@@ -325,8 +333,31 @@ export function RoleDashboardScreen({
   }, [authFetch, user])
 
   useEffect(() => {
-    void loadOverviewMetrics()
+    void loadOverviewMetrics(false)
   }, [loadOverviewMetrics])
+
+  const getCache = useCallback(<T,>(key: string): T | undefined => sectionCacheRef.current[key] as T | undefined, [])
+  const setCache = useCallback(<T,>(key: string, value: T) => {
+    sectionCacheRef.current[key] = value
+  }, [])
+  const handleOpenChatOrder = useCallback((orderId: string) => {
+    setChatTargetOrderId(orderId)
+    setActiveNavKey("chats")
+  }, [])
+
+  const panelCtx = useMemo<RolePanelContext>(
+    () => ({
+      role: user?.role || "CUSTOMER",
+      userId: user?.id || "",
+      can,
+      authFetch,
+      onOpenChatOrder: handleOpenChatOrder,
+      getCache,
+      setCache,
+      refreshTick,
+    }),
+    [authFetch, can, getCache, handleOpenChatOrder, refreshTick, setCache, user?.id, user?.role],
+  )
 
   if (!user) return null
 
@@ -339,20 +370,11 @@ export function RoleDashboardScreen({
     .slice(0, 2)
     .toUpperCase()
 
-  const panelCtx: RolePanelContext = {
-    role: user.role,
-    userId: user.id,
-    can,
-    authFetch,
-    onOpenChatOrder: (orderId) => {
-      setChatTargetOrderId(orderId)
-      setActiveNavKey("chats")
-    },
-  }
-
   const handleRefresh = async () => {
     setRefreshing(true)
-    await Promise.all([refreshPermissions(), refreshAppearance(), loadOverviewMetrics()])
+    sectionCacheRef.current = {}
+    setRefreshTick((t) => t + 1)
+    await Promise.all([refreshPermissions(), refreshAppearance(), loadOverviewMetrics(true)])
     setRefreshing(false)
   }
 
@@ -495,6 +517,27 @@ export function RoleDashboardScreen({
               </AnimatedPressable>
             </View>
           </View>
+          {biometricSupported ? (
+            <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                  <Fingerprint size={20} color={tokens.accent} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Biometric Sign-In</Text>
+                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                      Unlock your role workspace using device fingerprint / face unlock.
+                    </Text>
+                  </View>
+                </View>
+                <Switch
+                  value={biometricEnabled}
+                  onValueChange={(next) => void toggleBiometrics(next)}
+                  trackColor={{ false: tokens.border, true: tokens.accent }}
+                  thumbColor={tokens.card}
+                />
+              </View>
+            </View>
+          ) : null}
           {renderPermissionsReadOnly()}
         </View>
       )

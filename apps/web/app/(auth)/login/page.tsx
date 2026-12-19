@@ -12,18 +12,17 @@ import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
-import { Eye, EyeOff, KeyRound, Lock, Mail, Scissors, ShieldCheck, Sparkles } from "lucide-react"
+import { Eye, EyeOff, KeyRound, Lock, Mail, Scissors, Sparkles } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { validateEmail } from "@/lib/validation"
 
-const DEMO_ACCOUNTS = [
-  { role: "Admin", email: "admin@tailorhub.com", pass: "Admin@123" },
-  { role: "Accountant", email: "accountant@tailorhub.com", pass: "Accountant@123" },
-  { role: "Customer Care", email: "care@tailorhub.com", pass: "Care@123" },
-  { role: "Tailor", email: "tailor1@tailorhub.com", pass: "Tailor@123" },
-  { role: "Customer", email: "customer1@example.com", pass: "Customer@123" },
-]
+function sanitizeCallbackUrl(raw: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null
+  return trimmed
+}
 
 export default function LoginPage() {
   const router = useRouter()
@@ -40,11 +39,14 @@ export default function LoginPage() {
   const [socialLoading, setSocialLoading] = useState("")
   const [passkeyLoading, setPasskeyLoading] = useState(false)
   const [emailTouched, setEmailTouched] = useState(false)
+  const [callbackUrl, setCallbackUrl] = useState<string | null>(null)
   const [providers, setProviders] = useState<{ google: boolean; facebook: boolean }>({ google: false, facebook: false })
 
   useEffect(() => {
     if (typeof window === "undefined") return
     const params = new URLSearchParams(window.location.search)
+    const cb = sanitizeCallbackUrl(params.get("callbackUrl"))
+    if (cb) setCallbackUrl(cb)
     let emailParam = params.get("email") || ""
     let passwordParam = params.get("password") || ""
     const packed = params.get("c")
@@ -68,7 +70,8 @@ export default function LoginPage() {
       setInfo("Credentials auto-filled. Click Sign In to continue.")
     }
     if (emailParam || passwordParam || packed) {
-      window.history.replaceState({}, "", "/login")
+      const nextUrl = cb ? `/login?callbackUrl=${encodeURIComponent(cb)}` : "/login"
+      window.history.replaceState({}, "", nextUrl)
     }
   }, [])
 
@@ -91,13 +94,21 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (status !== "authenticated" || !session?.user?.role) return
+    if (callbackUrl && session.user.role === "CUSTOMER") {
+      router.replace(callbackUrl)
+      return
+    }
     router.replace(getDashboardByRole(session.user.role))
-  }, [router, session?.user?.role, status])
+  }, [callbackUrl, router, session?.user?.role, status])
 
   const redirectToRoleDashboard = async () => {
     const updatedSession = await update().catch(() => null)
     if (updatedSession?.user?.role) {
-      window.location.assign(getDashboardByRole(updatedSession.user.role))
+      const target =
+        callbackUrl && updatedSession.user.role === "CUSTOMER"
+          ? callbackUrl
+          : getDashboardByRole(updatedSession.user.role)
+      window.location.assign(target)
       return
     }
 
@@ -105,13 +116,17 @@ export default function LoginPage() {
       const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" })
       const latestSession = (await sessionResponse.json()) as { user?: { role?: string } }
       if (latestSession?.user?.role) {
-        window.location.assign(getDashboardByRole(latestSession.user.role))
+        const target =
+          callbackUrl && latestSession.user.role === "CUSTOMER"
+            ? callbackUrl
+            : getDashboardByRole(latestSession.user.role)
+        window.location.assign(target)
         return
       }
       await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
     }
 
-    window.location.assign("/customer/dashboard")
+    window.location.assign(callbackUrl || "/customer/dashboard")
   }
 
   const handlePasswordLogin = async (e: React.FormEvent) => {
@@ -266,14 +281,6 @@ export default function LoginPage() {
     }
   }
 
-  const fillDemoAccount = (demoEmail: string, demoPass: string) => {
-    setAuthMode("password")
-    setEmail(demoEmail)
-    setPassword(demoPass)
-    setError("")
-    setInfo(`Filled credentials for ${demoEmail}. Click Sign In to continue.`)
-  }
-
   return (
     <div className="min-h-screen bg-background">
       <GlobalNavbar />
@@ -292,26 +299,6 @@ export default function LoginPage() {
               Sign in to access your dedicated portal — whether commissioning custom garments, crafting bespoke fits,
               resolving client care tickets, or governing atelier operations.
             </p>
-
-            <Card className="border-border/80 bg-card/80 p-5">
-              <div className="mb-3 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <ShieldCheck className="h-4 w-4 text-accent" />
-                Quick-Fill Role Accounts
-              </div>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => fillDemoAccount(acc.email, acc.pass)}
-                    className="cursor-pointer rounded-lg border border-border/80 bg-background px-3 py-2 text-left transition hover:border-primary hover:bg-muted/50"
-                  >
-                    <p className="text-xs font-semibold">{acc.role}</p>
-                    <p className="truncate text-xs text-muted-foreground">{acc.email}</p>
-                  </button>
-                ))}
-              </div>
-            </Card>
           </div>
 
           {/* Right Auth Card */}
@@ -502,28 +489,12 @@ export default function LoginPage() {
               )}
             </div>
 
-            {/* Mobile Quick-Fill */}
-            <div className="mt-6 border-t border-border pt-4 lg:hidden">
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Quick-Fill Role Accounts
-              </p>
-              <div className="flex flex-wrap gap-1.5">
-                {DEMO_ACCOUNTS.map((acc) => (
-                  <button
-                    key={acc.email}
-                    type="button"
-                    onClick={() => fillDemoAccount(acc.email, acc.pass)}
-                    className="cursor-pointer rounded-md border border-border px-2.5 py-1 text-xs font-medium hover:bg-muted"
-                  >
-                    {acc.role}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <p className="mt-6 text-center text-xs text-muted-foreground">
               New to TailorHub?{" "}
-              <Link href="/signup" className="font-semibold text-primary hover:underline">
+              <Link
+                href={callbackUrl ? `/signup?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/signup"}
+                className="font-semibold text-primary hover:underline"
+              >
                 Create an account
               </Link>
             </p>

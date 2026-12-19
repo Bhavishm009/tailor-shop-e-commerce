@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.10",
-  "versionCode": 12,
+  "versionName": "1.1.11",
+  "versionCode": 13,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Consistent header & bottom bar, all-role permissions, keep-alive tabs, Product Details page, guest checkout & custom order sync, long-press multi-select, ImageKit upload & Contact Picker",
+  "releaseNotes": "Guided step-by-step cart checkout with Interactive Map Address Picker, instant Sign Up to Checkout, native Biometric Sign-In, clean Sign-In-to-Account flow, zero tab refetching, and smooth tab animations",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T15:51:38.387Z"
+  "updatedAt": "2026-12-19T16:52:00.000Z"
 }

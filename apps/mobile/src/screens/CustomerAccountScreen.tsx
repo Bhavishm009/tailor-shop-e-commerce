@@ -12,6 +12,7 @@ import {
 } from "react-native"
 import {
   Bell,
+  Fingerprint,
   LogOut,
   MapPin,
   Package,
@@ -21,18 +22,15 @@ import {
   Trash2,
   User,
 } from "lucide-react-native"
-import type {
-  AddressItem,
-  CustomOrderItem,
-  MeasurementItem,
-  ReadyOrderItem,
-} from "../types/ecommerce"
+import { Switch } from "react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
+import { useCustomerData } from "../context/CustomerDataContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
 import { useGuestDrafts } from "../context/GuestDraftContext"
 import { CustomerHeader } from "../components/CustomerHeader"
 import { ContactPickerButton } from "../components/ContactPickerButton"
+import { AddressMapPickerModal } from "../components/AddressMapPickerModal"
 import { LoginScreen } from "./LoginScreen"
 import { SignupScreen } from "./SignupScreen"
 import { UnderlineInput } from "../components/UnderlineInput"
@@ -50,7 +48,18 @@ export function CustomerAccountScreen({
   onGoShop: () => void
 }) {
   const { tokens } = useMobileTheme()
-  const { user, logout, authFetch } = useAuth()
+  const { user, logout, authFetch, biometricSupported, biometricEnabled, toggleBiometrics } = useAuth()
+  const {
+    readyOrders,
+    customOrders,
+    addresses,
+    measurements,
+    loading,
+    refreshing,
+    refreshCustomerData,
+    prependAddress,
+    removeAddressLocally,
+  } = useCustomerData()
   const { syncCompletedCount } = useGuestDrafts()
   const {
     notifications,
@@ -67,16 +76,10 @@ export function CustomerAccountScreen({
   const [authScreen, setAuthScreen] = useState<"login" | "signup">("login")
   const [prefillEmail, setPrefillEmail] = useState("")
   const [section, setSection] = useState<AccountSection>(initialSection)
-  const [refreshing, setRefreshing] = useState(false)
-  const [loading, setLoading] = useState(false)
-
-  const [readyOrders, setReadyOrders] = useState<ReadyOrderItem[]>([])
-  const [customOrders, setCustomOrders] = useState<CustomOrderItem[]>([])
-  const [addresses, setAddresses] = useState<AddressItem[]>([])
-  const [measurements, setMeasurements] = useState<MeasurementItem[]>([])
 
   // Add Address Form
   const [showAddAddr, setShowAddAddr] = useState(false)
+  const [mapModalVisible, setMapModalVisible] = useState(false)
   const [street, setStreet] = useState("")
   const [city, setCity] = useState("")
   const [stateName, setStateName] = useState("")
@@ -98,41 +101,11 @@ export function CustomerAccountScreen({
     }
   }, [user])
 
-  const loadAccountData = useCallback(async () => {
-    if (!user) return
-    setLoading(true)
-    try {
-      const [ordRes, custRes, addrRes, measRes] = await Promise.all([
-        authFetch("/api/orders"),
-        authFetch("/api/stitching-orders"),
-        authFetch("/api/account/addresses"),
-        authFetch("/api/measurements"),
-      ])
-      if (ordRes.ok) {
-        const d = (await ordRes.json()) as ReadyOrderItem[]
-        if (Array.isArray(d)) setReadyOrders(d)
-      }
-      if (custRes.ok) {
-        const d = (await custRes.json()) as CustomOrderItem[]
-        if (Array.isArray(d)) setCustomOrders(d)
-      }
-      if (addrRes.ok) {
-        const d = (await addrRes.json()) as AddressItem[]
-        if (Array.isArray(d)) setAddresses(d)
-      }
-      if (measRes.ok) {
-        const d = (await measRes.json()) as MeasurementItem[]
-        if (Array.isArray(d)) setMeasurements(d)
-      }
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [authFetch, user])
-
   useEffect(() => {
-    void loadAccountData()
-  }, [loadAccountData, syncCompletedCount])
+    if (syncCompletedCount > 0 && user) {
+      void refreshCustomerData(true)
+    }
+  }, [refreshCustomerData, syncCompletedCount, user])
 
   if (!user) {
     return (
@@ -154,6 +127,7 @@ export function CustomerAccountScreen({
               if (email) setPrefillEmail(email)
               setAuthScreen("login")
             }}
+            onSignedUp={() => setSection("orders")}
           />
         )}
       </View>
@@ -178,18 +152,19 @@ export function CustomerAccountScreen({
       }),
     })
     if (res.ok) {
+      const created = await res.json().catch(() => null)
+      if (created?.id) prependAddress(created)
       setStreet("")
       setCity("")
       setStateName("")
       setPostalCode("")
       setShowAddAddr(false)
-      await loadAccountData()
     }
   }
 
   const deleteAddress = async (id: string) => {
     await authFetch(`/api/account/addresses/${id}`, { method: "DELETE" }).catch(() => undefined)
-    setAddresses((prev) => prev.filter((a) => a.id !== id))
+    removeAddressLocally(id)
   }
 
   const saveProfile = async () => {
@@ -304,13 +279,22 @@ export function CustomerAccountScreen({
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => {
-              setRefreshing(true)
-              void Promise.all([loadAccountData(), refreshNotifications()])
+              void Promise.all([refreshCustomerData(false), refreshNotifications()])
             }}
             tintColor={tokens.accent}
           />
         }
       >
+        <AddressMapPickerModal
+          visible={mapModalVisible}
+          onClose={() => setMapModalVisible(false)}
+          onConfirm={(picked) => {
+            setStreet(picked.street)
+            if (picked.city) setCity(picked.city)
+            if (picked.state) setStateName(picked.state)
+            if (picked.postalCode) setPostalCode(picked.postalCode)
+          }}
+        />
         {section === "orders" ? (
           loading && readyOrders.length === 0 && customOrders.length === 0 ? (
             <ActivityIndicator color={tokens.accent} />
@@ -385,6 +369,16 @@ export function CustomerAccountScreen({
 
             {showAddAddr ? (
               <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+                <Pressable
+                  onPress={() => setMapModalVisible(true)}
+                  style={[
+                    styles.outlineBtn,
+                    { borderColor: tokens.accent, backgroundColor: tokens.sidebarAccent, borderRadius: tokens.radius },
+                  ]}
+                >
+                  <MapPin size={15} color={tokens.accent} />
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>Select Address on Map</Text>
+                </Pressable>
                 <UnderlineInput label="Street" value={street} onChangeText={setStreet} placeholder="House / Street" />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}>
@@ -518,6 +512,30 @@ export function CustomerAccountScreen({
                 <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Save Profile</Text>
               </Pressable>
             </View>
+
+            {biometricSupported ? (
+              <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+                <View style={styles.rowBetween}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                    <Fingerprint size={20} color={tokens.accent} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                        Biometric Sign-In
+                      </Text>
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        Unlock your account quickly using fingerprint or face unlock.
+                      </Text>
+                    </View>
+                  </View>
+                  <Switch
+                    value={biometricEnabled}
+                    onValueChange={(next) => void toggleBiometrics(next)}
+                    trackColor={{ false: tokens.border, true: tokens.accent }}
+                    thumbColor={tokens.card}
+                  />
+                </View>
+              </View>
+            ) : null}
 
             <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>

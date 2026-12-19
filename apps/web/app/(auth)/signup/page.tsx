@@ -16,6 +16,13 @@ import { Scissors } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { validateEmail, validateIndianMobile } from "@/lib/validation"
 
+function sanitizeCallbackUrl(raw: string | null): string | null {
+  if (!raw) return null
+  const trimmed = raw.trim()
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null
+  return trimmed
+}
+
 export default function SignupPage() {
   const router = useRouter()
   const [formData, setFormData] = useState({
@@ -27,9 +34,15 @@ export default function SignupPage() {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [socialLoading, setSocialLoading] = useState("")
+  const [callbackUrl, setCallbackUrl] = useState<string | null>(null)
   const [providers, setProviders] = useState<{ google: boolean; facebook: boolean }>({ google: false, facebook: false })
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      const params = new URLSearchParams(window.location.search)
+      const cb = sanitizeCallbackUrl(params.get("callbackUrl"))
+      if (cb) setCallbackUrl(cb)
+    }
     void (async () => {
       const response = await fetch("/api/auth/providers", { cache: "no-store" })
       if (!response.ok) return
@@ -72,13 +85,24 @@ export default function SignupPage() {
         }),
       })
 
-      const data = await response.json()
+      const data = (await response.json()) as { error?: string; loginToken?: string }
 
       if (!response.ok) {
         throw new Error(data.error || "Signup failed")
       }
 
-      router.push("/login")
+      if (data.loginToken) {
+        const result = await signIn("passkey", {
+          loginToken: data.loginToken,
+          redirect: false,
+        })
+        if (result && !result.error) {
+          window.location.assign(callbackUrl || "/customer/products")
+          return
+        }
+      }
+
+      router.push(callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/login")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Signup failed")
     } finally {
@@ -230,7 +254,10 @@ export default function SignupPage() {
 
                 <p className="text-center text-sm text-muted-foreground mt-4">
                   Already have an account?{" "}
-                  <Link href="/login" className="text-primary hover:underline">
+                  <Link
+                    href={callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/login"}
+                    className="text-primary hover:underline"
+                  >
                     Sign in
                   </Link>
                 </p>

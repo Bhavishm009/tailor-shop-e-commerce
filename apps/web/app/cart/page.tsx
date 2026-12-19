@@ -137,11 +137,22 @@ export default function CartPage() {
                 </div>
               </div>
 
-              <Button className="w-full" asChild>
-                <Link href={checkoutHref}>
-                  {session?.user?.role === "CUSTOMER" ? "Proceed to Checkout" : session?.user ? "Go to Dashboard" : "Proceed to Checkout"}
-                </Link>
-              </Button>
+              {session?.user ? (
+                <Button className="w-full" asChild>
+                  <Link href={checkoutHref}>
+                    {session.user.role === "CUSTOMER" ? "Proceed to Checkout" : "Go to Dashboard"}
+                  </Link>
+                </Button>
+              ) : (
+                <div className="space-y-2">
+                  <Button className="w-full" asChild>
+                    <Link href="/login?callbackUrl=%2Fcustomer%2Fproducts">Sign In &amp; Checkout</Link>
+                  </Button>
+                  <Button variant="secondary" className="w-full" asChild>
+                    <Link href="/signup?callbackUrl=%2Fcustomer%2Fproducts">Create Account &amp; Checkout</Link>
+                  </Button>
+                </div>
+              )}
               <Button variant="outline" className="w-full" asChild>
                 <Link href="/products">Continue Shopping</Link>
               </Button>

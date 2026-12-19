@@ -5,7 +5,7 @@ import type React from "react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
-import { ChevronLeft, Plus, Upload, X } from "lucide-react"
+import { ChevronLeft, MapPin, Plus, Upload, X } from "lucide-react"
 import type { ClothType } from "@prisma/client"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -18,6 +18,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
+import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
 
 type MeasurementOption = { id: string; name: string; isVerified?: boolean }
 type ServiceOption = { id: string; key: string; name: string; category: string; customerPrice: number }
@@ -110,6 +111,7 @@ export default function CustomStitchingPage() {
   const [addressState, setAddressState] = useState("")
   const [addressPostalCode, setAddressPostalCode] = useState("")
   const [addressCountry, setAddressCountry] = useState("India")
+  const [mapModalOpen, setMapModalOpen] = useState(false)
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
@@ -582,7 +584,24 @@ export default function CustomStitchingPage() {
           </Card>
 
           <Card className="p-5 md:p-6 space-y-4">
-            <h2 className="text-lg md:text-xl font-semibold">Contact and Delivery Address</h2>
+            <AddressMapPickerModal
+              open={mapModalOpen}
+              onClose={() => setMapModalOpen(false)}
+              onSelectAddress={(picked) => {
+                setAddressLine1(picked.street)
+                if (picked.city) setAddressCity(picked.city)
+                if (picked.state) setAddressState(picked.state)
+                if (picked.postalCode) setAddressPostalCode(picked.postalCode)
+                if (picked.country) setAddressCountry(picked.country)
+              }}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg md:text-xl font-semibold">Contact and Delivery Address</h2>
+              <Button type="button" variant="outline" size="sm" onClick={() => setMapModalOpen(true)}>
+                <MapPin className="mr-1.5 h-3.5 w-3.5" />
+                Select on Map
+              </Button>
+            </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <label htmlFor="contact-name" className="text-sm font-medium">Contact Name</label>

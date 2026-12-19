@@ -10,6 +10,9 @@ export type RolePanelContext = {
   can: (moduleKey: string, action: "view" | "add" | "edit" | "delete") => boolean
   authFetch: (path: string, init?: RequestInit) => Promise<Response>
   onOpenChatOrder?: (orderId: string) => void
+  getCache: <T>(key: string) => T | undefined
+  setCache: <T>(key: string, value: T) => void
+  refreshTick: number
 }
 
 export function RoleSubPageHeader({

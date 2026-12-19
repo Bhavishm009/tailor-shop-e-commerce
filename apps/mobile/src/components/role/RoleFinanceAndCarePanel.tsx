@@ -92,7 +92,34 @@ export function RoleFinanceAndCarePanel({
     [ctx],
   )
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (force = true) => {
+    const cacheKey = `finance:${section}:${ctx.role}`
+    if (!force) {
+      const cached = ctx.getCache<Record<string, unknown>>(cacheKey)
+      if (cached) {
+        if (section === "chats" && Array.isArray(cached.threads)) {
+          setThreads(cached.threads as ChatThread[])
+        } else if (section === "complaints" && Array.isArray(cached.complaints)) {
+          setComplaints(cached.complaints as Array<Record<string, unknown> & { id: string }>)
+        } else if (section === "earnings" && cached.earnings) {
+          setEarnings(cached.earnings as Record<string, unknown>)
+        } else if (section === "tailor_accounts") {
+          if (cached.earnings) setEarnings(cached.earnings as Record<string, unknown>)
+          if (Array.isArray(cached.payoutRows)) setPayoutRows(cached.payoutRows as Array<Record<string, unknown> & { id: string }>)
+          if (typeof cached.specText === "string") setSpecText(cached.specText)
+        } else if (section === "notifications" && Array.isArray(cached.notifs)) {
+          setNotifs(cached.notifs as typeof notifs)
+        } else if (section === "settings" && cached.appearance) {
+          const ap = cached.appearance as Record<string, string>
+          if (ap.brandName) setBrandName(ap.brandName)
+          if (ap.tagline) setTagline(ap.tagline)
+          if (ap.primaryColor) setPrimaryHex(ap.primaryColor)
+          if (ap.accentColor) setAccentHex(ap.accentColor)
+        }
+        setLoading(false)
+        return
+      }
+    }
     setLoading(true)
     try {
       if (section === "chats") {
@@ -100,6 +127,7 @@ export function RoleFinanceAndCarePanel({
         if (res.ok) {
           const list = (await res.json()) as ChatThread[]
           const safeList = Array.isArray(list) ? list : []
+          ctx.setCache(cacheKey, { threads: safeList })
           setThreads(safeList)
           if (initialChatOrderId) {
             const match = safeList.find((t) => t.orderId === initialChatOrderId)
@@ -110,12 +138,15 @@ export function RoleFinanceAndCarePanel({
         const res = await ctx.authFetch("/api/customer-care/complaints")
         if (res.ok) {
           const data = (await res.json()) as Array<Record<string, unknown> & { id: string }>
-          setComplaints(Array.isArray(data) ? data : [])
+          const safe = Array.isArray(data) ? data : []
+          ctx.setCache(cacheKey, { complaints: safe })
+          setComplaints(safe)
         }
       } else if (section === "earnings") {
         const res = await ctx.authFetch("/api/tailor/earnings")
         if (res.ok) {
           const data = (await res.json()) as Record<string, unknown>
+          ctx.setCache(cacheKey, { earnings: data })
           setEarnings(data)
         }
       } else if (section === "tailor_accounts") {
@@ -125,38 +156,49 @@ export function RoleFinanceAndCarePanel({
           : ctx.role === "ACCOUNTANT"
             ? "/api/accountant/payouts"
             : "/api/admin/tailor-accounts"
+        let nextEarnings: Record<string, unknown> | null = null
+        let nextRows: Array<Record<string, unknown> & { id: string }> = []
+        let nextSpec = ""
         const res = await ctx.authFetch(endpoint)
         if (res.ok) {
           const data = (await res.json()) as Record<string, unknown> | Array<Record<string, unknown> & { id: string }>
           if (Array.isArray(data)) {
+            nextRows = data
             setPayoutRows(data)
           } else {
+            nextEarnings = data
             setEarnings(data)
             const list =
               (data.assignments as Array<Record<string, unknown> & { id: string }> | undefined) ||
               (data.accounts as Array<Record<string, unknown> & { id: string }> | undefined) ||
               (data.tailors as Array<Record<string, unknown> & { id: string }> | undefined) ||
               []
-            setPayoutRows(Array.isArray(list) ? list : [])
+            nextRows = Array.isArray(list) ? list : []
+            setPayoutRows(nextRows)
           }
         }
         if (isTailor) {
           const sRes = await ctx.authFetch("/api/account/specializations").catch(() => null)
           if (sRes && sRes.ok) {
             const sData = (await sRes.json()) as { specializations?: string }
-            setSpecText(sData.specializations || "")
+            nextSpec = sData.specializations || ""
+            setSpecText(nextSpec)
           }
         }
+        ctx.setCache(cacheKey, { earnings: nextEarnings, payoutRows: nextRows, specText: nextSpec })
       } else if (section === "notifications") {
         const res = await ctx.authFetch("/api/notifications")
         if (res.ok) {
           const data = (await res.json()) as { notifications?: typeof notifs } | typeof notifs
-          setNotifs(Array.isArray(data) ? data : data.notifications || [])
+          const safe = Array.isArray(data) ? data : data.notifications || []
+          ctx.setCache(cacheKey, { notifs: safe })
+          setNotifs(safe)
         }
       } else if (section === "settings" && ctx.role === "ADMIN") {
         const res = await ctx.authFetch("/api/admin/appearance")
         if (res.ok) {
           const data = (await res.json()) as Record<string, string>
+          ctx.setCache(cacheKey, { appearance: data })
           if (data.brandName) setBrandName(data.brandName)
           if (data.tagline) setTagline(data.tagline)
           if (data.primaryColor) setPrimaryHex(data.primaryColor)
@@ -172,7 +214,7 @@ export function RoleFinanceAndCarePanel({
     setActiveThread(null)
     setActiveComplaint(null)
     setActivePayout(null)
-    void load()
+    void load(false)
   }, [load, section])
 
   const sendChatMessage = async () => {

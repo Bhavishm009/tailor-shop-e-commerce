@@ -1,5 +1,5 @@
-import React, { useState } from "react"
-import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import React, { useEffect, useRef, useState } from "react"
+import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 import { StatusBar } from "expo-status-bar"
 import { BlurView } from "expo-blur"
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -7,6 +7,7 @@ import { Download, Home, Scissors, ShoppingBag, Store, User } from "lucide-react
 import { MobileThemeProvider, useMobileTheme } from "./src/context/ThemeContext"
 import { AuthProvider, useAuth } from "./src/context/AuthContext"
 import { CartWishlistProvider, useCartWishlist } from "./src/context/CartWishlistContext"
+import { CustomerDataProvider } from "./src/context/CustomerDataContext"
 import { GuestDraftProvider } from "./src/context/GuestDraftContext"
 import {
   NotificationAndUpdateProvider,
@@ -21,9 +22,10 @@ import { CustomerBagScreen } from "./src/screens/CustomerBagScreen"
 import { CustomerAccountScreen } from "./src/screens/CustomerAccountScreen"
 import { ProductDetailsScreen } from "./src/screens/ProductDetailsScreen"
 import { RoleDashboardScreen } from "./src/screens/RoleDashboardScreen"
-import { AnimatedPressable } from "./src/components/Motion"
+import { AnimatedPressable, AnimatedTabPane, FadeSlideView } from "./src/components/Motion"
 
 type CustomerTab = "home" | "shop" | "custom" | "bag" | "account"
+const TAB_ORDER: CustomerTab[] = ["home", "shop", "custom", "bag", "account"]
 
 function AppUpdateModal() {
   const { tokens } = useMobileTheme()
@@ -126,6 +128,9 @@ function AppShell() {
   const { cartCount } = useCartWishlist()
 
   const [tab, setTab] = useState<CustomerTab>("home")
+  const [navDirection, setNavDirection] = useState<1 | -1>(1)
+  const [dockWidth, setDockWidth] = useState(0)
+  const pillX = useRef(new Animated.Value(0)).current
   const [visitedTabs, setVisitedTabs] = useState<Record<CustomerTab, boolean>>({
     home: true,
     shop: false,
@@ -140,10 +145,27 @@ function AppShell() {
   const [staffPreviewingStore, setStaffPreviewingStore] = useState(false)
 
   const navigateTab = (next: CustomerTab) => {
+    const curIdx = TAB_ORDER.indexOf(tab)
+    const nextIdx = TAB_ORDER.indexOf(next)
+    setNavDirection(nextIdx >= curIdx ? 1 : -1)
     setActiveProductDetail(null)
     setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }))
     setTab(next)
   }
+
+  useEffect(() => {
+    if (dockWidth <= 0) return
+    const innerWidth = Math.max(0, dockWidth - 12)
+    const slotW = innerWidth / TAB_ORDER.length
+    const activeIdx = Math.max(0, TAB_ORDER.indexOf(tab))
+    Animated.spring(pillX, {
+      toValue: activeIdx * slotW,
+      damping: 22,
+      stiffness: 260,
+      mass: 0.85,
+      useNativeDriver: true,
+    }).start()
+  }, [dockWidth, pillX, tab])
 
   const isStaff = Boolean(user && user.role !== "CUSTOMER")
 
@@ -190,21 +212,23 @@ function AppShell() {
               </Pressable>
             ) : null}
 
-            <View style={{ flex: 1 }}>
+            <View style={{ flex: 1, overflow: "hidden" }}>
               {activeProductDetail ? (
-                <ProductDetailsScreen
-                  product={activeProductDetail}
-                  onBack={() => setActiveProductDetail(null)}
-                  onGoBag={() => navigateTab("bag")}
-                  onGoSearch={() => navigateTab("shop")}
-                  onGoNotifications={() => {
-                    setAccountSection("notifications")
-                    navigateTab("account")
-                  }}
-                />
+                <FadeSlideView triggerKey={activeProductDetail.id} distance={14} duration={220} style={{ flex: 1, zIndex: 10 }}>
+                  <ProductDetailsScreen
+                    product={activeProductDetail}
+                    onBack={() => setActiveProductDetail(null)}
+                    onGoBag={() => navigateTab("bag")}
+                    onGoSearch={() => navigateTab("shop")}
+                    onGoNotifications={() => {
+                      setAccountSection("notifications")
+                      navigateTab("account")
+                    }}
+                  />
+                </FadeSlideView>
               ) : null}
 
-              <View style={{ flex: 1, display: !activeProductDetail && tab === "home" ? "flex" : "none" }}>
+              <AnimatedTabPane active={!activeProductDetail && tab === "home"} direction={navDirection}>
                 <CustomerHomeScreen
                   onGoShop={(cat) => {
                     setShopCategory(cat || "All")
@@ -221,10 +245,10 @@ function AppShell() {
                   }}
                   onOpenProduct={(p) => setActiveProductDetail(p)}
                 />
-              </View>
+              </AnimatedTabPane>
 
               {visitedTabs.shop ? (
-                <View style={{ flex: 1, display: !activeProductDetail && tab === "shop" ? "flex" : "none" }}>
+                <AnimatedTabPane active={!activeProductDetail && tab === "shop"} direction={navDirection}>
                   <CustomerShopScreen
                     initialCategory={shopCategory}
                     onOpenProduct={(p) => setActiveProductDetail(p)}
@@ -233,11 +257,11 @@ function AppShell() {
                       navigateTab("account")
                     }}
                   />
-                </View>
+                </AnimatedTabPane>
               ) : null}
 
               {visitedTabs.custom ? (
-                <View style={{ flex: 1, display: !activeProductDetail && tab === "custom" ? "flex" : "none" }}>
+                <AnimatedTabPane active={!activeProductDetail && tab === "custom"} direction={navDirection}>
                   <CustomerCustomOrderScreen
                     initialServiceKey={customServiceKey}
                     onRequireLogin={() => {
@@ -254,16 +278,12 @@ function AppShell() {
                       navigateTab("account")
                     }}
                   />
-                </View>
+                </AnimatedTabPane>
               ) : null}
 
               {visitedTabs.bag ? (
-                <View style={{ flex: 1, display: !activeProductDetail && tab === "bag" ? "flex" : "none" }}>
+                <AnimatedTabPane active={!activeProductDetail && tab === "bag"} direction={navDirection}>
                   <CustomerBagScreen
-                    onRequireLogin={() => {
-                      setAccountSection("orders")
-                      navigateTab("account")
-                    }}
                     onOrderPlaced={() => {
                       setAccountSection("orders")
                       navigateTab("account")
@@ -274,24 +294,25 @@ function AppShell() {
                       navigateTab("account")
                     }}
                   />
-                </View>
+                </AnimatedTabPane>
               ) : null}
 
               {visitedTabs.account ? (
-                <View style={{ flex: 1, display: !activeProductDetail && tab === "account" ? "flex" : "none" }}>
+                <AnimatedTabPane active={!activeProductDetail && tab === "account"} direction={navDirection}>
                   <CustomerAccountScreen
                     key={`${user?.id || "guest"}:${user?.role || "guest"}`}
                     initialSection={accountSection}
                     onGoShop={() => navigateTab("shop")}
                   />
-                </View>
+                </AnimatedTabPane>
               ) : null}
             </View>
 
-            {/* Frosted Glass Floating Pill Bottom Bar (Consistent across Customer Tabs & Product Details) */}
+            {/* Frosted Glass Floating Pill Bottom Bar with Sliding Active Pill */}
             {!isStaff || staffPreviewingStore ? (
               <View pointerEvents="box-none" style={styles.floatingDockWrap}>
                 <View
+                  onLayout={(e) => setDockWidth(e.nativeEvent.layout.width)}
                   style={[
                     styles.glassShell,
                     {
@@ -310,6 +331,24 @@ function AppShell() {
                       },
                     ]}
                   >
+                    {dockWidth > 0 && !activeProductDetail ? (
+                      <Animated.View
+                        pointerEvents="none"
+                        style={{
+                          position: "absolute",
+                          left: 6,
+                          top: 6,
+                          bottom: 6,
+                          width: Math.max(0, (dockWidth - 12) / TAB_ORDER.length),
+                          borderRadius: 20,
+                          backgroundColor: isDark
+                            ? "rgba(229,169,124,0.20)"
+                            : "rgba(179,91,40,0.14)",
+                          transform: [{ translateX: pillX }],
+                        }}
+                      />
+                    ) : null}
+
                     {[
                       { key: "home" as const, label: "Home", icon: Home },
                       { key: "shop" as const, label: "Shop", icon: Store },
@@ -323,20 +362,12 @@ function AppShell() {
                       return (
                         <AnimatedPressable
                           key={item.key}
-                          scaleTo={0.92}
+                          scaleTo={0.90}
                           onPress={() => {
                             if (item.key === "account") setAccountSection("orders")
                             navigateTab(item.key)
                           }}
-                          style={[
-                            styles.dockTab,
-                            active && {
-                              backgroundColor: isDark
-                                ? "rgba(229,169,124,0.18)"
-                                : "rgba(179,91,40,0.13)",
-                              borderRadius: 20,
-                            },
-                          ]}
+                          style={styles.dockTab}
                         >
                           <View>
                             <Icon
@@ -380,11 +411,13 @@ export default function App() {
       <MobileThemeProvider>
         <AuthProvider>
           <StoreDataProvider>
-            <CartWishlistProvider>
-              <NotificationAndUpdateProvider>
-                <AppShell />
-              </NotificationAndUpdateProvider>
-            </CartWishlistProvider>
+            <CustomerDataProvider>
+              <CartWishlistProvider>
+                <NotificationAndUpdateProvider>
+                  <AppShell />
+                </NotificationAndUpdateProvider>
+              </CartWishlistProvider>
+            </CustomerDataProvider>
           </StoreDataProvider>
         </AuthProvider>
       </MobileThemeProvider>

@@ -1,5 +1,6 @@
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react"
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import * as SecureStore from "expo-secure-store"
+import * as LocalAuthentication from "expo-local-authentication"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import type { AppRole, PermissionAction, PermissionMap } from "../config/roles"
 import { useMobileTheme } from "./ThemeContext"
@@ -7,6 +8,8 @@ import { useMobileTheme } from "./ThemeContext"
 const TOKEN_STORE_KEY = "tailorhub_mobile_token"
 const USER_STORE_KEY = "tailorhub_mobile_user"
 const PERMS_STORE_KEY = "tailorhub_mobile_permissions"
+const BIO_VAULT_KEY = "tailorhub_mobile_bio_vault"
+const BIO_OPT_OUT_KEY = "tailorhub_mobile_bio_opt_out"
 
 export type MobileUser = {
   id: string
@@ -21,15 +24,26 @@ export type MobileUser = {
   tenantName?: string | null
 }
 
+type BioVault = {
+  token: string
+  user: MobileUser
+  permissions: PermissionMap
+}
+
 type AuthContextValue = {
   user: MobileUser | null
   token: string | null
   permissions: PermissionMap
   hydrating: boolean
+  biometricSupported: boolean
+  biometricEnabled: boolean
+  biometricEmail: string | null
   loginWithPassword: (email: string, password: string) => Promise<void>
   requestLoginOtp: (email: string) => Promise<string>
   loginWithOtp: (email: string, otp: string) => Promise<void>
-  signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth: string }) => Promise<string>
+  loginWithBiometrics: () => Promise<void>
+  toggleBiometrics: (enabled: boolean) => Promise<boolean>
+  signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth: string }) => Promise<{ message: string; autoSignedIn: boolean }>
   refreshPermissions: () => Promise<void>
   logout: () => Promise<void>
   can: (moduleKey: string, action?: PermissionAction) => boolean
@@ -44,19 +58,84 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [token, setToken] = useState<string | null>(null)
   const [permissions, setPermissions] = useState<PermissionMap>({})
   const [hydrating, setHydrating] = useState(true)
+  const [biometricSupported, setBiometricSupported] = useState(false)
+  const [biometricEnabled, setBiometricEnabled] = useState(false)
+  const [biometricEmail, setBiometricEmail] = useState<string | null>(null)
 
-  const persistSession = useCallback(async (nextToken: string, nextUser: MobileUser, nextPerms: PermissionMap) => {
-    setToken(nextToken)
-    setUser(nextUser)
-    setPermissions(nextPerms)
-    await Promise.all([
-      SecureStore.setItemAsync(TOKEN_STORE_KEY, nextToken),
-      AsyncStorage.setItem(USER_STORE_KEY, JSON.stringify(nextUser)),
-      AsyncStorage.setItem(PERMS_STORE_KEY, JSON.stringify(nextPerms)),
-    ])
+  const tokenRef = useRef<string | null>(null)
+  tokenRef.current = token
+  const permsJsonRef = useRef<string>("{}")
+
+  const syncBioState = useCallback(async () => {
+    try {
+      const hasHw = await LocalAuthentication.hasHardwareAsync()
+      const isEnrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false
+      const supported = hasHw && isEnrolled
+      setBiometricSupported(supported)
+      if (!supported) {
+        setBiometricEnabled(false)
+        setBiometricEmail(null)
+        return
+      }
+      const [optOut, rawVault] = await Promise.all([
+        AsyncStorage.getItem(BIO_OPT_OUT_KEY),
+        SecureStore.getItemAsync(BIO_VAULT_KEY),
+      ])
+      if (optOut === "1" || !rawVault) {
+        setBiometricEnabled(false)
+        setBiometricEmail(null)
+        return
+      }
+      const vault = JSON.parse(rawVault) as BioVault
+      if (vault?.token && vault?.user?.email) {
+        setBiometricEnabled(true)
+        setBiometricEmail(vault.user.email)
+      } else {
+        setBiometricEnabled(false)
+        setBiometricEmail(null)
+      }
+    } catch {
+      setBiometricEnabled(false)
+      setBiometricEmail(null)
+    }
   }, [])
 
+  const saveBioVault = useCallback(async (nextToken: string, nextUser: MobileUser, nextPerms: PermissionMap) => {
+    try {
+      const hasHw = await LocalAuthentication.hasHardwareAsync()
+      const isEnrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false
+      const optOut = await AsyncStorage.getItem(BIO_OPT_OUT_KEY)
+      if (!hasHw || !isEnrolled || optOut === "1") return
+      const payload: BioVault = { token: nextToken, user: nextUser, permissions: nextPerms }
+      await SecureStore.setItemAsync(BIO_VAULT_KEY, JSON.stringify(payload))
+      setBiometricEnabled(true)
+      setBiometricEmail(nextUser.email)
+    } catch {
+      // ignore hardware keystore failure
+    }
+  }, [])
+
+  const persistSession = useCallback(
+    async (nextToken: string, nextUser: MobileUser, nextPerms: PermissionMap) => {
+      const nextPermsJson = JSON.stringify(nextPerms || {})
+      permsJsonRef.current = nextPermsJson
+      tokenRef.current = nextToken
+      setToken(nextToken)
+      setUser(nextUser)
+      setPermissions(nextPerms)
+      await Promise.all([
+        SecureStore.setItemAsync(TOKEN_STORE_KEY, nextToken),
+        AsyncStorage.setItem(USER_STORE_KEY, JSON.stringify(nextUser)),
+        AsyncStorage.setItem(PERMS_STORE_KEY, nextPermsJson),
+        saveBioVault(nextToken, nextUser, nextPerms),
+      ])
+    },
+    [saveBioVault],
+  )
+
   const logout = useCallback(async () => {
+    tokenRef.current = null
+    permsJsonRef.current = "{}"
     setToken(null)
     setUser(null)
     setPermissions({})
@@ -65,27 +144,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       AsyncStorage.removeItem(USER_STORE_KEY),
       AsyncStorage.removeItem(PERMS_STORE_KEY),
     ])
-  }, [])
+    await syncBioState()
+  }, [syncBioState])
 
   const authFetch = useCallback(
     async (path: string, init?: RequestInit) => {
       const url = path.startsWith("http") ? path : `${apiBaseUrl}${path}`
       const headers = new Headers(init?.headers || {})
-      if (token && !headers.has("Authorization")) {
-        headers.set("Authorization", `Bearer ${token}`)
+      const activeToken = tokenRef.current
+      if (activeToken && !headers.has("Authorization")) {
+        headers.set("Authorization", `Bearer ${activeToken}`)
       }
       if (!headers.has("Content-Type") && init?.body && typeof init.body === "string") {
         headers.set("Content-Type", "application/json")
       }
       return fetch(url, { ...init, headers })
     },
-    [apiBaseUrl, token],
+    [apiBaseUrl],
   )
 
   const refreshPermissions = useCallback(async () => {
-    if (!token) return
+    const activeToken = tokenRef.current
+    if (!activeToken) return
     const res = await fetch(`${apiBaseUrl}/api/auth/permissions`, {
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { Authorization: `Bearer ${activeToken}` },
       cache: "no-store",
     })
     if (res.status === 401) {
@@ -95,10 +177,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (!res.ok) return
     const data = (await res.json()) as { permissions?: PermissionMap }
     if (data.permissions) {
-      setPermissions(data.permissions)
-      await AsyncStorage.setItem(PERMS_STORE_KEY, JSON.stringify(data.permissions))
+      const nextJson = JSON.stringify(data.permissions)
+      if (nextJson !== permsJsonRef.current) {
+        permsJsonRef.current = nextJson
+        setPermissions(data.permissions)
+        await AsyncStorage.setItem(PERMS_STORE_KEY, nextJson)
+      }
     }
-  }, [apiBaseUrl, logout, token])
+  }, [apiBaseUrl, logout])
 
   useEffect(() => {
     void (async () => {
@@ -109,19 +195,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           AsyncStorage.getItem(PERMS_STORE_KEY),
         ])
         if (savedToken && savedUser) {
+          tokenRef.current = savedToken
           setToken(savedToken)
           setUser(JSON.parse(savedUser) as MobileUser)
           if (savedPerms) {
+            permsJsonRef.current = savedPerms
             setPermissions(JSON.parse(savedPerms) as PermissionMap)
           }
         }
+        await syncBioState()
       } catch {
         // ignore corrupted cache
       } finally {
         setHydrating(false)
       }
     })()
-  }, [])
+  }, [syncBioState])
 
   useEffect(() => {
     if (token) {
@@ -177,6 +266,77 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [apiBaseUrl, persistSession],
   )
 
+  const loginWithBiometrics = useCallback(async () => {
+    const hasHw = await LocalAuthentication.hasHardwareAsync()
+    const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false
+    if (!hasHw || !enrolled) {
+      throw new Error("Biometric authentication is not set up on this device.")
+    }
+    const rawVault = await SecureStore.getItemAsync(BIO_VAULT_KEY)
+    if (!rawVault) {
+      throw new Error("Sign in once with Password or OTP first to save Biometric Sign-In.")
+    }
+    const vault = JSON.parse(rawVault) as BioVault
+    const authRes = await LocalAuthentication.authenticateAsync({
+      promptMessage: `Sign in as ${vault.user?.email || "TailorHub User"}`,
+      cancelLabel: "Cancel",
+      fallbackLabel: "Use Device Passcode",
+      disableDeviceFallback: false,
+    })
+    if (!authRes.success) {
+      throw new Error(authRes.error === "user_cancel" ? "Biometric sign-in cancelled." : "Biometric verification failed.")
+    }
+
+    // Validate token live against server
+    const check = await fetch(`${apiBaseUrl}/api/auth/permissions`, {
+      headers: { Authorization: `Bearer ${vault.token}` },
+      cache: "no-store",
+    })
+    if (check.status === 401) {
+      await SecureStore.deleteItemAsync(BIO_VAULT_KEY)
+      setBiometricEnabled(false)
+      setBiometricEmail(null)
+      throw new Error("Saved biometric session expired. Please sign in once with Password or OTP.")
+    }
+    let freshPerms = vault.permissions || {}
+    if (check.ok) {
+      const parsed = (await check.json().catch(() => ({}))) as { permissions?: PermissionMap }
+      if (parsed.permissions) freshPerms = parsed.permissions
+    }
+    await persistSession(vault.token, vault.user, freshPerms)
+  }, [apiBaseUrl, persistSession])
+
+  const toggleBiometrics = useCallback(
+    async (enable: boolean): Promise<boolean> => {
+      if (!enable) {
+        await AsyncStorage.setItem(BIO_OPT_OUT_KEY, "1")
+        await SecureStore.deleteItemAsync(BIO_VAULT_KEY)
+        setBiometricEnabled(false)
+        setBiometricEmail(null)
+        return false
+      }
+      const hasHw = await LocalAuthentication.hasHardwareAsync()
+      const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false
+      if (!hasHw || !enrolled) return false
+
+      const verify = await LocalAuthentication.authenticateAsync({
+        promptMessage: "Enable Biometric Sign-In for TailorHub",
+        cancelLabel: "Cancel",
+      })
+      if (!verify.success) return false
+
+      await AsyncStorage.removeItem(BIO_OPT_OUT_KEY)
+      if (tokenRef.current && user) {
+        const payload: BioVault = { token: tokenRef.current, user, permissions }
+        await SecureStore.setItemAsync(BIO_VAULT_KEY, JSON.stringify(payload))
+        setBiometricEnabled(true)
+        setBiometricEmail(user.email)
+      }
+      return true
+    },
+    [permissions, user],
+  )
+
   const signupCustomer = useCallback(
     async (payload: { name: string; email: string; phone: string; dateOfBirth: string }) => {
       const res = await fetch(`${apiBaseUrl}/api/auth/signup`, {
@@ -184,13 +344,23 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
-      const data = await res.json().catch(() => ({}))
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string
+        message?: string
+        token?: string | null
+        user?: MobileUser
+        permissions?: PermissionMap
+      }
       if (!res.ok) {
         throw new Error(data.error || "Signup failed.")
       }
-      return data.message || "Account created! Sign in with your email OTP."
+      if (data.token && data.user) {
+        await persistSession(data.token, data.user, data.permissions || {})
+        return { message: data.message || "Account created! Welcome to TailorHub.", autoSignedIn: true }
+      }
+      return { message: data.message || "Account created! Sign in with your email OTP.", autoSignedIn: false }
     },
-    [apiBaseUrl],
+    [apiBaseUrl, persistSession],
   )
 
   const can = useCallback(
@@ -215,9 +385,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         token,
         permissions,
         hydrating,
+        biometricSupported,
+        biometricEnabled,
+        biometricEmail,
         loginWithPassword,
         requestLoginOtp,
         loginWithOtp,
+        loginWithBiometrics,
+        toggleBiometrics,
         signupCustomer,
         refreshPermissions,
         logout,

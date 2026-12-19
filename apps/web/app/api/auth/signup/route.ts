@@ -2,6 +2,11 @@ import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { generateSystemPasswordHash } from "@/lib/auth-utils"
 import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
+import { issuePasskeyLoginToken } from "@/lib/passkey-login-store"
+import { getAuthSecret } from "@/lib/auth-secret"
+import { signMobileToken } from "@/lib/mobile-auth"
+import { getEffectivePermissionsForUser } from "@/lib/permissions"
+import { getDashboardByRole, ROLE_LABELS } from "@/lib/role-routes"
 
 export async function POST(request: NextRequest) {
   try {
@@ -35,7 +40,7 @@ export async function POST(request: NextRequest) {
     const user = await db.user.create({
       data: {
         email: normalizedEmail,
-        name,
+        name: String(name).trim(),
         password: hashedPassword,
         phone: normalizeIndianPhone(phone),
         role: "CUSTOMER",
@@ -43,14 +48,42 @@ export async function POST(request: NextRequest) {
       },
     })
 
+    const secret = getAuthSecret()
+    const [loginToken, mobileToken, permissions] = await Promise.all([
+      Promise.resolve(issuePasskeyLoginToken({ userId: user.id, email: user.email })),
+      secret
+        ? signMobileToken(
+            {
+              id: user.id,
+              email: user.email,
+              name: user.name,
+              role: "CUSTOMER",
+              tenantId: user.tenantId || null,
+              image: user.profileImage || null,
+            },
+            secret,
+          )
+        : Promise.resolve(null),
+      getEffectivePermissionsForUser(user.id, "CUSTOMER"),
+    ])
+
     return NextResponse.json(
       {
-        message: "User created successfully",
+        message: "Account created! Signing you in...",
+        loginToken,
+        token: mobileToken,
+        permissions,
         user: {
           id: user.id,
           email: user.email,
           name: user.name,
           role: user.role,
+          roleLabel: ROLE_LABELS.CUSTOMER,
+          dashboardRoute: getDashboardByRole("CUSTOMER"),
+          phone: user.phone,
+          profileImage: user.profileImage,
+          tenantId: user.tenantId,
+          tenantName: null,
         },
       },
       { status: 201 },

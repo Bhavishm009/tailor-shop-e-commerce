@@ -164,14 +164,6 @@ export const MODULE_LABELS: Record<string, string> = {
   slip_tailor: "Tailor Slip",
 }
 
-export const DEMO_ACCOUNTS: Array<{ role: string; email: string; password: string }> = [
-  { role: "Admin", email: "admin@tailorhub.com", password: "Admin@123" },
-  { role: "Accountant", email: "accountant@tailorhub.com", password: "Accountant@123" },
-  { role: "Customer Care", email: "care@tailorhub.com", password: "Care@123" },
-  { role: "Tailor", email: "tailor1@tailorhub.com", password: "Tailor@123" },
-  { role: "Customer", email: "customer1@example.com", password: "Customer@123" },
-]
-
 export function getResolvedRoleNavItems(
   role: AppRole,
   permissions: PermissionMap,

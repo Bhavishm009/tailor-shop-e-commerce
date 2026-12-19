@@ -82,7 +82,29 @@ export function RolePeopleAndPermissionsPanel({
   const canDeletePerson = ctx.can("users", "delete") || (section === "roles" && ctx.can("roles_permissions", "delete"))
   const canEditMatrix = ctx.can("roles_permissions", "edit")
 
-  const loadPeopleOrPerms = useCallback(async () => {
+  const loadPeopleOrPerms = useCallback(async (force = true) => {
+    const cacheKey = `people:${section}`
+    if (!force) {
+      if (section === "permissions") {
+        const cachedPerms = ctx.getCache<{
+          modules: Array<{ key: string; label: string }>
+          matrix: Record<AppRole, Record<string, PermissionFlags>> | null
+        }>(cacheKey)
+        if (cachedPerms) {
+          setPermModules(cachedPerms.modules)
+          setPermMatrix(cachedPerms.matrix)
+          setLoading(false)
+          return
+        }
+      } else {
+        const cachedRows = ctx.getCache<StaffOrCustomer[]>(cacheKey)
+        if (cachedRows) {
+          setRows(cachedRows)
+          setLoading(false)
+          return
+        }
+      }
+    }
     setLoading(true)
     try {
       if (section === "permissions") {
@@ -92,8 +114,10 @@ export function RolePeopleAndPermissionsPanel({
           modules?: Array<{ key: string; label: string }>
           matrix?: Record<AppRole, Record<string, PermissionFlags>>
         }
-        setPermModules(data.modules || [])
-        setPermMatrix(data.matrix || null)
+        const payload = { modules: data.modules || [], matrix: data.matrix || null }
+        ctx.setCache(cacheKey, payload)
+        setPermModules(payload.modules)
+        setPermMatrix(payload.matrix)
         return
       }
       const endpoint = section === "users" ? "/api/admin/users" : "/api/admin/roles"
@@ -103,7 +127,9 @@ export function RolePeopleAndPermissionsPanel({
         return
       }
       const data = (await res.json()) as StaffOrCustomer[] | { users?: StaffOrCustomer[] }
-      setRows(Array.isArray(data) ? data : data.users || [])
+      const list = Array.isArray(data) ? data : data.users || []
+      ctx.setCache(cacheKey, list)
+      setRows(list)
     } catch {
       setRows([])
     } finally {
@@ -118,7 +144,7 @@ export function RolePeopleAndPermissionsPanel({
     setSelectedIds([])
     setEditingId(null)
     setSubView("list")
-    void loadPeopleOrPerms()
+    void loadPeopleOrPerms(false)
   }, [loadPeopleOrPerms, section])
 
   const openPersonDetail = async (person: StaffOrCustomer) => {

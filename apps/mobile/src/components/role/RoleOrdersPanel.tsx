@@ -111,7 +111,16 @@ export function RoleOrdersPanel({
   const [tailors, setTailors] = useState<EligibleTailor[]>([])
   const [acting, setActing] = useState(false)
 
-  const loadList = useCallback(async () => {
+  const loadList = useCallback(async (force = true) => {
+    const cacheKey = `orders:${mode}:${ctx.role}`
+    if (!force) {
+      const cached = ctx.getCache<OrderRecord[]>(cacheKey)
+      if (cached) {
+        setRows(cached)
+        setLoading(false)
+        return
+      }
+    }
     setLoading(true)
     try {
       const endpoint = isCustom
@@ -133,17 +142,18 @@ export function RoleOrdersPanel({
       }
       const data = (await res.json()) as OrderRecord[] | { orders?: OrderRecord[]; items?: OrderRecord[] }
       const list = Array.isArray(data) ? data : data.orders || data.items || []
+      ctx.setCache(cacheKey, list)
       setRows(list)
     } catch {
       setRows([])
     } finally {
       setLoading(false)
     }
-  }, [ctx, isCustom, isTailor])
+  }, [ctx, isCustom, isTailor, mode])
 
   useEffect(() => {
     setSelected(null)
-    void loadList()
+    void loadList(false)
   }, [loadList, mode])
 
   const openOrderDetail = async (row: OrderRecord) => {

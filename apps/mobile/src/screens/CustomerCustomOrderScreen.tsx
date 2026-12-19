@@ -12,17 +12,17 @@ import {
 import { Check, CheckCircle2, MapPin, Ruler } from "lucide-react-native"
 import { ProductImage } from "../components/ProductImage"
 import type {
-  AddressItem,
   FabricOptionItem,
-  MeasurementItem,
   StitchingServiceItem,
 } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
 import { useStoreData } from "../context/StoreDataContext"
+import { useCustomerData } from "../context/CustomerDataContext"
 import { useGuestDrafts } from "../context/GuestDraftContext"
 import { CustomerHeader } from "../components/CustomerHeader"
-import { ContactPickerButton } from "../components/ContactPickerButton"
+import { AddressMapPickerModal } from "../components/AddressMapPickerModal"
+import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
 import { UnderlineInput } from "../components/UnderlineInput"
 
 export function CustomerCustomOrderScreen({
@@ -41,12 +41,10 @@ export function CustomerCustomOrderScreen({
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
   const { services, fabrics, loading: storeLoading } = useStoreData()
+  const { addresses, measurements, refreshCustomerData } = useCustomerData()
   const { guestAddress, saveGuestAddress, queuePendingCustomOrder } = useGuestDrafts()
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
-  const [measurements, setMeasurements] = useState<MeasurementItem[]>([])
-  const [addresses, setAddresses] = useState<AddressItem[]>([])
-
   const [selectedService, setSelectedService] = useState<StitchingServiceItem | null>(null)
   const [fabricMode, setFabricMode] = useState<"WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC">("WITH_SHOP_FABRIC")
   const [selectedFabric, setSelectedFabric] = useState<FabricOptionItem | null>(null)
@@ -57,6 +55,8 @@ export function CustomerCustomOrderScreen({
   const [garmentLength, setGarmentLength] = useState("29")
   const [notes, setNotes] = useState("")
   const [selectedAddressId, setSelectedAddressId] = useState("")
+  const [addrSheetOpen, setAddrSheetOpen] = useState(false)
+  const [mapModalVisible, setMapModalVisible] = useState(false)
   const [contactName, setContactName] = useState(guestAddress?.contactName || "")
   const [contactPhone, setContactPhone] = useState(guestAddress?.contactPhone || "")
   const [street, setStreet] = useState(guestAddress?.street || "")
@@ -77,40 +77,18 @@ export function CustomerCustomOrderScreen({
     }
   }, [fabrics, initialServiceKey, services])
 
-  const loadUserProfiles = useCallback(async () => {
-    if (!user) {
-      setMeasurements([])
-      setAddresses([])
-      return
+  useEffect(() => {
+    if (measurements.length > 0 && !selectedMeasurementId) {
+      setSelectedMeasurementId(measurements[0].id)
     }
-    try {
-      const [measRes, addrRes] = await Promise.all([
-        authFetch("/api/measurements"),
-        authFetch("/api/account/addresses"),
-      ])
-      if (measRes.ok) {
-        const m = (await measRes.json()) as MeasurementItem[]
-        if (Array.isArray(m)) {
-          setMeasurements(m)
-          if (m[0]) setSelectedMeasurementId(m[0].id)
-        }
-      }
-      if (addrRes.ok) {
-        const a = (await addrRes.json()) as AddressItem[]
-        if (Array.isArray(a)) {
-          setAddresses(a)
-          const def = a.find((x) => x.isDefault) || a[0]
-          if (def) setSelectedAddressId(def.id)
-        }
-      }
-    } catch {
-      // ignore offline
-    }
-  }, [authFetch, user])
+  }, [measurements, selectedMeasurementId])
 
   useEffect(() => {
-    void loadUserProfiles()
-  }, [loadUserProfiles])
+    if (addresses.length > 0 && !addresses.some((a) => a.id === selectedAddressId)) {
+      const def = addresses.find((x) => x.isDefault) || addresses[0]
+      if (def) setSelectedAddressId(def.id)
+    }
+  }, [addresses, selectedAddressId])
 
   useEffect(() => {
     if (!user && guestAddress) {
@@ -231,6 +209,7 @@ export function CustomerCustomOrderScreen({
         return
       }
       setSuccess("Custom tailoring order booked!")
+      void refreshCustomerData(true)
       onOrderCreated()
     } finally {
       setSubmitting(false)
@@ -246,6 +225,51 @@ export function CustomerCustomOrderScreen({
       style={{ flex: 1, backgroundColor: tokens.background }}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
+      <AddressMapPickerModal
+        visible={mapModalVisible}
+        onClose={() => setMapModalVisible(false)}
+        onConfirm={(picked) => {
+          setStreet(picked.street)
+          if (picked.city) setCity(picked.city)
+          if (picked.state) setStateName(picked.state)
+          if (picked.postalCode) setPostalCode(picked.postalCode)
+        }}
+      />
+
+      <SwipeableBottomSheet visible={addrSheetOpen} onClose={() => setAddrSheetOpen(false)}>
+        <View style={{ gap: 10 }}>
+          <Text style={{ fontSize: 16, fontWeight: "700", color: tokens.foreground }}>Select Delivery Address</Text>
+          {addresses.map((addr) => {
+            const active = addr.id === selectedAddressId
+            return (
+              <Pressable
+                key={addr.id}
+                onPress={() => {
+                  setSelectedAddressId(addr.id)
+                  setAddrSheetOpen(false)
+                }}
+                style={[
+                  styles.selectCard,
+                  {
+                    backgroundColor: active ? tokens.sidebarAccent : tokens.background,
+                    borderColor: active ? tokens.accent : tokens.border,
+                    borderRadius: tokens.radius,
+                  },
+                ]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{addr.street}</Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    {addr.city}, {addr.state} {addr.postalCode}
+                  </Text>
+                </View>
+                {active ? <CheckCircle2 size={16} color={tokens.accent} /> : null}
+              </Pressable>
+            )
+          })}
+        </View>
+      </SwipeableBottomSheet>
+
       <CustomerHeader
         title="Custom Tailoring Studio"
         subtitle="Select garment, fabric & measurements"
@@ -537,39 +561,48 @@ export function CustomerCustomOrderScreen({
             {user && addresses.length > 0 ? (
               <View style={{ gap: 8 }}>
                 <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Delivery Address</Text>
-                {addresses.map((addr) => {
-                  const selected = addr.id === selectedAddressId
+                {(() => {
+                  const chosen = addresses.find((a) => a.id === selectedAddressId) || addresses[0]
                   return (
-                    <Pressable
-                      key={addr.id}
-                      onPress={() => setSelectedAddressId(addr.id)}
+                    <View
                       style={[
                         styles.selectCard,
                         {
-                          backgroundColor: tokens.card,
-                          borderColor: selected ? tokens.accent : tokens.border,
+                          backgroundColor: tokens.sidebarAccent,
+                          borderColor: tokens.accent,
                           borderRadius: tokens.radius,
                         },
                       ]}
                     >
                       <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{addr.street}</Text>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{chosen.street}</Text>
                         <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                          {addr.city}, {addr.state} {addr.postalCode}
+                          {chosen.city}, {chosen.state} {chosen.postalCode}
                         </Text>
                       </View>
-                      {selected ? <CheckCircle2 size={16} color={tokens.accent} /> : null}
-                    </Pressable>
+                      {addresses.length > 1 ? (
+                        <Pressable onPress={() => setAddrSheetOpen(true)}>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Change</Text>
+                        </Pressable>
+                      ) : (
+                        <CheckCircle2 size={16} color={tokens.accent} />
+                      )}
+                    </View>
                   )
-                })}
+                })()}
               </View>
             ) : (
               <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 10 }]}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                  <MapPin size={15} color={tokens.accent} />
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                    {user ? "Delivery Address" : "Pickup & Delivery Details (Saved Locally)"}
-                  </Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                    <MapPin size={15} color={tokens.accent} />
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                      {user ? "Delivery Address" : "Pickup & Delivery Details"}
+                    </Text>
+                  </View>
+                  <Pressable onPress={() => setMapModalVisible(true)}>
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Pick on Map</Text>
+                  </Pressable>
                 </View>
                 <UnderlineInput label="Contact Name" value={contactName} onChangeText={setContactName} placeholder="Your full name" />
                 <UnderlineInput
@@ -578,14 +611,6 @@ export function CustomerCustomOrderScreen({
                   onChangeText={setContactPhone}
                   placeholder="9876543210"
                   keyboardType="phone-pad"
-                  rightElement={
-                    <ContactPickerButton
-                      onSelectContact={(picked) => {
-                        setContactPhone(picked.phone)
-                        if (!contactName && picked.name) setContactName(picked.name)
-                      }}
-                    />
-                  }
                 />
                 <UnderlineInput label="Street Address" value={street} onChangeText={setStreet} placeholder="House / Flat / Street" />
                 <View style={{ flexDirection: "row", gap: 10 }}>
