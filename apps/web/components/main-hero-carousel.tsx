@@ -5,6 +5,7 @@ import Image from "next/image"
 import Link from "next/link"
 import { ArrowRight, ChevronLeft, ChevronRight, Sparkles } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import seedMedia from "@/lib/seed-media-urls.json"
 
 const HERO_SLIDES = [
   {
@@ -16,7 +17,7 @@ const HERO_SLIDES = [
     primaryCta: { label: "Shop Offers & Catalog", href: "/products" },
     secondaryCta: { label: "Book Custom Stitching", href: "/custom-stitching" },
     highlights: ["Free Shipping Rs. 1,999+", "7-Day Turnaround", "100% Fit Support"],
-    image: "/banners/offer-atelier.jpg",
+    image: seedMedia.banners["offer-atelier"],
     imageAlt: "TailorHub boutique rack of linen shirts and tailored blazers",
   },
   {
@@ -28,7 +29,7 @@ const HERO_SLIDES = [
     primaryCta: { label: "Start Custom Order", href: "/custom-stitching" },
     secondaryCta: { label: "Explore Features", href: "/features" },
     highlights: ["50+ Curated Fabrics", "Saved Fit Profiles", "Live Tailor Chat"],
-    image: "/banners/custom-studio.jpg",
+    image: seedMedia.banners["custom-studio"],
     imageAlt: "Bespoke tailor worktable with fabric rolls, brass shears, and measuring tape",
   },
   {
@@ -40,7 +41,7 @@ const HERO_SLIDES = [
     primaryCta: { label: "Browse Ready-Made", href: "/products" },
     secondaryCta: { label: "Download Android App", href: "/api/app-release/download" },
     highlights: ["Transparent Pricing", "Live Stock Updates", "Wishlist & Quick Bag"],
-    image: "/banners/signature-collection.jpg",
+    image: seedMedia.banners["signature-collection"],
     imageAlt: "Curated folded luxury apparel beside a tailored jacket",
   },
 ]

@@ -1,18 +1,42 @@
 "use client"
 
 import Link from "next/link"
-import { useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useSession } from "next-auth/react"
+import { Scissors } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { useI18n } from "@/components/i18n-provider"
 
+type ServicePreview = {
+  id: string
+  key: string
+  name: string
+  category: string
+  image?: string | null
+  customerPrice: number
+}
+
 export default function CustomStitchingPage() {
   const { data: session } = useSession()
   const { dictionary } = useI18n()
   const role = session?.user?.role
+  const [services, setServices] = useState<ServicePreview[]>([])
+
+  useEffect(() => {
+    let mounted = true
+    fetch("/api/stitching-services", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((data) => {
+        if (mounted && Array.isArray(data)) setServices(data)
+      })
+      .catch(() => {})
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const bookingHref = useMemo(() => {
     if (!session?.user) return "/login?callbackUrl=%2Fcustomer%2Forders%2Fcustom"
@@ -87,6 +111,55 @@ export default function CustomStitchingPage() {
             <p className="text-sm leading-relaxed text-muted-foreground">{dictionary.customStitching.step3Desc}</p>
           </Card>
         </div>
+
+        {services.length > 0 ? (
+          <div className="space-y-4">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-accent">Atelier Catalog</p>
+                <h2 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">Available Tailoring Services</h2>
+              </div>
+              <Button variant="outline" asChild size="sm">
+                <Link href={bookingHref}>{bookingLabel}</Link>
+              </Button>
+            </div>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {services.map((svc) => {
+                const serviceHref =
+                  !session?.user
+                    ? `/login?callbackUrl=${encodeURIComponent(`/customer/orders/custom?service=${svc.key}`)}`
+                    : role === "CUSTOMER"
+                      ? `/customer/orders/custom?service=${encodeURIComponent(svc.key)}`
+                      : bookingHref
+                return (
+                  <Link
+                    key={svc.id}
+                    href={serviceHref}
+                    className="group flex items-center gap-4 rounded-2xl border border-border/80 bg-card p-3.5 transition-all hover:border-accent/50 hover:shadow-sm"
+                  >
+                    <div className="flex aspect-[3/4] w-20 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border/60 bg-secondary/40">
+                      {svc.image ? (
+                        <img
+                          src={svc.image}
+                          alt={svc.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                        />
+                      ) : (
+                        <Scissors className="h-5 w-5 text-muted-foreground" />
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{svc.category}</p>
+                      <h3 className="truncate text-base font-semibold text-foreground">{svc.name}</h3>
+                      <p className="text-sm font-bold text-accent">Rs. {svc.customerPrice.toLocaleString("en-IN")}</p>
+                    </div>
+                  </Link>
+                )
+              })}
+            </div>
+          </div>
+        ) : null}
 
         <Card className="space-y-4 bg-secondary/35 p-6 sm:p-8">
           <h3 className="text-2xl font-semibold">{dictionary.customStitching.readyTitle}</h3>

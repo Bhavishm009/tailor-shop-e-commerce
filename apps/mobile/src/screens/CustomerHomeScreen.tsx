@@ -341,8 +341,19 @@ export function CustomerHomeScreen({
                     { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius },
                   ]}
                 >
-                  <View style={[styles.serviceIconBox, { backgroundColor: tokens.sidebarAccent }]}>
-                    <Scissors size={16} color={tokens.sidebarAccentForeground} />
+                  <View
+                    style={[
+                      styles.serviceThumbBox,
+                      { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                    ]}
+                  >
+                    {svc.image ? (
+                      <ProductImage image={svc.image} iconSize={18} />
+                    ) : (
+                      <View style={[styles.serviceIconBox, { backgroundColor: tokens.sidebarAccent }]}>
+                        <Scissors size={18} color={tokens.sidebarAccentForeground} />
+                      </View>
+                    )}
                   </View>
                   <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase" }} numberOfLines={1}>
                     {svc.category}
@@ -680,18 +691,25 @@ const styles = StyleSheet.create({
     paddingRight: 8,
   },
   servicePillCard: {
-    width: 165,
+    width: 170,
     borderWidth: 1,
-    padding: 12,
+    padding: 10,
     gap: 5,
   },
-  serviceIconBox: {
-    width: 32,
-    height: 32,
-    borderRadius: 9,
+  serviceThumbBox: {
+    width: "100%",
+    height: 150,
+    overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",
     marginBottom: 4,
+  },
+  serviceIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
   },
   carouselCard: {
     width: 210,

@@ -44,6 +44,7 @@ type StitchingService = {
   key: string
   category: string
   name: string
+  image?: string | null
   measurementType?: string | null
   measurementGuideImage?: string | null
   measurementFields?: MeasurementField[] | null
@@ -58,6 +59,7 @@ type ServiceFormState = {
   id: string
   category: string
   name: string
+  image: string
   measurementType: string
   measurementGuideImage: string
   measurementFields: Array<{ clientId: string; key: string; label: string; unit?: string; image?: string | null }>
@@ -78,6 +80,7 @@ const initialForm: ServiceFormState = {
   id: "",
   category: "",
   name: "",
+  image: "",
   measurementType: "CUSTOM",
   measurementGuideImage: "",
   measurementFields: [{ clientId: createClientId(), key: "measurement_1", label: "", unit: "in", image: null }],
@@ -112,9 +115,11 @@ export default function AdminStitchingServicesPage() {
   const [panelOpen, setPanelOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [uploadingImage, setUploadingImage] = useState(false)
+  const [uploadingServiceImage, setUploadingServiceImage] = useState(false)
   const [uploadingFieldIndex, setUploadingFieldIndex] = useState<number | null>(null)
   const [form, setForm] = useState<ServiceFormState>(initialForm)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const serviceImageInputRef = useRef<HTMLInputElement | null>(null)
 
   const loadServices = async () => {
     try {
@@ -170,6 +175,7 @@ export default function AdminStitchingServicesPage() {
       id: service.id,
       category: service.category,
       name: service.name,
+      image: service.image || "",
       measurementType: service.measurementType || "CUSTOM",
       measurementGuideImage: service.measurementGuideImage || "",
       measurementFields: fields,
@@ -224,6 +230,23 @@ export default function AdminStitchingServicesPage() {
         measurementFields: next,
       }
     })
+  }
+
+  const handleServiceImageUpload = async (file: File) => {
+    if (!isValidImageFile(file)) {
+      setError("Service cover image must be JPG/PNG/WebP/GIF and less than 10MB.")
+      return
+    }
+    setUploadingServiceImage(true)
+    setError("")
+    try {
+      const uploaded = await uploadFile(file, "/tailorhub/stitching-services/covers")
+      setForm((prev) => ({ ...prev, image: uploaded.url }))
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : "Failed to upload service image.")
+    } finally {
+      setUploadingServiceImage(false)
+    }
   }
 
   const handleGuideImageUpload = async (file: File) => {
@@ -289,6 +312,7 @@ export default function AdminStitchingServicesPage() {
       const payload = {
         category: form.category,
         name: form.name,
+        image: form.image.trim() || null,
         measurementType: form.measurementType,
         measurementGuideImage: form.measurementGuideImage || null,
         measurementFields,
@@ -482,6 +506,42 @@ export default function AdminStitchingServicesPage() {
               <div className="space-y-1">
                 <label htmlFor="service-cutter-rate" className="text-sm font-medium">Cutter Rate</label>
                 <Input id="service-cutter-rate" value={form.cutterRate} onChange={(e) => setForm((prev) => ({ ...prev, cutterRate: e.target.value }))} type="number" min="0" step="0.01" placeholder="Cutter rate (optional)" />
+              </div>
+            </div>
+
+            <div className="rounded-md border bg-muted/10 p-3 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-medium">Service Showcase Image (ImageKit)</p>
+                <Button type="button" variant="outline" size="sm" onClick={() => serviceImageInputRef.current?.click()} disabled={uploadingServiceImage}>
+                  {uploadingServiceImage ? <><Spinner className="mr-2" />Uploading...</> : <><Upload className="mr-2 h-4 w-4" />Upload Image</>}
+                </Button>
+                <input
+                  ref={serviceImageInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    e.target.value = ""
+                    if (file) void handleServiceImageUpload(file)
+                  }}
+                />
+              </div>
+              <div className="flex items-center gap-3">
+                {form.image ? (
+                  <img
+                    src={form.image}
+                    alt={form.name || "Service preview"}
+                    className="h-16 w-12 shrink-0 rounded border object-cover bg-background"
+                  />
+                ) : null}
+                <Input
+                  id="service-cover-image-url"
+                  className="bg-background"
+                  value={form.image}
+                  onChange={(e) => setForm((prev) => ({ ...prev, image: e.target.value }))}
+                  placeholder="https://ik.imagekit.io/..."
+                />
               </div>
             </div>
 

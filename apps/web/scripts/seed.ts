@@ -17,6 +17,7 @@ import { db } from "@/lib/db"
 import { hashPassword } from "@/lib/auth-utils"
 import { CLOTH_OPTIONS } from "@/lib/cloth-options"
 import { ensureDefaultPermissions } from "@/lib/permissions"
+import seedMedia from "@/lib/seed-media-urls.json"
 
 type MasterRecord = {
   id: string
@@ -92,7 +93,7 @@ async function seedFabricOptions() {
       buyRatePerMeter: item.buyRatePerMeter,
       sellRatePerMeter: item.sellRatePerMeter,
       stockMeters: item.stockMeters + index * 10,
-      image: item.image || "/banners/custom-studio.jpg",
+      image: item.image || seedMedia.banners["custom-studio"],
       description: item.description || "Seeded fabric option",
       isActive: true,
     })),
@@ -384,18 +385,22 @@ async function seedUsers() {
 
 function resolveSeedProductImage(categoryName: string): string {
   const key = categoryName.toLowerCase()
-  if (key.includes("kurta") || key.includes("ethnic")) return "/products/kurta.jpg"
-  if (key.includes("blazer") || key.includes("jacket")) return "/products/blazer.jpg"
-  if (key.includes("trouser") || key.includes("pant") || key.includes("jean")) return "/products/trousers.jpg"
-  if (key.includes("dress") || key.includes("saree")) return "/products/dress.jpg"
-  if (key.includes("lehenga")) return "/products/lehenga.jpg"
-  return "/products/shirt.jpg"
+  if (key.includes("kurta") || key.includes("ethnic")) return seedMedia.products.kurta
+  if (key.includes("blazer")) return seedMedia.products.blazer
+  if (key.includes("jacket")) return seedMedia.products.jacket
+  if (key.includes("jean")) return seedMedia.products.jeans
+  if (key.includes("trouser") || key.includes("pant")) return seedMedia.products.trousers
+  if (key.includes("saree")) return seedMedia.products.saree
+  if (key.includes("dress")) return seedMedia.products.dress
+  if (key.includes("lehenga")) return seedMedia.products.lehenga
+  if (key.includes("blouse")) return seedMedia.products.blouse
+  return seedMedia.products.shirt
 }
 
 async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
   const products: Product[] = []
 
-  for (let i = 1; i <= 20; i += 1) {
+  for (let i = 1; i <= 30; i += 1) {
     const category = pick(masters.categories, i)
     const subcategory = pick(masters.subcategories, i)
     const clothType = pick(masters.clothTypes, i)
@@ -472,9 +477,9 @@ async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
   }
 
   const blogBanners = [
-    "/banners/offer-atelier.jpg",
-    "/banners/custom-studio.jpg",
-    "/banners/signature-collection.jpg",
+    seedMedia.banners["offer-atelier"],
+    seedMedia.banners["custom-studio"],
+    seedMedia.banners["signature-collection"],
   ]
   const blogPosts: BlogPost[] = []
   for (let i = 1; i <= 10; i += 1) {
@@ -505,16 +510,16 @@ async function seedCommerce(
   products: Awaited<ReturnType<typeof seedCatalog>>["products"],
 ) {
   const serviceCatalog = [
-    { name: "Bespoke Formal Shirt", category: "Men", type: "SHIRT", price: 650, tailor: 280, cutter: 120 },
-    { name: "Slim-Fit Formal Trousers", category: "Men", type: "PANT", price: 750, tailor: 320, cutter: 140 },
-    { name: "Classic 2-Piece Blazer", category: "Men", type: "SHIRT", price: 3200, tailor: 1400, cutter: 550 },
-    { name: "Tailored Kurta Pajama", category: "Men", type: "KURTA", price: 1250, tailor: 540, cutter: 220 },
-    { name: "Designer Bridal Blouse", category: "Women", type: "BLOUSE", price: 1450, tailor: 680, cutter: 260 },
-    { name: "Pleated Palazzo & Kurta", category: "Women", type: "SALWAR", price: 1350, tailor: 590, cutter: 240 },
-    { name: "Mandarin Collar Nehru Jacket", category: "Men", type: "SHIRT", price: 1850, tailor: 820, cutter: 320 },
-    { name: "Bandhgala Jodhpuri Suit", category: "Men", type: "SHIRT", price: 4200, tailor: 1850, cutter: 700 },
-    { name: "Tailored Linen Casual Shirt", category: "Men", type: "SHIRT", price: 600, tailor: 260, cutter: 110 },
-    { name: "Custom Chinos & Belt Fit", category: "Men", type: "PANT", price: 720, tailor: 300, cutter: 130 },
+    { name: "Bespoke Formal Shirt", category: "Men", type: "SHIRT", price: 650, tailor: 280, cutter: 120, image: seedMedia.products.shirt },
+    { name: "Slim-Fit Formal Trousers", category: "Men", type: "PANT", price: 750, tailor: 320, cutter: 140, image: seedMedia.products.trousers },
+    { name: "Classic 2-Piece Blazer", category: "Men", type: "SHIRT", price: 3200, tailor: 1400, cutter: 550, image: seedMedia.products.blazer },
+    { name: "Tailored Kurta Pajama", category: "Men", type: "KURTA", price: 1250, tailor: 540, cutter: 220, image: seedMedia.products.kurta },
+    { name: "Designer Bridal Blouse", category: "Women", type: "BLOUSE", price: 1450, tailor: 680, cutter: 260, image: seedMedia.products.blouse },
+    { name: "Pleated Palazzo & Kurta", category: "Women", type: "SALWAR", price: 1350, tailor: 590, cutter: 240, image: seedMedia.products.dress },
+    { name: "Mandarin Collar Nehru Jacket", category: "Men", type: "SHIRT", price: 1850, tailor: 820, cutter: 320, image: seedMedia.products.jacket },
+    { name: "Bandhgala Jodhpuri Suit", category: "Men", type: "SHIRT", price: 4200, tailor: 1850, cutter: 700, image: seedMedia.products.blazer },
+    { name: "Tailored Linen Casual Shirt", category: "Men", type: "SHIRT", price: 600, tailor: 260, cutter: 110, image: seedMedia.products.shirt },
+    { name: "Custom Bridal Lehenga Choli", category: "Women", type: "BLOUSE", price: 3400, tailor: 1650, cutter: 420, image: seedMedia.products.lehenga },
   ]
 
   const services = []
@@ -525,6 +530,7 @@ async function seedCommerce(
         key: slugify(item.name),
         category: item.category,
         name: item.name,
+        image: item.image,
         measurementType: item.type,
         measurementFields:
           item.type === "SHIRT" || item.type === "KURTA" || item.type === "BLOUSE"
@@ -631,7 +637,7 @@ async function seedCommerce(
         clothName: i % 2 === 0 ? pick(CLOTH_OPTIONS, i).name : null,
         clothPrice: i % 2 === 0 ? 400 : 0,
         stitchingPrice: service.customerPrice,
-        fabricImage: "/banners/custom-studio.jpg",
+        fabricImage: seedMedia.banners["custom-studio"],
         serviceKey: service.key,
         stitchingService: service.name,
         price: service.customerPrice + (i % 2 === 0 ? 400 : 0),

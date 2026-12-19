@@ -8,6 +8,7 @@ import {
   View,
 } from "react-native"
 import { Check, CheckCircle2, Ruler, Scissors } from "lucide-react-native"
+import { ProductImage } from "../components/ProductImage"
 import type {
   AddressItem,
   FabricOptionItem,
@@ -259,6 +260,14 @@ export function CustomerCustomOrderScreen({
                       },
                     ]}
                   >
+                    <View
+                      style={[
+                        styles.thumbBox,
+                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                      ]}
+                    >
+                      <ProductImage image={svc.image} iconSize={16} />
+                    </View>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>{svc.name}</Text>
                       <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>{svc.category}</Text>
@@ -330,6 +339,14 @@ export function CustomerCustomOrderScreen({
                       },
                     ]}
                   >
+                    <View
+                      style={[
+                        styles.thumbBox,
+                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                      ]}
+                    >
+                      <ProductImage image={fab.image} iconSize={16} />
+                    </View>
                     <View style={{ flex: 1 }}>
                       <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>{fab.name}</Text>
                       <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
@@ -536,10 +553,17 @@ const styles = StyleSheet.create({
   },
   selectCard: {
     borderWidth: 1,
-    padding: 13,
+    padding: 11,
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  thumbBox: {
+    width: 48,
+    height: 60,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   modeBtn: {
     flex: 1,

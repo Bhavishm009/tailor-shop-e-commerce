@@ -211,6 +211,7 @@ model StitchingService {
   measurementType String? @default("GENERIC")
   measurementFields Json?
   measurementGuideImage String?
+  image         String?
   customerPrice Float
   tailorRate    Float
   cutterRate    Float    @default(0)

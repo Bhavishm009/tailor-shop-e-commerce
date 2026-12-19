@@ -40,6 +40,7 @@ export async function GET() {
           ...(isStaff ? { tailorRate: service.tailorRate, cutterRate: service.cutterRate } : {}),
           measurementType,
           measurementFields: customFields.length > 0 ? customFields : getMeasurementPreset(measurementType).fields,
+          image: service.image || null,
           measurementGuideImage: service.measurementGuideImage || null,
         }
       }),

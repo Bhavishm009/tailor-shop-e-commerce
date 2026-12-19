@@ -21,6 +21,7 @@ export type StitchingServiceItem = {
   key: string
   name: string
   category: string
+  image?: string | null
   customerPrice: number
   measurementType?: string | null
   measurementFields?: Array<{ key: string; label: string; unit?: string }>

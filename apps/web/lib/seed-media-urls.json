@@ -1,0 +1,19 @@
+{
+  "products": {
+    "shirt": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/shirt_J14Jh8tzc.jpg",
+    "kurta": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/kurta_3j3ea_I_d.jpg",
+    "blazer": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/blazer_oqfOEesi9H.jpg",
+    "trousers": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/trousers_AlHDzdS-N.jpg",
+    "dress": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/dress_YkYCo9t1qw.jpg",
+    "lehenga": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/lehenga_y54tU8Xuw.jpg",
+    "saree": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/saree_RavsadNuB.jpg",
+    "jacket": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/jacket_PvDeLaq1ju.jpg",
+    "jeans": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/jeans_hOppGvqIj.jpg",
+    "blouse": "https://ik.imagekit.io/fofqaymw9/tailorhub/products/blouse_reXvTQ_Ovg.jpg"
+  },
+  "banners": {
+    "offer-atelier": "https://ik.imagekit.io/fofqaymw9/tailorhub/banners/offer-atelier_lUTHo04rIt.jpg",
+    "custom-studio": "https://ik.imagekit.io/fofqaymw9/tailorhub/banners/custom-studio_Nn_lGoQyr.jpg",
+    "signature-collection": "https://ik.imagekit.io/fofqaymw9/tailorhub/banners/signature-collection_QhDj8Gn19.jpg"
+  }
+}

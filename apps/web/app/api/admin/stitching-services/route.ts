@@ -82,6 +82,7 @@ export async function POST(request: Request) {
       category?: string
       key?: string
       measurementType?: string
+      image?: string | null
       measurementGuideImage?: string | null
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
@@ -117,6 +118,7 @@ export async function POST(request: Request) {
         category,
         key,
         measurementType,
+        image: typeof body.image === "string" ? body.image.trim() || null : null,
         measurementGuideImage: body.measurementGuideImage || null,
         measurementFields,
         customerPrice,

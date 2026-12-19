@@ -106,12 +106,13 @@ export default async function Home() {
       .findMany({
         where: { isActive: true },
         orderBy: [{ category: "asc" }, { name: "asc" }],
-        take: 6,
+        take: 9,
         select: {
           id: true,
           key: true,
           name: true,
           category: true,
+          image: true,
           customerPrice: true,
         },
       })
@@ -245,17 +246,29 @@ export default async function Home() {
               <Link
                 key={svc.id}
                 href={`/customer/orders/custom?service=${encodeURIComponent(svc.key)}`}
-                className="th-card-hover flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-card p-4 transition-all hover:border-accent/50 hover:shadow-sm"
+                className="th-card-hover group flex items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3.5 transition-all hover:border-accent/50 hover:shadow-sm"
               >
-                <div className="min-w-0">
+                <div className="relative flex aspect-[3/4] w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-secondary/40">
+                  {svc.image ? (
+                    <img
+                      src={svc.image}
+                      alt={svc.name}
+                      loading="lazy"
+                      className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <Scissors className="h-5 w-5 text-muted-foreground" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
                   <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                     {svc.category}
                   </p>
                   <p className="truncate font-semibold text-foreground">{svc.name}</p>
+                  <p className="mt-1 text-sm font-bold text-accent">
+                    Rs. {svc.customerPrice.toLocaleString("en-IN")}
+                  </p>
                 </div>
-                <span className="shrink-0 text-sm font-bold text-accent">
-                  Rs. {svc.customerPrice.toLocaleString("en-IN")}
-                </span>
               </Link>
             ))}
           </div>

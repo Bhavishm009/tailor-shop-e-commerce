@@ -58,6 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       category?: string
       key?: string
       measurementType?: string
+      image?: string | null
       measurementGuideImage?: string | null
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
@@ -83,6 +84,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           body.measurementType && MEASUREMENT_TYPES.includes(body.measurementType as (typeof MEASUREMENT_TYPES)[number])
             ? body.measurementType
             : existing.measurementType || "CUSTOM",
+        image:
+          typeof body.image === "string"
+            ? body.image.trim() || null
+            : existing.image,
         measurementGuideImage:
           typeof body.measurementGuideImage === "string"
             ? body.measurementGuideImage.trim() || null

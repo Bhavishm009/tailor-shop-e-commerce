@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.6",
-  "versionCode": 8,
+  "versionName": "1.1.7",
+  "versionCode": 9,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Updated API URL to tailor-shop-e-commerce.bhavishm009.workers.dev",
+  "releaseNotes": "Forkrail API URL, ImageKit products & stitching services with images",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T12:45:18.581Z"
+  "updatedAt": "2026-12-19T13:45:49.759Z"
 }
