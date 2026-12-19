@@ -12,6 +12,7 @@ import {
 import { UserPlus } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
+import { ContactPickerButton } from "../components/ContactPickerButton"
 import { UnderlineInput } from "../components/UnderlineInput"
 
 export function SignupScreen({
@@ -60,9 +61,9 @@ export function SignupScreen({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: 120 }]} keyboardShouldPersistTaps="handled">
         <View
           style={[
             styles.card,
@@ -115,6 +116,14 @@ export function SignupScreen({
             onChangeText={setPhone}
             placeholder="9876543210"
             keyboardType="phone-pad"
+            rightElement={
+              <ContactPickerButton
+                onSelectContact={(picked) => {
+                  setPhone(picked.phone)
+                  if (!name && picked.name) setName(picked.name)
+                }}
+              />
+            }
           />
 
           <UnderlineInput

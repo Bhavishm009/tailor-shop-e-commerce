@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import {
   isValidCustomTransition,
   isValidEcommerceTransition,
@@ -31,9 +31,6 @@ const customStatuses: StitchingOrderStatus[] = [
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { response } = await requireRole("ADMIN")
-    if (response) return response
-
     const { id } = await params
     const body = (await request.json()) as {
       source?: "READY_MADE" | "CUSTOM"
@@ -43,6 +40,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!body.source || !body.status) {
       return NextResponse.json({ error: "Invalid source or status" }, { status: 400 })
     }
+
+    const { response } = await requirePermission(
+      body.source === "READY_MADE" ? "ready_made_orders" : "custom_orders",
+      "edit",
+    )
+    if (response) return response
 
     if (body.source === "READY_MADE") {
       if (!readyMadeStatuses.includes(body.status as EcommerceOrderStatus)) {

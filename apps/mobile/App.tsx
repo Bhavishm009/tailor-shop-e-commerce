@@ -7,17 +7,21 @@ import { Download, Home, Scissors, ShoppingBag, Store, User } from "lucide-react
 import { MobileThemeProvider, useMobileTheme } from "./src/context/ThemeContext"
 import { AuthProvider, useAuth } from "./src/context/AuthContext"
 import { CartWishlistProvider, useCartWishlist } from "./src/context/CartWishlistContext"
+import { GuestDraftProvider } from "./src/context/GuestDraftContext"
 import {
   NotificationAndUpdateProvider,
   useNotificationsAndUpdate,
 } from "./src/context/NotificationAndUpdateContext"
+import { StoreDataProvider } from "./src/context/StoreDataContext"
+import type { ProductItem } from "./src/types/ecommerce"
 import { CustomerHomeScreen } from "./src/screens/CustomerHomeScreen"
 import { CustomerShopScreen } from "./src/screens/CustomerShopScreen"
 import { CustomerCustomOrderScreen } from "./src/screens/CustomerCustomOrderScreen"
 import { CustomerBagScreen } from "./src/screens/CustomerBagScreen"
 import { CustomerAccountScreen } from "./src/screens/CustomerAccountScreen"
+import { ProductDetailsScreen } from "./src/screens/ProductDetailsScreen"
 import { RoleDashboardScreen } from "./src/screens/RoleDashboardScreen"
-import { AnimatedPressable, FadeSlideView } from "./src/components/Motion"
+import { AnimatedPressable } from "./src/components/Motion"
 
 type CustomerTab = "home" | "shop" | "custom" | "bag" | "account"
 
@@ -122,178 +126,251 @@ function AppShell() {
   const { cartCount } = useCartWishlist()
 
   const [tab, setTab] = useState<CustomerTab>("home")
+  const [visitedTabs, setVisitedTabs] = useState<Record<CustomerTab, boolean>>({
+    home: true,
+    shop: false,
+    custom: false,
+    bag: false,
+    account: false,
+  })
+  const [activeProductDetail, setActiveProductDetail] = useState<ProductItem | null>(null)
   const [shopCategory, setShopCategory] = useState("All")
   const [customServiceKey, setCustomServiceKey] = useState<string | undefined>(undefined)
   const [accountSection, setAccountSection] = useState<"orders" | "notifications">("orders")
   const [staffPreviewingStore, setStaffPreviewingStore] = useState(false)
 
+  const navigateTab = (next: CustomerTab) => {
+    setActiveProductDetail(null)
+    setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }))
+    setTab(next)
+  }
+
   const isStaff = Boolean(user && user.role !== "CUSTOMER")
 
   return (
-    <SafeAreaView
-      style={[styles.safeRoot, { backgroundColor: tokens.background }]}
-      edges={["top", "bottom"]}
+    <GuestDraftProvider
+      onSyncedOrderRedirect={() => {
+        setAccountSection("orders")
+        navigateTab("account")
+      }}
     >
-      <StatusBar style={isDark ? "light" : "dark"} />
-      <AppUpdateModal />
+      <SafeAreaView
+        style={[styles.safeRoot, { backgroundColor: tokens.background }]}
+        edges={["top", "bottom"]}
+      >
+        <StatusBar style={isDark ? "light" : "dark"} />
+        <AppUpdateModal />
 
-      {hydrating ? (
-        <View style={styles.loaderCenter}>
-          <ActivityIndicator size="large" color={tokens.accent} />
-        </View>
-      ) : isStaff && !staffPreviewingStore ? (
-        /* Admin, Tailor, Cutter, Accountant, Customer Care: Dedicated RoleShell (NO Customer Bottom Bar) */
-        <RoleDashboardScreen
-          onViewStorefront={() => setStaffPreviewingStore(true)}
-          onLoggedOut={() => {
-            setStaffPreviewingStore(false)
-            setTab("account")
-          }}
-        />
-      ) : (
-        /* Customer & Guest E-Commerce Experience + Stylish Floating 5-Tab Bottom Bar */
-        <View style={{ flex: 1 }}>
-          {isStaff && staffPreviewingStore ? (
-            <Pressable
-              onPress={() => setStaffPreviewingStore(false)}
-              style={[styles.returnStaffBanner, { backgroundColor: tokens.primary }]}
-            >
-              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>
-                Return to {user?.roleLabel} Console
-              </Text>
-            </Pressable>
-          ) : null}
-
-          <FadeSlideView triggerKey={tab} style={{ flex: 1 }} distance={8} duration={210}>
-            {tab === "home" ? (
-              <CustomerHomeScreen
-                onGoShop={(cat) => {
-                  setShopCategory(cat || "All")
-                  setTab("shop")
-                }}
-                onGoCustom={(serviceKey) => {
-                  setCustomServiceKey(serviceKey)
-                  setTab("custom")
-                }}
-                onGoBag={() => setTab("bag")}
-                onGoNotifications={() => {
-                  setAccountSection("notifications")
-                  setTab("account")
-                }}
-              />
-            ) : tab === "shop" ? (
-              <CustomerShopScreen initialCategory={shopCategory} onGoBag={() => setTab("bag")} />
-            ) : tab === "custom" ? (
-              <CustomerCustomOrderScreen
-                initialServiceKey={customServiceKey}
-                onRequireLogin={() => {
-                  setAccountSection("orders")
-                  setTab("account")
-                }}
-                onOrderCreated={() => {
-                  setAccountSection("orders")
-                  setTab("account")
-                }}
-              />
-            ) : tab === "bag" ? (
-              <CustomerBagScreen
-                onRequireLogin={() => {
-                  setAccountSection("orders")
-                  setTab("account")
-                }}
-                onOrderPlaced={() => {
-                  setAccountSection("orders")
-                  setTab("account")
-                }}
-                onGoShop={() => setTab("shop")}
-              />
-            ) : (
-              <CustomerAccountScreen initialSection={accountSection} />
-            )}
-          </FadeSlideView>
-
-          {/* Frosted Glass Floating Pill Bottom Bar (ONLY for Customers & Guests) */}
-          {!isStaff ? (
-            <View pointerEvents="box-none" style={styles.floatingDockWrap}>
-              <View
-                style={[
-                  styles.glassShell,
-                  {
-                    borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.75)",
-                  },
-                ]}
+        {hydrating ? (
+          <View style={styles.loaderCenter}>
+            <ActivityIndicator size="large" color={tokens.accent} />
+          </View>
+        ) : isStaff && !staffPreviewingStore ? (
+          /* Admin, Tailor, Cutter, Accountant, Customer Care, Manager: Dedicated RoleShell keyed by user & role */
+          <RoleDashboardScreen
+            key={`${user?.id}:${user?.role}`}
+            onViewStorefront={() => setStaffPreviewingStore(true)}
+            onLoggedOut={() => {
+              setStaffPreviewingStore(false)
+              setAccountSection("orders")
+              navigateTab("account")
+            }}
+          />
+        ) : (
+          /* Customer & Guest E-Commerce Experience + Keep-Alive Tabs + Dedicated Product Details + Floating 5-Tab Bottom Bar */
+          <View style={{ flex: 1 }}>
+            {isStaff && staffPreviewingStore ? (
+              <Pressable
+                onPress={() => setStaffPreviewingStore(false)}
+                style={[styles.returnStaffBanner, { backgroundColor: tokens.primary }]}
               >
-                <BlurView
-                  intensity={isDark ? 70 : 90}
-                  tint={isDark ? "dark" : "light"}
-                  experimentalBlurMethod="dimezisBlurView"
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>
+                  Return to {user?.roleLabel} Console
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <View style={{ flex: 1 }}>
+              {activeProductDetail ? (
+                <ProductDetailsScreen
+                  product={activeProductDetail}
+                  onBack={() => setActiveProductDetail(null)}
+                  onGoBag={() => navigateTab("bag")}
+                  onGoSearch={() => navigateTab("shop")}
+                  onGoNotifications={() => {
+                    setAccountSection("notifications")
+                    navigateTab("account")
+                  }}
+                />
+              ) : null}
+
+              <View style={{ flex: 1, display: !activeProductDetail && tab === "home" ? "flex" : "none" }}>
+                <CustomerHomeScreen
+                  onGoShop={(cat) => {
+                    setShopCategory(cat || "All")
+                    navigateTab("shop")
+                  }}
+                  onGoCustom={(serviceKey) => {
+                    setCustomServiceKey(serviceKey)
+                    navigateTab("custom")
+                  }}
+                  onGoBag={() => navigateTab("bag")}
+                  onGoNotifications={() => {
+                    setAccountSection("notifications")
+                    navigateTab("account")
+                  }}
+                  onOpenProduct={(p) => setActiveProductDetail(p)}
+                />
+              </View>
+
+              {visitedTabs.shop ? (
+                <View style={{ flex: 1, display: !activeProductDetail && tab === "shop" ? "flex" : "none" }}>
+                  <CustomerShopScreen
+                    initialCategory={shopCategory}
+                    onOpenProduct={(p) => setActiveProductDetail(p)}
+                    onGoNotifications={() => {
+                      setAccountSection("notifications")
+                      navigateTab("account")
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {visitedTabs.custom ? (
+                <View style={{ flex: 1, display: !activeProductDetail && tab === "custom" ? "flex" : "none" }}>
+                  <CustomerCustomOrderScreen
+                    initialServiceKey={customServiceKey}
+                    onRequireLogin={() => {
+                      setAccountSection("orders")
+                      navigateTab("account")
+                    }}
+                    onOrderCreated={() => {
+                      setAccountSection("orders")
+                      navigateTab("account")
+                    }}
+                    onGoShop={() => navigateTab("shop")}
+                    onGoNotifications={() => {
+                      setAccountSection("notifications")
+                      navigateTab("account")
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {visitedTabs.bag ? (
+                <View style={{ flex: 1, display: !activeProductDetail && tab === "bag" ? "flex" : "none" }}>
+                  <CustomerBagScreen
+                    onRequireLogin={() => {
+                      setAccountSection("orders")
+                      navigateTab("account")
+                    }}
+                    onOrderPlaced={() => {
+                      setAccountSection("orders")
+                      navigateTab("account")
+                    }}
+                    onGoShop={() => navigateTab("shop")}
+                    onGoNotifications={() => {
+                      setAccountSection("notifications")
+                      navigateTab("account")
+                    }}
+                  />
+                </View>
+              ) : null}
+
+              {visitedTabs.account ? (
+                <View style={{ flex: 1, display: !activeProductDetail && tab === "account" ? "flex" : "none" }}>
+                  <CustomerAccountScreen
+                    key={`${user?.id || "guest"}:${user?.role || "guest"}`}
+                    initialSection={accountSection}
+                    onGoShop={() => navigateTab("shop")}
+                  />
+                </View>
+              ) : null}
+            </View>
+
+            {/* Frosted Glass Floating Pill Bottom Bar (Consistent across Customer Tabs & Product Details) */}
+            {!isStaff || staffPreviewingStore ? (
+              <View pointerEvents="box-none" style={styles.floatingDockWrap}>
+                <View
                   style={[
-                    styles.floatingDock,
+                    styles.glassShell,
                     {
-                      backgroundColor: isDark ? "rgba(18,18,22,0.72)" : "rgba(255,255,255,0.68)",
+                      borderColor: isDark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.75)",
                     },
                   ]}
                 >
-                  {[
-                    { key: "home" as const, label: "Home", icon: Home },
-                    { key: "shop" as const, label: "Shop", icon: Store },
-                    { key: "custom" as const, label: "Custom", icon: Scissors },
-                    { key: "bag" as const, label: "Bag", icon: ShoppingBag, badge: cartCount },
-                    { key: "account" as const, label: user ? "Account" : "Sign In", icon: User },
-                  ].map((item) => {
-                    const Icon = item.icon
-                    const active = tab === item.key
+                  <BlurView
+                    intensity={isDark ? 70 : 90}
+                    tint={isDark ? "dark" : "light"}
+                    experimentalBlurMethod="dimezisBlurView"
+                    style={[
+                      styles.floatingDock,
+                      {
+                        backgroundColor: isDark ? "rgba(18,18,22,0.72)" : "rgba(255,255,255,0.68)",
+                      },
+                    ]}
+                  >
+                    {[
+                      { key: "home" as const, label: "Home", icon: Home },
+                      { key: "shop" as const, label: "Shop", icon: Store },
+                      { key: "custom" as const, label: "Custom", icon: Scissors },
+                      { key: "bag" as const, label: "Bag", icon: ShoppingBag, badge: cartCount },
+                      { key: "account" as const, label: user ? "Account" : "Sign In", icon: User },
+                    ].map((item) => {
+                      const Icon = item.icon
+                      const active = !activeProductDetail && tab === item.key
 
-                    return (
-                      <AnimatedPressable
-                        key={item.key}
-                        scaleTo={0.92}
-                        onPress={() => {
-                          if (item.key === "account") setAccountSection("orders")
-                          setTab(item.key)
-                        }}
-                        style={[
-                          styles.dockTab,
-                          active && {
-                            backgroundColor: isDark
-                              ? "rgba(229,169,124,0.18)"
-                              : "rgba(179,91,40,0.13)",
-                            borderRadius: 20,
-                          },
-                        ]}
-                      >
-                        <View>
-                          <Icon
-                            size={18}
-                            color={active ? tokens.sidebarAccentForeground : tokens.mutedForeground}
-                          />
-                          {typeof item.badge === "number" && item.badge > 0 ? (
-                            <View style={[styles.cartBadge, { backgroundColor: tokens.accent }]}>
-                              <Text style={{ fontSize: 9, fontWeight: "700", color: tokens.accentForeground }}>
-                                {item.badge > 99 ? "99+" : item.badge}
-                              </Text>
-                            </View>
-                          ) : null}
-                        </View>
-                        <Text
-                          style={{
-                            fontSize: 10,
-                            fontWeight: active ? "700" : "500",
-                            color: active ? tokens.sidebarAccentForeground : tokens.mutedForeground,
+                      return (
+                        <AnimatedPressable
+                          key={item.key}
+                          scaleTo={0.92}
+                          onPress={() => {
+                            if (item.key === "account") setAccountSection("orders")
+                            navigateTab(item.key)
                           }}
+                          style={[
+                            styles.dockTab,
+                            active && {
+                              backgroundColor: isDark
+                                ? "rgba(229,169,124,0.18)"
+                                : "rgba(179,91,40,0.13)",
+                              borderRadius: 20,
+                            },
+                          ]}
                         >
-                          {item.label}
-                        </Text>
-                      </AnimatedPressable>
-                    )
-                  })}
-                </BlurView>
+                          <View>
+                            <Icon
+                              size={18}
+                              color={active ? tokens.sidebarAccentForeground : tokens.mutedForeground}
+                            />
+                            {typeof item.badge === "number" && item.badge > 0 ? (
+                              <View style={[styles.cartBadge, { backgroundColor: tokens.accent }]}>
+                                <Text style={{ fontSize: 9, fontWeight: "700", color: tokens.accentForeground }}>
+                                  {item.badge > 99 ? "99+" : item.badge}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <Text
+                            style={{
+                              fontSize: 10,
+                              fontWeight: active ? "700" : "500",
+                              color: active ? tokens.sidebarAccentForeground : tokens.mutedForeground,
+                            }}
+                          >
+                            {item.label}
+                          </Text>
+                        </AnimatedPressable>
+                      )
+                    })}
+                  </BlurView>
+                </View>
               </View>
-            </View>
-          ) : null}
-        </View>
-      )}
-    </SafeAreaView>
+            ) : null}
+          </View>
+        )}
+      </SafeAreaView>
+    </GuestDraftProvider>
   )
 }
 
@@ -302,11 +379,13 @@ export default function App() {
     <SafeAreaProvider>
       <MobileThemeProvider>
         <AuthProvider>
-          <CartWishlistProvider>
-            <NotificationAndUpdateProvider>
-              <AppShell />
-            </NotificationAndUpdateProvider>
-          </CartWishlistProvider>
+          <StoreDataProvider>
+            <CartWishlistProvider>
+              <NotificationAndUpdateProvider>
+                <AppShell />
+              </NotificationAndUpdateProvider>
+            </CartWishlistProvider>
+          </StoreDataProvider>
         </AuthProvider>
       </MobileThemeProvider>
     </SafeAreaProvider>

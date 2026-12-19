@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import { revalidatePath } from "next/cache"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import {
   DEFAULT_SITE_APPEARANCE,
   sanitizeAppearanceInput,
@@ -9,7 +9,7 @@ import {
 import { getSiteAppearance } from "@/lib/appearance-server"
 
 export async function GET() {
-  const { response } = await requireRole("ADMIN")
+  const { response } = await requirePermission("settings", "view")
   if (response) return response
 
   const appearance = await getSiteAppearance()
@@ -17,7 +17,7 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
-  const { response } = await requireRole("ADMIN")
+  const { response } = await requirePermission("settings", "edit")
   if (response) return response
 
   try {

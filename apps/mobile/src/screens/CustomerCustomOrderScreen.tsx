@@ -1,13 +1,15 @@
 import React, { useCallback, useEffect, useState } from "react"
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from "react-native"
-import { Check, CheckCircle2, Ruler, Scissors } from "lucide-react-native"
+import { Check, CheckCircle2, MapPin, Ruler } from "lucide-react-native"
 import { ProductImage } from "../components/ProductImage"
 import type {
   AddressItem,
@@ -17,26 +19,33 @@ import type {
 } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
+import { useStoreData } from "../context/StoreDataContext"
+import { useGuestDrafts } from "../context/GuestDraftContext"
+import { CustomerHeader } from "../components/CustomerHeader"
+import { ContactPickerButton } from "../components/ContactPickerButton"
 import { UnderlineInput } from "../components/UnderlineInput"
 
 export function CustomerCustomOrderScreen({
   initialServiceKey,
   onRequireLogin,
   onOrderCreated,
+  onGoShop,
+  onGoNotifications,
 }: {
   initialServiceKey?: string
   onRequireLogin: () => void
   onOrderCreated: () => void
+  onGoShop: () => void
+  onGoNotifications: () => void
 }) {
-  const { tokens, apiBaseUrl } = useMobileTheme()
+  const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
+  const { services, fabrics, loading: storeLoading } = useStoreData()
+  const { guestAddress, saveGuestAddress, queuePendingCustomOrder } = useGuestDrafts()
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
-  const [services, setServices] = useState<StitchingServiceItem[]>([])
-  const [fabrics, setFabrics] = useState<FabricOptionItem[]>([])
   const [measurements, setMeasurements] = useState<MeasurementItem[]>([])
   const [addresses, setAddresses] = useState<AddressItem[]>([])
-  const [loading, setLoading] = useState(true)
 
   const [selectedService, setSelectedService] = useState<StitchingServiceItem | null>(null)
   const [fabricMode, setFabricMode] = useState<"WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC">("WITH_SHOP_FABRIC")
@@ -48,83 +57,145 @@ export function CustomerCustomOrderScreen({
   const [garmentLength, setGarmentLength] = useState("29")
   const [notes, setNotes] = useState("")
   const [selectedAddressId, setSelectedAddressId] = useState("")
+  const [contactName, setContactName] = useState(guestAddress?.contactName || "")
+  const [contactPhone, setContactPhone] = useState(guestAddress?.contactPhone || "")
+  const [street, setStreet] = useState(guestAddress?.street || "")
+  const [city, setCity] = useState(guestAddress?.city || "")
+  const [stateName, setStateName] = useState(guestAddress?.state || "")
+  const [postalCode, setPostalCode] = useState(guestAddress?.postalCode || "")
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
 
-  const loadWizardData = useCallback(async () => {
-    setLoading(true)
-    try {
-      const [svcRes, fabRes] = await Promise.all([
-        fetch(`${apiBaseUrl}/api/stitching-services`),
-        fetch(`${apiBaseUrl}/api/cloth-options`),
-      ])
-      if (svcRes.ok) {
-        const list = (await svcRes.json()) as StitchingServiceItem[]
-        if (Array.isArray(list) && list.length > 0) {
-          setServices(list)
-          const preferred = initialServiceKey ? list.find((s) => s.key === initialServiceKey) : undefined
-          setSelectedService((prev) => preferred || prev || list[0])
-        }
-      }
-      if (fabRes.ok) {
-        const list = (await fabRes.json()) as FabricOptionItem[]
-        if (Array.isArray(list) && list.length > 0) {
-          setFabrics(list)
-          setSelectedFabric((prev) => prev || list[0])
-        }
-      }
-
-      if (user) {
-        const [measRes, addrRes] = await Promise.all([
-          authFetch("/api/measurements"),
-          authFetch("/api/account/addresses"),
-        ])
-        if (measRes.ok) {
-          const m = (await measRes.json()) as MeasurementItem[]
-          if (Array.isArray(m)) {
-            setMeasurements(m)
-            if (m[0]) setSelectedMeasurementId(m[0].id)
-          }
-        }
-        if (addrRes.ok) {
-          const a = (await addrRes.json()) as AddressItem[]
-          if (Array.isArray(a)) {
-            setAddresses(a)
-            const def = a.find((x) => x.isDefault) || a[0]
-            if (def) setSelectedAddressId(def.id)
-          }
-        }
-      }
-    } finally {
-      setLoading(false)
+  useEffect(() => {
+    if (services.length > 0) {
+      const preferred = initialServiceKey ? services.find((s) => s.key === initialServiceKey) : undefined
+      setSelectedService((prev) => preferred || prev || services[0])
     }
-  }, [apiBaseUrl, authFetch, user])
+    if (fabrics.length > 0) {
+      setSelectedFabric((prev) => prev || fabrics[0])
+    }
+  }, [fabrics, initialServiceKey, services])
+
+  const loadUserProfiles = useCallback(async () => {
+    if (!user) {
+      setMeasurements([])
+      setAddresses([])
+      return
+    }
+    try {
+      const [measRes, addrRes] = await Promise.all([
+        authFetch("/api/measurements"),
+        authFetch("/api/account/addresses"),
+      ])
+      if (measRes.ok) {
+        const m = (await measRes.json()) as MeasurementItem[]
+        if (Array.isArray(m)) {
+          setMeasurements(m)
+          if (m[0]) setSelectedMeasurementId(m[0].id)
+        }
+      }
+      if (addrRes.ok) {
+        const a = (await addrRes.json()) as AddressItem[]
+        if (Array.isArray(a)) {
+          setAddresses(a)
+          const def = a.find((x) => x.isDefault) || a[0]
+          if (def) setSelectedAddressId(def.id)
+        }
+      }
+    } catch {
+      // ignore offline
+    }
+  }, [authFetch, user])
 
   useEffect(() => {
-    void loadWizardData()
-  }, [loadWizardData])
+    void loadUserProfiles()
+  }, [loadUserProfiles])
+
+  useEffect(() => {
+    if (!user && guestAddress) {
+      if (!contactName && guestAddress.contactName) setContactName(guestAddress.contactName)
+      if (!contactPhone && guestAddress.contactPhone) setContactPhone(guestAddress.contactPhone)
+      if (!street && guestAddress.street) setStreet(guestAddress.street)
+      if (!city && guestAddress.city) setCity(guestAddress.city)
+      if (!stateName && guestAddress.state) setStateName(guestAddress.state)
+      if (!postalCode && guestAddress.postalCode) setPostalCode(guestAddress.postalCode)
+    }
+  }, [city, contactName, contactPhone, guestAddress, postalCode, stateName, street, user])
+
+  const loading = storeLoading && services.length === 0
 
   const submitCustomOrder = async () => {
     setError("")
     setSuccess("")
-    if (!user) {
-      onRequireLogin()
-      return
-    }
     if (!selectedService) {
       setError("Please choose a garment service.")
       return
     }
 
-    const addr = addresses.find((a) => a.id === selectedAddressId) || addresses[0]
-    if (!addr) {
-      setError("Please add a delivery address in Account -> Saved Addresses first.")
+    if (!user) {
+      if (!street.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
+        setError("Fill your delivery street, city, state, and postal code first.")
+        return
+      }
+      const draftAddr = {
+        contactName: contactName.trim() || "Custom Client",
+        contactPhone: contactPhone.trim(),
+        street: street.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        postalCode: postalCode.trim(),
+        country: "India",
+      }
+      saveGuestAddress(draftAddr)
+      queuePendingCustomOrder({
+        serviceKey: selectedService.key,
+        serviceName: selectedService.name,
+        fabricMode,
+        clothType: fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : "COTTON",
+        fabricOptionId: fabricMode === "WITH_SHOP_FABRIC" ? selectedFabric?.id : undefined,
+        fabricMeters: fabricMode === "WITH_SHOP_FABRIC" ? 2.5 : undefined,
+        measurementName: `${selectedService.name} Custom Fit`,
+        measurementData: {
+          chest: Number(chest) || 40,
+          waist: Number(waist) || 33,
+          shoulder: Number(shoulder) || 17.5,
+          garmentLength: Number(garmentLength) || 29,
+        },
+        notes: notes.trim() || undefined,
+        address: draftAddr,
+        createdAt: Date.now(),
+      })
+      onRequireLogin()
+      return
+    }
+
+    const existingAddr = addresses.find((a) => a.id === selectedAddressId) || addresses[0]
+    if (!existingAddr && (!street.trim() || !city.trim() || !postalCode.trim())) {
+      setError("Enter a delivery address below first.")
       return
     }
 
     setSubmitting(true)
     try {
+      const addrPayload = existingAddr
+        ? {
+            addressLine1: existingAddr.street,
+            addressCity: existingAddr.city,
+            addressState: existingAddr.state,
+            addressPostalCode: existingAddr.postalCode,
+            addressCountry: existingAddr.country || "India",
+          }
+        : {
+            contactName: contactName.trim() || user.name,
+            contactPhone: contactPhone.trim() || user.phone || undefined,
+            addressLine1: street.trim(),
+            addressCity: city.trim(),
+            addressState: stateName.trim() || city.trim(),
+            addressPostalCode: postalCode.trim(),
+            addressCountry: "India",
+          }
+
       const payload = {
         items: [
           {
@@ -147,11 +218,7 @@ export function CustomerCustomOrderScreen({
             notes: notes.trim() || undefined,
           },
         ],
-        addressLine1: addr.street,
-        addressCity: addr.city,
-        addressState: addr.state,
-        addressPostalCode: addr.postalCode,
-        addressCountry: addr.country,
+        ...addrPayload,
       }
 
       const res = await authFetch("/api/stitching-orders", {
@@ -175,12 +242,17 @@ export function CustomerCustomOrderScreen({
   const estimatedTotal = (selectedService?.customerPrice || 0) + estimatedFabricCost
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: tokens.background }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <CustomerHeader
+        title="Custom Tailoring Studio"
+        subtitle="Select garment, fabric & measurements"
+        onGoSearch={onGoShop}
+        onGoNotifications={onGoNotifications}
+      />
       <View style={[styles.header, { borderBottomColor: tokens.border }]}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-          <Scissors size={18} color={tokens.accent} />
-          <Text style={[styles.title, { color: tokens.foreground }]}>Custom Tailoring Studio</Text>
-        </View>
 
         {/* 4-Step Wizard Indicator */}
         <View style={styles.stepRow}>
@@ -462,42 +534,71 @@ export function CustomerCustomOrderScreen({
               </Text>
             </View>
 
-            {user ? (
-              addresses.length > 0 ? (
-                <View style={{ gap: 8 }}>
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Delivery Address</Text>
-                  {addresses.map((addr) => {
-                    const selected = addr.id === selectedAddressId
-                    return (
-                      <Pressable
-                        key={addr.id}
-                        onPress={() => setSelectedAddressId(addr.id)}
-                        style={[
-                          styles.selectCard,
-                          {
-                            backgroundColor: tokens.card,
-                            borderColor: selected ? tokens.accent : tokens.border,
-                            borderRadius: tokens.radius,
-                          },
-                        ]}
-                      >
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{addr.street}</Text>
-                          <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                            {addr.city}, {addr.state} {addr.postalCode}
-                          </Text>
-                        </View>
-                        {selected ? <CheckCircle2 size={16} color={tokens.accent} /> : null}
-                      </Pressable>
-                    )
-                  })}
+            {user && addresses.length > 0 ? (
+              <View style={{ gap: 8 }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Delivery Address</Text>
+                {addresses.map((addr) => {
+                  const selected = addr.id === selectedAddressId
+                  return (
+                    <Pressable
+                      key={addr.id}
+                      onPress={() => setSelectedAddressId(addr.id)}
+                      style={[
+                        styles.selectCard,
+                        {
+                          backgroundColor: tokens.card,
+                          borderColor: selected ? tokens.accent : tokens.border,
+                          borderRadius: tokens.radius,
+                        },
+                      ]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>{addr.street}</Text>
+                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                          {addr.city}, {addr.state} {addr.postalCode}
+                        </Text>
+                      </View>
+                      {selected ? <CheckCircle2 size={16} color={tokens.accent} /> : null}
+                    </Pressable>
+                  )
+                })}
+              </View>
+            ) : (
+              <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 10 }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <MapPin size={15} color={tokens.accent} />
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                    {user ? "Delivery Address" : "Pickup & Delivery Details (Saved Locally)"}
+                  </Text>
                 </View>
-              ) : (
-                <Text style={{ fontSize: 12, color: tokens.destructive }}>
-                  No saved addresses found. Add an address inside Account -&gt; Saved Addresses.
-                </Text>
-              )
-            ) : null}
+                <UnderlineInput label="Contact Name" value={contactName} onChangeText={setContactName} placeholder="Your full name" />
+                <UnderlineInput
+                  label="Mobile Number"
+                  value={contactPhone}
+                  onChangeText={setContactPhone}
+                  placeholder="9876543210"
+                  keyboardType="phone-pad"
+                  rightElement={
+                    <ContactPickerButton
+                      onSelectContact={(picked) => {
+                        setContactPhone(picked.phone)
+                        if (!contactName && picked.name) setContactName(picked.name)
+                      }}
+                    />
+                  }
+                />
+                <UnderlineInput label="Street Address" value={street} onChangeText={setStreet} placeholder="House / Flat / Street" />
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="City" value={city} onChangeText={setCity} placeholder="City" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="State" value={stateName} onChangeText={setStateName} placeholder="State" />
+                  </View>
+                </View>
+                <UnderlineInput label="Postal Code" value={postalCode} onChangeText={setPostalCode} placeholder="560001" keyboardType="numeric" />
+              </View>
+            )}
 
             <Pressable
               disabled={submitting}
@@ -508,14 +609,14 @@ export function CustomerCustomOrderScreen({
                 <ActivityIndicator color={tokens.primaryForeground} />
               ) : (
                 <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-                  {user ? "Place Custom Tailoring Order" : "Sign In to Book Order"}
+                  {user ? "Place Custom Tailoring Order" : "Sign In & Book Order"}
                 </Text>
               )}
             </Pressable>
           </View>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 

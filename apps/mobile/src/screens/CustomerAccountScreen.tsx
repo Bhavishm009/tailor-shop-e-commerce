@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react"
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,12 +14,10 @@ import {
   Bell,
   LogOut,
   MapPin,
-  Moon,
   Package,
   Plus,
   RefreshCw,
   Ruler,
-  Sun,
   Trash2,
   User,
 } from "lucide-react-native"
@@ -30,6 +30,9 @@ import type {
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
+import { useGuestDrafts } from "../context/GuestDraftContext"
+import { CustomerHeader } from "../components/CustomerHeader"
+import { ContactPickerButton } from "../components/ContactPickerButton"
 import { LoginScreen } from "./LoginScreen"
 import { SignupScreen } from "./SignupScreen"
 import { UnderlineInput } from "../components/UnderlineInput"
@@ -41,11 +44,14 @@ const CUSTOM_STEPS = ["PENDING", "ASSIGNED", "STITCHING", "QC", "COMPLETED", "DE
 
 export function CustomerAccountScreen({
   initialSection = "orders",
+  onGoShop,
 }: {
   initialSection?: AccountSection
+  onGoShop: () => void
 }) {
-  const { tokens, isDark, toggleTheme } = useMobileTheme()
+  const { tokens } = useMobileTheme()
   const { user, logout, authFetch } = useAuth()
+  const { syncCompletedCount } = useGuestDrafts()
   const {
     notifications,
     unreadCount,
@@ -126,22 +132,31 @@ export function CustomerAccountScreen({
 
   useEffect(() => {
     void loadAccountData()
-  }, [loadAccountData])
+  }, [loadAccountData, syncCompletedCount])
 
   if (!user) {
-    return authScreen === "login" ? (
-      <LoginScreen
-        initialEmail={prefillEmail}
-        onGoSignup={() => setAuthScreen("signup")}
-        onSuccess={() => setSection("orders")}
-      />
-    ) : (
-      <SignupScreen
-        onGoLogin={(email) => {
-          if (email) setPrefillEmail(email)
-          setAuthScreen("login")
-        }}
-      />
+    return (
+      <View style={{ flex: 1, backgroundColor: tokens.background }}>
+        <CustomerHeader
+          title="Account & Sign In"
+          subtitle="Sign in or create an account"
+          onGoSearch={onGoShop}
+        />
+        {authScreen === "login" ? (
+          <LoginScreen
+            initialEmail={prefillEmail}
+            onGoSignup={() => setAuthScreen("signup")}
+            onSuccess={() => setSection("orders")}
+          />
+        ) : (
+          <SignupScreen
+            onGoLogin={(email) => {
+              if (email) setPrefillEmail(email)
+              setAuthScreen("login")
+            }}
+          />
+        )}
+      </View>
     )
   }
 
@@ -230,29 +245,17 @@ export function CustomerAccountScreen({
     .toUpperCase()
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      {/* Clean Customer Account Header */}
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: tokens.background }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <CustomerHeader
+        title={user.name}
+        subtitle={user.email}
+        onGoSearch={onGoShop}
+        onGoNotifications={() => setSection("notifications")}
+      />
       <View style={[styles.header, { borderBottomColor: tokens.border }]}>
-        <View style={styles.profileRow}>
-          <View style={[styles.avatar, { backgroundColor: tokens.sidebarAccent, borderColor: tokens.border }]}>
-            <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.sidebarAccentForeground }}>{initials}</Text>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-              {user.name}
-            </Text>
-            <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
-              {user.email}
-            </Text>
-          </View>
-          <Pressable
-            onPress={toggleTheme}
-            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
-          >
-            {isDark ? <Sun size={16} color={tokens.foreground} /> : <Moon size={16} color={tokens.foreground} />}
-          </Pressable>
-        </View>
-
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tabRow}>
           {[
             { key: "orders" as const, label: "Orders & Tracking", icon: Package },
@@ -497,7 +500,20 @@ export function CustomerAccountScreen({
               <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>Edit Profile</Text>
               {statusMsg ? <Text style={{ fontSize: 12, color: tokens.accent }}>{statusMsg}</Text> : null}
               <UnderlineInput label="Full Name" value={editName} onChangeText={setEditName} />
-              <UnderlineInput label="Mobile Number" value={editPhone} onChangeText={setEditPhone} keyboardType="phone-pad" />
+              <UnderlineInput
+                label="Mobile Number"
+                value={editPhone}
+                onChangeText={setEditPhone}
+                keyboardType="phone-pad"
+                rightElement={
+                  <ContactPickerButton
+                    onSelectContact={(picked) => {
+                      setEditPhone(picked.phone)
+                      if (!editName && picked.name) setEditName(picked.name)
+                    }}
+                  />
+                }
+              />
               <Pressable onPress={() => void saveProfile()} style={[styles.primaryBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Save Profile</Text>
               </Pressable>
@@ -530,7 +546,7 @@ export function CustomerAccountScreen({
           </View>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 

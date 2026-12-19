@@ -7,9 +7,10 @@ type Props = TextInputProps & {
   label?: string
   isPassword?: boolean
   errorText?: string
+  rightElement?: React.ReactNode
 }
 
-export function UnderlineInput({ label, isPassword = false, errorText, style, ...rest }: Props) {
+export function UnderlineInput({ label, isPassword = false, errorText, rightElement, style, ...rest }: Props) {
   const { tokens } = useMobileTheme()
   const [focused, setFocused] = useState(false)
   const [hidden, setHidden] = useState(isPassword)
@@ -55,6 +56,7 @@ export function UnderlineInput({ label, isPassword = false, errorText, style, ..
           style={[styles.input, { color: tokens.foreground, backgroundColor: "transparent" }, style]}
           {...rest}
         />
+        {rightElement ? <View style={{ marginLeft: 4 }}>{rightElement}</View> : null}
         {isPassword ? (
           <Pressable
             onPress={() => setHidden((prev) => !prev)}

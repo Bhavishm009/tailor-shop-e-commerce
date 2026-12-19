@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { runBirthdayNotificationsIfDue } from "@/lib/birthday-notifications"
 
@@ -196,7 +196,7 @@ export async function GET(request: Request) {
   try {
     await runBirthdayNotificationsIfDue()
 
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("dashboard", "view")
     if (response) return response
 
     const searchParams = new URL(request.url).searchParams

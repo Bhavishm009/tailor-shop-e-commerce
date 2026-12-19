@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.9",
-  "versionCode": 11,
+  "versionName": "1.1.10",
+  "versionCode": 12,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Separate Add/Edit/Detail pages, full role permissions, fixed Admin Dashboard & trend chart, removed Sync Data, bottom bar safe-area fixes",
+  "releaseNotes": "Consistent header & bottom bar, all-role permissions, keep-alive tabs, Product Details page, guest checkout & custom order sync, long-press multi-select, ImageKit upload & Contact Picker",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T14:19:03.655Z"
+  "updatedAt": "2026-12-19T15:51:38.387Z"
 }

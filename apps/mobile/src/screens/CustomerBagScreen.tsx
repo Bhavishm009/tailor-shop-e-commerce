@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from "react"
 import {
   ActivityIndicator,
-  Image,
+  KeyboardAvoidingView,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,6 +14,9 @@ import type { AddressItem } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
 import { useCartWishlist } from "../context/CartWishlistContext"
+import { useGuestDrafts } from "../context/GuestDraftContext"
+import { CustomerHeader } from "../components/CustomerHeader"
+import { ContactPickerButton } from "../components/ContactPickerButton"
 import { UnderlineInput } from "../components/UnderlineInput"
 import { ProductImage } from "../components/ProductImage"
 
@@ -20,13 +24,16 @@ export function CustomerBagScreen({
   onRequireLogin,
   onOrderPlaced,
   onGoShop,
+  onGoNotifications,
 }: {
   onRequireLogin: () => void
   onOrderPlaced: () => void
   onGoShop: () => void
+  onGoNotifications: () => void
 }) {
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
+  const { guestAddress, saveGuestAddress, queuePendingCheckout } = useGuestDrafts()
   const {
     cart,
     wishlist,
@@ -44,13 +51,26 @@ export function CustomerBagScreen({
   const [addresses, setAddresses] = useState<AddressItem[]>([])
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [showAddAddress, setShowAddAddress] = useState(false)
-  const [street, setStreet] = useState("")
-  const [city, setCity] = useState("")
-  const [stateName, setStateName] = useState("")
-  const [postalCode, setPostalCode] = useState("")
+  const [contactName, setContactName] = useState(guestAddress?.contactName || "")
+  const [contactPhone, setContactPhone] = useState(guestAddress?.contactPhone || "")
+  const [street, setStreet] = useState(guestAddress?.street || "")
+  const [city, setCity] = useState(guestAddress?.city || "")
+  const [stateName, setStateName] = useState(guestAddress?.state || "")
+  const [postalCode, setPostalCode] = useState(guestAddress?.postalCode || "")
   const [savingAddr, setSavingAddr] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!user && guestAddress) {
+      if (!contactName && guestAddress.contactName) setContactName(guestAddress.contactName)
+      if (!contactPhone && guestAddress.contactPhone) setContactPhone(guestAddress.contactPhone)
+      if (!street && guestAddress.street) setStreet(guestAddress.street)
+      if (!city && guestAddress.city) setCity(guestAddress.city)
+      if (!stateName && guestAddress.state) setStateName(guestAddress.state)
+      if (!postalCode && guestAddress.postalCode) setPostalCode(guestAddress.postalCode)
+    }
+  }, [city, contactName, contactPhone, guestAddress, postalCode, stateName, street, user])
 
   const shipping = subtotal >= 1999 || subtotal === 0 ? 0 : 99
   const tax = Math.round(subtotal * 0.05)
@@ -114,11 +134,33 @@ export function CustomerBagScreen({
 
   const placeOrder = async () => {
     setError("")
+    if (cart.length === 0) return
+
     if (!user) {
+      if (!street.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
+        setError("Fill your delivery street, city, state, and postal code first.")
+        return
+      }
+      const draftAddr = {
+        contactName: contactName.trim() || "Guest Shopper",
+        contactPhone: contactPhone.trim(),
+        street: street.trim(),
+        city: city.trim(),
+        state: stateName.trim(),
+        postalCode: postalCode.trim(),
+        country: "India",
+      }
+      saveGuestAddress(draftAddr)
+      queuePendingCheckout({
+        address: draftAddr,
+        items: cart.map((item) => ({ id: item.id, quantity: item.quantity, price: item.price })),
+        totalAmount: grandTotal,
+        createdAt: Date.now(),
+      })
       onRequireLogin()
       return
     }
-    if (cart.length === 0) return
+
     if (!selectedAddressId) {
       setError("Select or add a delivery address first.")
       return
@@ -150,10 +192,18 @@ export function CustomerBagScreen({
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: tokens.background }}>
+    <KeyboardAvoidingView
+      style={{ flex: 1, backgroundColor: tokens.background }}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+    >
+      <CustomerHeader
+        title="Bag & Wishlist"
+        subtitle={`${cartCount} in bag • ${wishlistCount} saved`}
+        onGoSearch={onGoShop}
+        onGoNotifications={onGoNotifications}
+      />
       {/* Segmented Header */}
       <View style={[styles.header, { borderBottomColor: tokens.border }]}>
-        <Text style={[styles.title, { color: tokens.foreground }]}>Bag &amp; Saved</Text>
         <View style={[styles.segmentBar, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>
           <Pressable
             onPress={() => setTab("cart")}
@@ -287,7 +337,7 @@ export function CustomerBagScreen({
               ))}
             </View>
 
-            {/* Saved Address Picker */}
+            {/* Delivery Address Picker (Guest & Signed-In) */}
             {user ? (
               <View style={[styles.box, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
                 <View style={styles.boxHead}>
@@ -357,7 +407,45 @@ export function CustomerBagScreen({
                   </View>
                 )}
               </View>
-            ) : null}
+            ) : (
+              <View style={[styles.box, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                  <MapPin size={15} color={tokens.accent} />
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                    Delivery Details (Saved Locally)
+                  </Text>
+                </View>
+                <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                  Fill your delivery address now. You will sign in at the final step to place your order automatically.
+                </Text>
+                <UnderlineInput label="Contact Name" value={contactName} onChangeText={setContactName} placeholder="Recipient full name" />
+                <UnderlineInput
+                  label="Mobile Number"
+                  value={contactPhone}
+                  onChangeText={setContactPhone}
+                  placeholder="9876543210"
+                  keyboardType="phone-pad"
+                  rightElement={
+                    <ContactPickerButton
+                      onSelectContact={(picked) => {
+                        setContactPhone(picked.phone)
+                        if (!contactName && picked.name) setContactName(picked.name)
+                      }}
+                    />
+                  }
+                />
+                <UnderlineInput label="Street Address" value={street} onChangeText={setStreet} placeholder="House / Flat / Street" />
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="City" value={city} onChangeText={setCity} placeholder="City" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="State" value={stateName} onChangeText={setStateName} placeholder="State" />
+                  </View>
+                </View>
+                <UnderlineInput label="Postal Code" value={postalCode} onChangeText={setPostalCode} placeholder="560001" keyboardType="numeric" />
+              </View>
+            )}
 
             {/* Summary & Place Order */}
             <View style={[styles.box, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
@@ -389,7 +477,7 @@ export function CustomerBagScreen({
                   <ActivityIndicator color={tokens.primaryForeground} />
                 ) : (
                   <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-                    {user ? "Place Order" : "Sign In to Checkout"}
+                    {user ? "Place Order" : "Continue & Sign In to Place Order"}
                   </Text>
                 )}
               </Pressable>
@@ -397,7 +485,7 @@ export function CustomerBagScreen({
           </View>
         )}
       </ScrollView>
-    </View>
+    </KeyboardAvoidingView>
   )
 }
 

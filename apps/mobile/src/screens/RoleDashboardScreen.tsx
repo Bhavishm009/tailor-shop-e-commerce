@@ -44,8 +44,8 @@ import {
   X,
 } from "lucide-react-native"
 import {
+  getResolvedRoleNavItems,
   MODULE_LABELS,
-  ROLE_NAV_ITEMS,
   ROLE_WORKSPACE_TITLES,
   type RoleNavKey,
 } from "../config/roles"
@@ -212,16 +212,7 @@ export function RoleDashboardScreen({
 
   const visibleNavItems = useMemo(() => {
     if (!user) return []
-    const items = ROLE_NAV_ITEMS[user.role] || ROLE_NAV_ITEMS.CUSTOMER
-    const permKeys = Object.keys(permissions)
-    if (permKeys.length === 0) return items
-    return items.filter(
-      (item) =>
-        item.key === "dashboard" ||
-        !item.permissionModule ||
-        (user.role === "ADMIN" && item.permissionModule === "roles_permissions") ||
-        can(item.permissionModule, "view"),
-    )
+    return getResolvedRoleNavItems(user.role, permissions, can)
   }, [can, permissions, user])
 
   const activeNav = useMemo(
@@ -235,7 +226,7 @@ export function RoleDashboardScreen({
     try {
       const nextMetrics: MetricCard[] = []
       let nextTrend: TrendPoint[] = []
-      if (user.role === "ADMIN" || user.role === "MANAGER") {
+      if (user.role === "ADMIN" || user.role === "MANAGER" || can("dashboard", "view")) {
         const dashRes = await authFetch("/api/admin/dashboard")
         if (dashRes.ok) {
           const data = (await dashRes.json()) as {
@@ -279,7 +270,8 @@ export function RoleDashboardScreen({
             nextTrend = data.charts.revenueTrend
           }
         }
-      } else if (user.role === "TAILOR" || user.role === "CUTTER") {
+      }
+      if (nextMetrics.length === 0 && (user.role === "TAILOR" || user.role === "CUTTER")) {
         const [ordRes, earnRes] = await Promise.all([
           authFetch("/api/tailor/orders"),
           authFetch("/api/tailor/earnings").catch(() => null),
@@ -656,11 +648,11 @@ export function RoleDashboardScreen({
       </View>
 
       {/* Main Role Workspace Scroll Area with Smooth Switch Animation */}
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"}>
         <ScrollView
           style={{ flex: 1 }}
           keyboardShouldPersistTaps="handled"
-          contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom + 28, 36) }]}
+          contentContainerStyle={[styles.container, { paddingBottom: Math.max(insets.bottom + 84, 96) }]}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void handleRefresh()} tintColor={tokens.accent} />}
         >
           <FadeSlideView triggerKey={activeNav?.key || "dashboard"} distance={8} duration={210}>
@@ -668,6 +660,51 @@ export function RoleDashboardScreen({
           </FadeSlideView>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {/* Consistent Staff Bottom Quick Bar */}
+      <View
+        style={[
+          styles.staffBottomBar,
+          {
+            backgroundColor: tokens.card,
+            borderTopColor: tokens.border,
+          },
+        ]}
+      >
+        {(
+          visibleNavItems.filter((item) =>
+            ["dashboard", "custom_orders", "orders", "products", "chats", "profile", "settings"].includes(item.key),
+          ).slice(0, 5)
+        ).map((item) => {
+          const Icon = getNavIcon(item.key)
+          const active = activeNav?.key === item.key
+          return (
+            <Pressable
+              key={`bot-${item.key}`}
+              onPress={() => {
+                if (item.key !== "chats") setChatTargetOrderId(null)
+                setActiveNavKey(item.key)
+              }}
+              style={[
+                styles.staffBottomItem,
+                active && { backgroundColor: tokens.sidebarAccent, borderRadius: 12 },
+              ]}
+            >
+              <Icon size={17} color={active ? tokens.sidebarAccentForeground : tokens.mutedForeground} />
+              <Text
+                style={{
+                  fontSize: 10,
+                  fontWeight: active ? "700" : "500",
+                  color: active ? tokens.sidebarAccentForeground : tokens.mutedForeground,
+                }}
+                numberOfLines={1}
+              >
+                {item.label}
+              </Text>
+            </Pressable>
+          )
+        })}
+      </View>
 
       {/* Profile Quick-Actions Swipeable Bottom Sheet (outside tap OR swipe down closes) */}
       <SwipeableBottomSheet
@@ -846,6 +883,21 @@ export function RoleDashboardScreen({
 }
 
 const styles = StyleSheet.create({
+  staffBottomBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderTopWidth: 1,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    gap: 4,
+  },
+  staffBottomItem: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingVertical: 6,
+    gap: 2,
+  },
   topHeader: {
     height: 54,
     borderBottomWidth: 1,

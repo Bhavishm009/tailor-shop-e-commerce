@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
@@ -679,10 +680,10 @@ export default function AdminRolesPage() {
 
             <div className="space-y-1.5">
               <Label htmlFor="biz-phone">Phone (for WhatsApp)</Label>
-              <Input
+              <PhoneInputWithContact
                 id="biz-phone"
                 value={formPhone}
-                onChange={(e) => setFormPhone(e.target.value)}
+                onChange={setFormPhone}
                 placeholder="10-digit mobile number"
               />
             </div>

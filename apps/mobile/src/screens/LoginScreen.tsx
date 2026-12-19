@@ -13,6 +13,7 @@ import { KeyRound, Lock, Mail, ShieldCheck } from "lucide-react-native"
 import { DEMO_ACCOUNTS } from "../config/roles"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
+import { useGuestDrafts } from "../context/GuestDraftContext"
 import { UnderlineInput } from "../components/UnderlineInput"
 
 export function LoginScreen({
@@ -26,6 +27,7 @@ export function LoginScreen({
 }) {
   const { tokens } = useMobileTheme()
   const { loginWithPassword, requestLoginOtp, loginWithOtp } = useAuth()
+  const { pendingLabel } = useGuestDrafts()
 
   const [mode, setMode] = useState<"password" | "otp">("password")
   const [email, setEmail] = useState(initialEmail)
@@ -111,9 +113,16 @@ export function LoginScreen({
   return (
     <KeyboardAvoidingView
       style={{ flex: 1, backgroundColor: tokens.background }}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={[styles.container, { paddingBottom: 120 }]} keyboardShouldPersistTaps="handled">
+        {pendingLabel ? (
+          <View style={[styles.alert, { borderColor: tokens.accent, backgroundColor: tokens.sidebarAccent, borderRadius: tokens.radius, marginBottom: 12 }]}>
+            <Text style={{ color: tokens.sidebarAccentForeground, fontSize: 13, fontWeight: "600" }}>
+              {pendingLabel}
+            </Text>
+          </View>
+        ) : null}
         <View
           style={[
             styles.card,

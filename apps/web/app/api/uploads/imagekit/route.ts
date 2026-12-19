@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server"
-import { auth } from "@/auth"
+import { requireAuth } from "@/lib/api-auth"
 import {
   createBlurDataUrlFromImageUrl,
   isImageKitConfigured,
@@ -14,9 +14,9 @@ const MAX_VIDEO_SIZE_BYTES = 100 * 1024 * 1024
 
 export async function POST(request: Request) {
   try {
-    const session = await auth()
-    if (!session?.user?.id) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    const { session, response } = await requireAuth()
+    if (response || !session?.user?.id) {
+      return response || NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     }
     if (!isImageKitConfigured()) {
       return NextResponse.json(

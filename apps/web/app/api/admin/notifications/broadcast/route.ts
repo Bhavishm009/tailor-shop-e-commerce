@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { getSiteAppearance } from "@/lib/appearance-server"
 import { createNotification } from "@/lib/notifications"
 import { listGuestPushSubscriptions, deleteGuestSubscriptionsByEndpoints } from "@/lib/guest-push-db"
@@ -8,7 +8,7 @@ import { sendWebPushNotification } from "@/lib/push"
 
 export async function POST(request: Request) {
   try {
-    const { session, response } = await requireRole("ADMIN")
+    const { session, response } = await requirePermission("settings", "add")
     if (response || !session) return response
 
     const body = (await request.json()) as {

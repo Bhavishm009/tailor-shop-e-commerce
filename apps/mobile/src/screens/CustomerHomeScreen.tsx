@@ -13,22 +13,19 @@ import {
 } from "react-native"
 import {
   ArrowRight,
-  Bell,
   Heart,
-  Moon,
   Scissors,
-  Search,
   ShoppingBag,
   Sparkles,
-  Sun,
   Tag,
 } from "lucide-react-native"
-import type { ProductItem, StitchingServiceItem } from "../types/ecommerce"
+import type { ProductItem } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useCartWishlist } from "../context/CartWishlistContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
+import { useStoreData } from "../context/StoreDataContext"
 import { ProductImage } from "../components/ProductImage"
-import { BrandLogoMark } from "../components/BrandLogoMark"
+import { CustomerHeader } from "../components/CustomerHeader"
 import { AnimatedPressable } from "../components/Motion"
 
 type OfferSlide = {
@@ -76,22 +73,21 @@ export function CustomerHomeScreen({
   onGoCustom,
   onGoBag,
   onGoNotifications,
+  onOpenProduct,
 }: {
   onGoShop: (category?: string) => void
   onGoCustom: (serviceKey?: string) => void
   onGoBag: () => void
   onGoNotifications: () => void
+  onOpenProduct: (product: ProductItem) => void
 }) {
   const { width: screenWidth } = useWindowDimensions()
-  const { tokens, isDark, toggleTheme, apiBaseUrl, refreshAppearance } = useMobileTheme()
+  const { tokens } = useMobileTheme()
   const { addToCart, toggleWishlist, isInWishlist } = useCartWishlist()
-  const { unreadCount, availableUpdate, showUpdateModal, currentVersionName } = useNotificationsAndUpdate()
+  const { availableUpdate, showUpdateModal, currentVersionName } = useNotificationsAndUpdate()
+  const { products, services, loading, refreshing, refreshStoreData } = useStoreData()
 
-  const [products, setProducts] = useState<ProductItem[]>([])
-  const [services, setServices] = useState<StitchingServiceItem[]>([])
   const [slideIdx, setSlideIdx] = useState(0)
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
   const carouselRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null)
 
   const slideWidth = Math.max(280, screenWidth - 28)
@@ -108,35 +104,8 @@ export function CustomerHomeScreen({
     return () => clearInterval(timer)
   }, [slideWidth])
 
-  const loadHomeData = useCallback(async () => {
-    try {
-      const [prodRes, svcRes] = await Promise.all([
-        fetch(`${apiBaseUrl}/api/products`, { cache: "no-store" }),
-        fetch(`${apiBaseUrl}/api/stitching-services`, { cache: "no-store" }).catch(() => null),
-      ])
-      if (prodRes.ok) {
-        const data = (await prodRes.json()) as ProductItem[] | { items?: ProductItem[] }
-        setProducts(Array.isArray(data) ? data : data.items || [])
-      }
-      if (svcRes && svcRes.ok) {
-        const data = (await svcRes.json()) as StitchingServiceItem[] | { services?: StitchingServiceItem[] }
-        setServices(Array.isArray(data) ? data : data.services || [])
-      }
-    } catch {
-      // keep empty offline
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [apiBaseUrl])
-
-  useEffect(() => {
-    void loadHomeData()
-  }, [loadHomeData])
-
   const onRefresh = async () => {
-    setRefreshing(true)
-    await Promise.all([refreshAppearance(), loadHomeData()])
+    await refreshStoreData()
   }
 
   const featured = products.slice(0, 8)
@@ -145,53 +114,7 @@ export function CustomerHomeScreen({
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      {/* Clean E-Commerce Header */}
-      <View style={[styles.topBar, { borderBottomColor: tokens.border, backgroundColor: tokens.background }]}>
-        <View style={styles.brandLeft}>
-          <BrandLogoMark size={32} />
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.brandName, { color: tokens.foreground }]} numberOfLines={1}>
-              {tokens.brandName}
-            </Text>
-            <Text style={{ fontSize: 10, color: tokens.mutedForeground }} numberOfLines={1}>
-              {tokens.tagline || "Bespoke Atelier & Shop"}
-            </Text>
-          </View>
-        </View>
-
-        <View style={styles.topActions}>
-          <Pressable
-            onPress={() => onGoShop()}
-            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
-            accessibilityLabel="Search shop"
-          >
-            <Search size={17} color={tokens.foreground} />
-          </Pressable>
-
-          <Pressable
-            onPress={onGoNotifications}
-            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
-            accessibilityLabel="Notifications"
-          >
-            <Bell size={17} color={tokens.foreground} />
-            {unreadCount > 0 ? (
-              <View style={[styles.badgeDot, { backgroundColor: tokens.accent }]}>
-                <Text style={{ fontSize: 9, fontWeight: "700", color: tokens.accentForeground }}>
-                  {unreadCount > 9 ? "9+" : unreadCount}
-                </Text>
-              </View>
-            ) : null}
-          </Pressable>
-
-          <Pressable
-            onPress={toggleTheme}
-            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
-            accessibilityLabel="Toggle theme"
-          >
-            {isDark ? <Sun size={17} color={tokens.foreground} /> : <Moon size={17} color={tokens.foreground} />}
-          </Pressable>
-        </View>
-      </View>
+      <CustomerHeader onGoSearch={() => onGoShop()} onGoNotifications={onGoNotifications} />
 
       <ScrollView
         style={{ flex: 1 }}
@@ -414,7 +337,7 @@ export function CustomerHomeScreen({
                 return (
                   <Pressable
                     key={item.id}
-                    onPress={() => onGoShop(item.category)}
+                    onPress={() => onOpenProduct(item)}
                     style={[
                       styles.carouselCard,
                       { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 2 },
@@ -486,7 +409,7 @@ export function CustomerHomeScreen({
                 return (
                   <Pressable
                     key={`best-${item.id}`}
-                    onPress={() => onGoShop(item.category)}
+                    onPress={() => onOpenProduct(item)}
                     style={[
                       styles.gridCard,
                       {

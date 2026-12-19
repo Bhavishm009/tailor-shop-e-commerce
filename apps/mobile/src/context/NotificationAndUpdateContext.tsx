@@ -10,6 +10,7 @@ import { useAuth } from "./AuthContext"
 
 const SEEN_NOTIFS_KEY = "tailorhub_seen_notification_ids"
 const NOTIFIED_UPDATE_VER_KEY = "tailorhub_notified_update_ver"
+const DISMISSED_UPDATE_VER_KEY = "tailorhub_dismissed_update_ver"
 const DEVICE_TOKEN_KEY = "tailorhub_mobile_device_token"
 
 Notifications.setNotificationHandler({
@@ -79,6 +80,11 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
   const [downloadProgress, setDownloadProgress] = useState(0)
   const [updateError, setUpdateError] = useState("")
   const seenIdsRef = useRef<Set<string>>(new Set())
+  const seenHydratedRef = useRef(false)
+  const refreshInFlightRef = useRef(false)
+  const updateCheckInFlightRef = useRef(false)
+  const lastUpdateCheckAtRef = useRef(0)
+  const lastRegisteredTokenKeyRef = useRef("")
 
   const setupNotificationsAndRegister = useCallback(async () => {
     try {
@@ -113,6 +119,10 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
           // fallback to generated device identifier when FCM isn't configured
         }
       }
+
+      const regKey = `${apiBaseUrl}:${token || "guest"}:${currentVersionName}`
+      if (lastRegisteredTokenKeyRef.current === regKey) return
+      lastRegisteredTokenKeyRef.current = regKey
 
       const headers: Record<string, string> = { "Content-Type": "application/json" }
       if (token) headers.Authorization = `Bearer ${token}`
@@ -154,6 +164,8 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
       setUnreadCount(0)
       return
     }
+    if (refreshInFlightRef.current) return
+    refreshInFlightRef.current = true
     try {
       const res = await authFetch("/api/notifications?limit=30")
       if (!res.ok) return
@@ -165,31 +177,41 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
       setNotifications(list)
       setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : list.filter((n) => !n.isRead).length)
 
-      // Fire Android system notification for newly arrived unread notifications
-      if (seenIdsRef.current.size === 0) {
+      if (!seenHydratedRef.current) {
         const stored = await AsyncStorage.getItem(SEEN_NOTIFS_KEY)
         if (stored) {
           seenIdsRef.current = new Set(JSON.parse(stored) as string[])
         }
+        seenHydratedRef.current = true
       }
 
+      const notifiedUpdateVer = await AsyncStorage.getItem(NOTIFIED_UPDATE_VER_KEY)
       let added = false
       for (const item of list) {
         if (!item.isRead && !seenIdsRef.current.has(item.id)) {
           seenIdsRef.current.add(item.id)
           added = true
+          // Skip firing duplicate OS alert for APP_UPDATE if update checker already notified or version is current/older
+          if (item.type === "APP_UPDATE") {
+            const verMatch = item.title.match(/v(\d+\.\d+\.\d+)/i)?.[1]
+            if (verMatch === currentVersionName || (notifiedUpdateVer && item.title.includes(currentVersionName))) {
+              continue
+            }
+          }
           await triggerLocalNotification(item.title, item.message)
         }
       }
       if (added) {
-        const trimmed = Array.from(seenIdsRef.current).slice(-100)
+        const trimmed = Array.from(seenIdsRef.current).slice(-120)
         seenIdsRef.current = new Set(trimmed)
         await AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(trimmed))
       }
     } catch {
       // ignore offline fetch failures
+    } finally {
+      refreshInFlightRef.current = false
     }
-  }, [authFetch, token, triggerLocalNotification, user])
+  }, [authFetch, currentVersionName, token, triggerLocalNotification, user])
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!user || !token) return
@@ -200,6 +222,13 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
 
   const checkForUpdates = useCallback(
     async (manual = false) => {
+      if (updateCheckInFlightRef.current) return
+      const now = Date.now()
+      if (!manual && now - lastUpdateCheckAtRef.current < 30 * 60_000) {
+        return
+      }
+      updateCheckInFlightRef.current = true
+      lastUpdateCheckAtRef.current = now
       setCheckingUpdate(true)
       if (manual) setUpdateError("")
       try {
@@ -210,9 +239,15 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         const release = (await res.json()) as AppReleaseUpdate
         if (release && Number(release.versionCode) > currentVersionCode) {
           setAvailableUpdate(release)
-          setUpdateModalVisible(true)
 
-          const lastNotifiedCode = await AsyncStorage.getItem(NOTIFIED_UPDATE_VER_KEY)
+          const [dismissedCode, lastNotifiedCode] = await Promise.all([
+            AsyncStorage.getItem(DISMISSED_UPDATE_VER_KEY),
+            AsyncStorage.getItem(NOTIFIED_UPDATE_VER_KEY),
+          ])
+          if (manual || release.isMandatory || dismissedCode !== String(release.versionCode)) {
+            setUpdateModalVisible(true)
+          }
+
           if (lastNotifiedCode !== String(release.versionCode)) {
             await AsyncStorage.setItem(NOTIFIED_UPDATE_VER_KEY, String(release.versionCode))
             await triggerLocalNotification(
@@ -222,6 +257,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
           }
         } else {
           setAvailableUpdate(null)
+          setUpdateModalVisible(false)
           if (manual) {
             setUpdateError(`You are on the latest version (v${currentVersionName}).`)
           }
@@ -230,6 +266,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         if (manual) setUpdateError("Could not check for updates right now.")
       } finally {
         setCheckingUpdate(false)
+        updateCheckInFlightRef.current = false
       }
     },
     [apiBaseUrl, currentVersionCode, currentVersionName, triggerLocalNotification],
@@ -282,11 +319,11 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
   }, [checkForUpdates, setupNotificationsAndRegister])
 
   useEffect(() => {
-    let lastSyncAt = 0
+    let lastResumeAt = Date.now()
     const syncOnActive = () => {
       const now = Date.now()
-      if (now - lastSyncAt < 60_000) return
-      lastSyncAt = now
+      if (now - lastResumeAt < 120_000) return
+      lastResumeAt = now
       void checkForUpdates(false)
       if (user && token) {
         void refreshNotifications()
@@ -294,8 +331,10 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     }
 
     if (user && token) {
-      lastSyncAt = Date.now()
       void refreshNotifications()
+    } else {
+      setNotifications([])
+      setUnreadCount(0)
     }
     const appSub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
@@ -305,7 +344,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     return () => {
       appSub.remove()
     }
-  }, [checkForUpdates, refreshNotifications, token, user])
+  }, [checkForUpdates, refreshNotifications, token, user?.id, user?.role])
 
   const sendTestNotification = useCallback(async () => {
     await setupNotificationsAndRegister()
@@ -324,7 +363,12 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         currentVersionCode,
         availableUpdate,
         updateModalVisible,
-        dismissUpdateModal: () => setUpdateModalVisible(false),
+        dismissUpdateModal: () => {
+          setUpdateModalVisible(false)
+          if (availableUpdate) {
+            void AsyncStorage.setItem(DISMISSED_UPDATE_VER_KEY, String(availableUpdate.versionCode))
+          }
+        },
         showUpdateModal: () => setUpdateModalVisible(true),
         checkingUpdate,
         downloadingUpdate,

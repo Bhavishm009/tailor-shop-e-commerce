@@ -48,10 +48,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
   try {
     const { id } = await params
     const authResult = await requireAuth()
-    const isAdmin = Boolean(authResult.session?.user?.role === "ADMIN")
+    const canViewHidden = Boolean(
+      authResult.session?.user?.role && authResult.session.user.role !== "CUSTOMER",
+    )
 
     const product = await db.product.findFirst({
-      where: isAdmin ? { id } : { id, isActive: true },
+      where: canViewHidden ? { id } : { id, isActive: true },
       include: {
         faqs: {
           include: { faq: true },

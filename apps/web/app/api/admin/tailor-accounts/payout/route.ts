@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
-import { requireRole } from "@/lib/api-auth"
+import { requirePermission } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 
 function getPaymentAssignmentId(notes: string | null | undefined) {
@@ -10,7 +10,7 @@ function getPaymentAssignmentId(notes: string | null | undefined) {
 
 export async function POST(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("tailor_payouts", "add")
     if (response) return response
 
     const body = (await request.json()) as {
@@ -158,7 +158,7 @@ export async function POST(request: Request) {
 
 export async function GET(request: Request) {
   try {
-    const { response } = await requireRole("ADMIN")
+    const { response } = await requirePermission("tailor_payouts", "add")
     if (response) return response
 
     const url = new URL(request.url)

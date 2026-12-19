@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useEffect, useMemo, useState } from "react"
 import {
   ActivityIndicator,
   Pressable,
@@ -14,10 +14,12 @@ import { Heart, Search, ShoppingBag, SlidersHorizontal, X } from "lucide-react-n
 import type { ProductItem } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useCartWishlist } from "../context/CartWishlistContext"
+import { useStoreData } from "../context/StoreDataContext"
+import { CustomerHeader } from "../components/CustomerHeader"
 import { ProductImage } from "../components/ProductImage"
 import { UnderlineInput } from "../components/UnderlineInput"
 import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
-import { AnimatedPressable, FadeSlideView } from "../components/Motion"
+import { AnimatedPressable } from "../components/Motion"
 
 type SortOption = "newest" | "price_asc" | "price_desc"
 
@@ -27,18 +29,18 @@ function toggleInList(list: string[], value: string): string[] {
 
 export function CustomerShopScreen({
   initialCategory = "All",
-  onGoBag,
+  onOpenProduct,
+  onGoNotifications,
 }: {
   initialCategory?: string
-  onGoBag: () => void
+  onOpenProduct: (product: ProductItem) => void
+  onGoNotifications: () => void
 }) {
   const { width: screenWidth } = useWindowDimensions()
-  const { tokens, apiBaseUrl } = useMobileTheme()
+  const { tokens } = useMobileTheme()
   const { addToCart, toggleWishlist, isInWishlist } = useCartWishlist()
+  const { products, loading, refreshing, refreshStoreData } = useStoreData()
 
-  const [products, setProducts] = useState<ProductItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
   const [query, setQuery] = useState("")
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialCategory && initialCategory !== "All" ? [initialCategory] : [],
@@ -51,10 +53,6 @@ export function CustomerShopScreen({
   const [sortBy, setSortBy] = useState<SortOption>("newest")
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
 
-  const [activeProduct, setActiveProduct] = useState<ProductItem | null>(null)
-  const [chosenSize, setChosenSize] = useState("")
-  const [chosenColor, setChosenColor] = useState("")
-
   useEffect(() => {
     if (initialCategory && initialCategory !== "All") {
       setSelectedCategories([initialCategory])
@@ -62,22 +60,6 @@ export function CustomerShopScreen({
       setSelectedCategories([])
     }
   }, [initialCategory])
-
-  const loadProducts = useCallback(async () => {
-    try {
-      const res = await fetch(`${apiBaseUrl}/api/products?pageSize=50`, { cache: "no-store" })
-      if (!res.ok) return
-      const data = (await res.json()) as ProductItem[] | { items?: ProductItem[] }
-      setProducts(Array.isArray(data) ? data : data.items || [])
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
-    }
-  }, [apiBaseUrl])
-
-  useEffect(() => {
-    void loadProducts()
-  }, [loadProducts])
 
   const facets = useMemo(() => {
     const cats = new Set<string>()
@@ -166,27 +148,12 @@ export function CustomerShopScreen({
     setSortBy("newest")
   }
 
-  const openProduct = (product: ProductItem) => {
-    const sizes = (product.size || "").split(",").map((s) => s.trim()).filter(Boolean)
-    const colors =
-      Array.isArray(product.colors) && product.colors.length > 0
-        ? product.colors
-        : (product.color || "").split(",").map((c) => c.trim()).filter(Boolean)
-    setChosenSize(sizes[0] || "")
-    setChosenColor(colors[0] || "")
-    setActiveProduct(product)
-  }
-
   const cardWidth = Math.floor((screenWidth - 28 - 12) / 2)
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
+      <CustomerHeader title="Clothing Store" subtitle={`${filtered.length} ready-made pieces`} onGoNotifications={onGoNotifications} />
       <View style={[styles.header, { borderBottomColor: tokens.border }]}>
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, { color: tokens.foreground }]}>Clothing Store</Text>
-          <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>{filtered.length} items</Text>
-        </View>
-
         <View style={[styles.searchLine, { borderBottomColor: tokens.input }]}>
           <Search size={16} color={tokens.mutedForeground} />
           <TextInput
@@ -281,10 +248,7 @@ export function CustomerShopScreen({
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true)
-              void loadProducts()
-            }}
+            onRefresh={() => void refreshStoreData()}
             tintColor={tokens.accent}
           />
         }
@@ -312,7 +276,7 @@ export function CustomerShopScreen({
               return (
                 <Pressable
                   key={item.id}
-                  onPress={() => openProduct(item)}
+                  onPress={() => onOpenProduct(item)}
                   style={[
                     styles.card,
                     {
@@ -595,126 +559,6 @@ export function CustomerShopScreen({
               </Text>
             </AnimatedPressable>
         </View>
-      </SwipeableBottomSheet>
-
-      {/* Product Quick Detail Swipeable Bottom Sheet (drag down or tap outside to close) */}
-      <SwipeableBottomSheet
-        visible={Boolean(activeProduct)}
-        onClose={() => setActiveProduct(null)}
-        header={
-          activeProduct ? (
-            <View style={styles.modalTop}>
-              <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.foreground, flex: 1 }} numberOfLines={2}>
-                {activeProduct.name}
-              </Text>
-              <Pressable onPress={() => setActiveProduct(null)} style={{ padding: 4 }}>
-                <X size={20} color={tokens.foreground} />
-              </Pressable>
-            </View>
-          ) : undefined
-        }
-      >
-        {activeProduct ? (
-          <View style={{ flexShrink: 1 }}>
-
-              <ScrollView contentContainerStyle={{ gap: 12 }}>
-                <View style={[styles.modalImgBox, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}>
-                  <ProductImage
-                    image={activeProduct.image}
-                    images={activeProduct.images}
-                    colorImages={activeProduct.colorImages}
-                    label={`${activeProduct.category} ${activeProduct.name}`}
-                    resizeMode="contain"
-                    iconSize={32}
-                  />
-                </View>
-
-                <Text style={{ fontSize: 20, fontWeight: "700", color: tokens.accent }}>
-                  Rs. {activeProduct.price.toLocaleString("en-IN")}
-                </Text>
-
-                {activeProduct.description ? (
-                  <Text style={{ fontSize: 13, lineHeight: 19, color: tokens.mutedForeground }}>
-                    {activeProduct.description}
-                  </Text>
-                ) : null}
-
-                {activeProduct.size ? (
-                  <View style={{ gap: 6 }}>
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Select Size</Text>
-                    <View style={styles.wrapRow}>
-                      {activeProduct.size
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean)
-                        .map((s) => (
-                          <Pressable
-                            key={s}
-                            onPress={() => setChosenSize(s)}
-                            style={[
-                              styles.optPill,
-                              {
-                                backgroundColor: chosenSize === s ? tokens.primary : tokens.secondary,
-                                borderColor: chosenSize === s ? tokens.primary : tokens.border,
-                              },
-                            ]}
-                          >
-                            <Text style={{ fontSize: 12, fontWeight: "600", color: chosenSize === s ? tokens.primaryForeground : tokens.foreground }}>
-                              {s}
-                            </Text>
-                          </Pressable>
-                        ))}
-                    </View>
-                  </View>
-                ) : null}
-
-                <View style={{ flexDirection: "row", gap: 10, marginTop: 6 }}>
-                  <Pressable
-                    onPress={() =>
-                      toggleWishlist({
-                        id: activeProduct.id,
-                        slug: activeProduct.slug,
-                        name: activeProduct.name,
-                        price: activeProduct.price,
-                        image: activeProduct.image,
-                      })
-                    }
-                    style={[styles.wishBtn, { borderColor: tokens.border, borderRadius: tokens.radius }]}
-                  >
-                    <Heart
-                      size={18}
-                      color={isInWishlist(activeProduct.id) ? tokens.destructive : tokens.foreground}
-                      fill={isInWishlist(activeProduct.id) ? tokens.destructive : "none"}
-                    />
-                  </Pressable>
-                  <Pressable
-                    disabled={activeProduct.stock <= 0}
-                    onPress={() => {
-                      addToCart({
-                        id: activeProduct.id,
-                        slug: activeProduct.slug,
-                        name: activeProduct.name,
-                        price: activeProduct.price,
-                        image: activeProduct.image,
-                        size: chosenSize || null,
-                        color: chosenColor || null,
-                      })
-                      setActiveProduct(null)
-                      onGoBag()
-                    }}
-                    style={[
-                      styles.modalAddBtn,
-                      { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: activeProduct.stock > 0 ? 1 : 0.5 },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-                      {activeProduct.stock > 0 ? "Add to Bag & View Cart" : "Out of Stock"}
-                    </Text>
-                  </Pressable>
-                </View>
-              </ScrollView>
-          </View>
-        ) : null}
       </SwipeableBottomSheet>
     </View>
   )

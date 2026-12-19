@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
-import { Check, ChevronRight, Pencil, Trash2 } from "lucide-react-native"
+import { Check, CheckSquare, ChevronRight, Pencil, Square, Trash2 } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
+import { MobileImageUploader } from "../MobileImageUploader"
 import { ProductImage } from "../ProductImage"
 import { UnderlineInput } from "../UnderlineInput"
 import {
@@ -38,6 +39,8 @@ export function RoleCatalogAndContentPanel({
 
   const [subView, setSubView] = useState<SubView>("list")
   const [selected, setSelected] = useState<GenericItem | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -126,6 +129,7 @@ export function RoleCatalogAndContentPanel({
     setSearch("")
     setSubFilter("ALL")
     setSelected(null)
+    setSelectedIds([])
     setEditingId(null)
     setSubView("list")
     void load()
@@ -264,20 +268,79 @@ export function RoleCatalogAndContentPanel({
     }
   }
 
+  const getEndpointForId = (id: string) =>
+    section === "products"
+      ? `/api/products/${id}`
+      : section === "product_masters"
+        ? `/api/admin/product-masters/${id}`
+        : section === "fabrics"
+          ? `/api/admin/fabrics/${id}`
+          : section === "stitching_services"
+            ? `/api/admin/stitching-services/${id}`
+            : section === "blogs"
+              ? `/api/blogs/${id}`
+              : `/api/admin/reviews/${id}`
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const handleBulkStatus = async (nextActive: boolean) => {
+    if (!canEdit || selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      const payload =
+        section === "reviews"
+          ? { isApproved: nextActive }
+          : section === "blogs"
+            ? { isPublished: nextActive }
+            : { isActive: nextActive }
+      await Promise.all(
+        selectedIds.map((id) =>
+          ctx.authFetch(getEndpointForId(id), {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          }),
+        ),
+      )
+      setSelectedIds([])
+      await load()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const handleBulkDelete = () => {
+    if (!canDelete || selectedIds.length === 0) return
+    Alert.alert(
+      "Confirm Delete",
+      `Delete ${selectedIds.length} selected item${selectedIds.length > 1 ? "s" : ""} permanently?`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              setBulkBusy(true)
+              try {
+                await Promise.all(selectedIds.map((id) => ctx.authFetch(getEndpointForId(id), { method: "DELETE" })))
+                setSelectedIds([])
+                await load()
+              } finally {
+                setBulkBusy(false)
+              }
+            })()
+          },
+        },
+      ],
+    )
+  }
+
   const handleDelete = (item: GenericItem) => {
     if (!canDelete) return
-    const endpoint =
-      section === "products"
-        ? `/api/products/${item.id}`
-        : section === "product_masters"
-          ? `/api/admin/product-masters/${item.id}`
-          : section === "fabrics"
-            ? `/api/admin/fabrics/${item.id}`
-            : section === "stitching_services"
-              ? `/api/admin/stitching-services/${item.id}`
-              : section === "blogs"
-                ? `/api/blogs/${item.id}`
-                : `/api/admin/reviews/${item.id}`
+    const endpoint = getEndpointForId(item.id)
 
     Alert.alert("Confirm Delete", "Remove this item permanently?", [
       { text: "Cancel", style: "cancel" },
@@ -430,12 +493,20 @@ export function RoleCatalogAndContentPanel({
           ) : null}
 
           {section !== "product_masters" ? (
-            <UnderlineInput
-              label="Image URL (ImageKit)"
+            <MobileImageUploader
+              label={section === "blogs" ? "Cover Image" : "Studio Image"}
               value={fImage}
-              onChangeText={setFImage}
-              autoCapitalize="none"
-              placeholder="https://ik.imagekit.io/..."
+              onChange={setFImage}
+              folder={
+                section === "products"
+                  ? "/tailorhub/products"
+                  : section === "stitching_services"
+                    ? "/tailorhub/stitching-services"
+                    : section === "fabrics"
+                      ? "/tailorhub/fabrics"
+                      : "/tailorhub/blog"
+              }
+              authFetch={ctx.authFetch}
             />
           ) : null}
 
@@ -602,11 +673,90 @@ export function RoleCatalogAndContentPanel({
         onSelectFilter={setSubFilter}
       />
 
+      {selectedIds.length > 0 ? (
+        <View style={[styles.multiBar, { backgroundColor: tokens.card, borderColor: tokens.accent, borderRadius: tokens.radius }]}>
+          <View style={styles.multiTop}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+              {selectedIds.length} selected
+            </Text>
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <Pressable
+                onPress={() =>
+                  setSelectedIds(
+                    selectedIds.length === filtered.length ? [] : filtered.map((r) => r.id),
+                  )
+                }
+              >
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                  {selectedIds.length === filtered.length ? "Deselect All" : "Select All"}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => setSelectedIds([])}>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {canEdit ? (
+              <>
+                <Pressable
+                  disabled={bulkBusy}
+                  onPress={() => void handleBulkStatus(true)}
+                  style={[styles.bulkBtn, { backgroundColor: "rgba(22,163,74,0.14)", borderColor: "#16A34A" }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#16A34A" }}>
+                    {section === "reviews" ? "Approve" : section === "blogs" ? "Publish" : "Active"}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  disabled={bulkBusy}
+                  onPress={() => void handleBulkStatus(false)}
+                  style={[styles.bulkBtn, { backgroundColor: tokens.secondary, borderColor: tokens.border }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.foreground }}>
+                    {section === "reviews" ? "Hide" : section === "blogs" ? "Draft" : "Inactive"}
+                  </Text>
+                </Pressable>
+                {selectedIds.length === 1 && section !== "reviews" ? (
+                  <Pressable
+                    disabled={bulkBusy}
+                    onPress={() => {
+                      const one = rows.find((r) => r.id === selectedIds[0])
+                      setSelectedIds([])
+                      if (one) openEditPage(one)
+                    }}
+                    style={[styles.bulkBtn, { backgroundColor: tokens.primary, borderColor: tokens.primary }]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.primaryForeground }}>Edit</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            ) : null}
+            {canDelete ? (
+              <Pressable
+                disabled={bulkBusy}
+                onPress={handleBulkDelete}
+                style={[styles.bulkBtn, { backgroundColor: "rgba(200,40,40,0.12)", borderColor: tokens.destructive }]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.destructive }}>Delete</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : (
+        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+          Tap any item for details • Press &amp; hold for multi-select actions
+        </Text>
+      )}
+
       {loading || filtered.length === 0 ? (
         <RoleEmptyOrLoading loading={loading} emptyText={`No ${titleMap[section].toLowerCase()} found.`} />
       ) : (
         <View style={{ gap: 10 }}>
           {filtered.map((item) => {
+            const isChecked = selectedIds.includes(item.id)
+            const inSelectMode = selectedIds.length > 0
             const title = String(item.name ?? item.title ?? item.comment ?? `Item #${item.id.slice(-5)}`)
             const statusText =
               section === "reviews"
@@ -639,11 +789,31 @@ export function RoleCatalogAndContentPanel({
                 key={item.id}
                 scaleTo={0.98}
                 onPress={() => {
-                  setSelected(item)
-                  setSubView("detail")
+                  if (inSelectMode) {
+                    toggleSelectId(item.id)
+                  } else {
+                    setSelected(item)
+                    setSubView("detail")
+                  }
                 }}
-                style={[styles.rowCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                onLongPress={() => toggleSelectId(item.id)}
+                style={[
+                  styles.rowCard,
+                  {
+                    backgroundColor: isChecked ? tokens.sidebarAccent : tokens.card,
+                    borderColor: isChecked ? tokens.accent : tokens.border,
+                    borderRadius: tokens.radius,
+                  },
+                ]}
               >
+                {inSelectMode ? (
+                  isChecked ? (
+                    <CheckSquare size={18} color={tokens.accent} />
+                  ) : (
+                    <Square size={18} color={tokens.mutedForeground} />
+                  )
+                ) : null}
+
                 {section === "products" || section === "stitching_services" || section === "fabrics" ? (
                   <View style={[styles.thumbBox, { backgroundColor: tokens.secondary }]}>
                     <ProductImage image={(item.image ?? item.coverImage) as string | null} images={item.images} iconSize={16} />
@@ -660,37 +830,13 @@ export function RoleCatalogAndContentPanel({
                   {statusText ? <StatusPill status={statusText} /> : null}
                 </View>
 
-                <View style={{ alignItems: "flex-end", gap: 6 }}>
+                <View style={{ alignItems: "flex-end", gap: 4 }}>
                   {typeof priceVal === "number" ? (
                     <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
                       Rs. {priceVal.toLocaleString("en-IN")}
                     </Text>
                   ) : null}
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                    {canEdit && section !== "reviews" ? (
-                      <Pressable
-                        onPress={(e) => {
-                          e.stopPropagation()
-                          openEditPage(item)
-                        }}
-                        style={[styles.miniAction, { borderColor: tokens.border }]}
-                      >
-                        <Pencil size={12} color={tokens.foreground} />
-                      </Pressable>
-                    ) : null}
-                    {canDelete ? (
-                      <Pressable
-                        onPress={(e) => {
-                          e.stopPropagation()
-                          handleDelete(item)
-                        }}
-                        style={[styles.miniAction, { borderColor: tokens.border }]}
-                      >
-                        <Trash2 size={12} color={tokens.destructive} />
-                      </Pressable>
-                    ) : null}
-                    <ChevronRight size={15} color={tokens.mutedForeground} />
-                  </View>
+                  {!inSelectMode ? <ChevronRight size={15} color={tokens.mutedForeground} /> : null}
                 </View>
               </AnimatedPressable>
             )
@@ -759,13 +905,21 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  miniAction: {
+  multiBar: {
     borderWidth: 1,
-    borderRadius: 6,
-    width: 26,
-    height: 26,
+    padding: 12,
+    gap: 10,
+  },
+  multiTop: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+  },
+  bulkBtn: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
   chip: {
     borderWidth: 1,

@@ -171,3 +171,50 @@ export const DEMO_ACCOUNTS: Array<{ role: string; email: string; password: strin
   { role: "Tailor", email: "tailor1@tailorhub.com", password: "Tailor@123" },
   { role: "Customer", email: "customer1@example.com", password: "Customer@123" },
 ]
+
+export function getResolvedRoleNavItems(
+  role: AppRole,
+  permissions: PermissionMap,
+  can: (moduleKey: string, action?: PermissionAction) => boolean,
+): MobileRoleNavItem[] {
+  const baseItems = ROLE_NAV_ITEMS[role] || ROLE_NAV_ITEMS.CUSTOMER
+  if (role === "CUSTOMER") return baseItems
+
+  const permKeys = Object.keys(permissions)
+  if (permKeys.length === 0) return baseItems
+
+  const merged: MobileRoleNavItem[] = []
+  const seenKeys = new Set<RoleNavKey>()
+
+  for (const item of baseItems) {
+    const allowed =
+      item.key === "dashboard" ||
+      !item.permissionModule ||
+      (role === "ADMIN" && item.permissionModule === "roles_permissions") ||
+      can(item.permissionModule, "view")
+    if (allowed && !seenKeys.has(item.key)) {
+      seenKeys.add(item.key)
+      merged.push(item)
+    }
+  }
+
+  for (const extra of ADMIN_AND_MANAGER_ITEMS) {
+    if (seenKeys.has(extra.key)) continue
+    const allowed =
+      extra.key === "dashboard" ||
+      !extra.permissionModule ||
+      (role === "ADMIN" && extra.permissionModule === "roles_permissions") ||
+      can(extra.permissionModule, "view")
+    if (allowed) {
+      seenKeys.add(extra.key)
+      merged.push(extra)
+    }
+  }
+
+  if (can("complaints", "view") && !seenKeys.has("complaints")) {
+    seenKeys.add("complaints")
+    merged.push({ key: "complaints", label: "Complaints & Returns", permissionModule: "complaints" })
+  }
+
+  return merged
+}

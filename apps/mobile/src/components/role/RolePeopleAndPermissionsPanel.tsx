@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Check, ChevronRight, Lock, Pencil, RotateCcw, Trash2, X } from "lucide-react-native"
+import { Check, CheckSquare, ChevronRight, Lock, Pencil, RotateCcw, Square, Trash2, X } from "lucide-react-native"
 import { ALL_ROLES_LIST, type AppRole, MODULE_LABELS, type PermissionFlags } from "../../config/roles"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
+import { ContactPickerButton } from "../ContactPickerButton"
 import { UnderlineInput } from "../UnderlineInput"
 import {
   DetailField,
@@ -54,6 +55,8 @@ export function RolePeopleAndPermissionsPanel({
 
   const [subView, setSubView] = useState<SubView>("list")
   const [selected, setSelected] = useState<UserDetailPayload | null>(null)
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [bulkBusy, setBulkBusy] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [specInput, setSpecInput] = useState("")
   const [savingSpec, setSavingSpec] = useState(false)
@@ -112,6 +115,7 @@ export function RolePeopleAndPermissionsPanel({
     setSearch("")
     setRoleFilter("ALL")
     setSelected(null)
+    setSelectedIds([])
     setEditingId(null)
     setSubView("list")
     void loadPeopleOrPerms()
@@ -229,6 +233,60 @@ export function RolePeopleAndPermissionsPanel({
     } finally {
       setSavingForm(false)
     }
+  }
+
+  const toggleSelectId = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const handleBulkStatus = async (nextActive: boolean) => {
+    if (!canEditPerson || selectedIds.length === 0) return
+    setBulkBusy(true)
+    try {
+      await Promise.all(
+        selectedIds.map((id) =>
+          ctx.authFetch(`/api/admin/users/${id}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ isActive: nextActive }),
+          }),
+        ),
+      )
+      setSelectedIds([])
+      await loadPeopleOrPerms()
+    } finally {
+      setBulkBusy(false)
+    }
+  }
+
+  const handleBulkDelete = () => {
+    if (!canDeletePerson || selectedIds.length === 0) return
+    const deletable = selectedIds.filter((id) => id !== ctx.userId)
+    if (deletable.length === 0) {
+      Alert.alert("Notice", "You cannot delete your own active account.")
+      return
+    }
+    Alert.alert("Delete Accounts", `Delete ${deletable.length} selected user(s) permanently?`, [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            setBulkBusy(true)
+            try {
+              await Promise.all(
+                deletable.map((id) => ctx.authFetch(`/api/admin/users/${id}`, { method: "DELETE" })),
+              )
+              setSelectedIds([])
+              await loadPeopleOrPerms()
+            } finally {
+              setBulkBusy(false)
+            }
+          })()
+        },
+      },
+    ])
   }
 
   const handleDeletePerson = (person: StaffOrCustomer) => {
@@ -457,7 +515,21 @@ export function RolePeopleAndPermissionsPanel({
             <>
               <UnderlineInput label="Full Name" value={fName} onChangeText={setFName} placeholder="Master Tailor Name" />
               <UnderlineInput label="Email" value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder="staff@tailorhub.com" />
-              <UnderlineInput label="Phone" value={fPhone} onChangeText={setFPhone} keyboardType="phone-pad" placeholder="+91..." />
+              <UnderlineInput
+                label="Phone"
+                value={fPhone}
+                onChangeText={setFPhone}
+                keyboardType="phone-pad"
+                placeholder="+91..."
+                rightElement={
+                  <ContactPickerButton
+                    onSelectContact={(picked) => {
+                      setFPhone(picked.phone)
+                      if (!fName && picked.name) setFName(picked.name)
+                    }}
+                  />
+                }
+              />
               <UnderlineInput
                 label={editingId ? "New Password (optional)" : "Password (optional)"}
                 value={fPass}
@@ -649,55 +721,129 @@ export function RolePeopleAndPermissionsPanel({
         onSelectFilter={setRoleFilter}
       />
 
+      {selectedIds.length > 0 ? (
+        <View style={[styles.multiBar, { backgroundColor: tokens.card, borderColor: tokens.accent, borderRadius: tokens.radius }]}>
+          <View style={styles.multiTop}>
+            <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+              {selectedIds.length} selected
+            </Text>
+            <View style={{ flexDirection: "row", gap: 12 }}>
+              <Pressable
+                onPress={() =>
+                  setSelectedIds(
+                    selectedIds.length === filtered.length ? [] : filtered.map((r) => r.id),
+                  )
+                }
+              >
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                  {selectedIds.length === filtered.length ? "Deselect All" : "Select All"}
+                </Text>
+              </Pressable>
+              <Pressable onPress={() => setSelectedIds([])}>
+                <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Cancel</Text>
+              </Pressable>
+            </View>
+          </View>
+
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {canEditPerson ? (
+              <>
+                <Pressable
+                  disabled={bulkBusy}
+                  onPress={() => void handleBulkStatus(true)}
+                  style={[styles.bulkBtn, { backgroundColor: "rgba(22,163,74,0.14)", borderColor: "#16A34A" }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: "#16A34A" }}>Active</Text>
+                </Pressable>
+                <Pressable
+                  disabled={bulkBusy}
+                  onPress={() => void handleBulkStatus(false)}
+                  style={[styles.bulkBtn, { backgroundColor: tokens.secondary, borderColor: tokens.border }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.foreground }}>Inactive</Text>
+                </Pressable>
+                {selectedIds.length === 1 ? (
+                  <Pressable
+                    disabled={bulkBusy}
+                    onPress={() => {
+                      const one = rows.find((r) => r.id === selectedIds[0])
+                      setSelectedIds([])
+                      if (one) openEditPage(one)
+                    }}
+                    style={[styles.bulkBtn, { backgroundColor: tokens.primary, borderColor: tokens.primary }]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.primaryForeground }}>Edit</Text>
+                  </Pressable>
+                ) : null}
+              </>
+            ) : null}
+            {canDeletePerson ? (
+              <Pressable
+                disabled={bulkBusy}
+                onPress={handleBulkDelete}
+                style={[styles.bulkBtn, { backgroundColor: "rgba(200,40,40,0.12)", borderColor: tokens.destructive }]}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.destructive }}>Delete</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        </View>
+      ) : (
+        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+          Tap any user for details • Press &amp; hold for multi-select actions
+        </Text>
+      )}
+
       {loading || filtered.length === 0 ? (
         <RoleEmptyOrLoading loading={loading} emptyText="No users found." />
       ) : (
         <View style={{ gap: 10 }}>
-          {filtered.map((person) => (
-            <AnimatedPressable
-              key={person.id}
-              scaleTo={0.98}
-              onPress={() => void openPersonDetail(person)}
-              style={[styles.rowCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
-            >
-              <View style={{ flex: 1, gap: 3 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                    {person.name}
+          {filtered.map((person) => {
+            const isChecked = selectedIds.includes(person.id)
+            const inSelectMode = selectedIds.length > 0
+            return (
+              <AnimatedPressable
+                key={person.id}
+                scaleTo={0.98}
+                onPress={() => {
+                  if (inSelectMode) {
+                    toggleSelectId(person.id)
+                  } else {
+                    void openPersonDetail(person)
+                  }
+                }}
+                onLongPress={() => toggleSelectId(person.id)}
+                style={[
+                  styles.rowCard,
+                  {
+                    backgroundColor: isChecked ? tokens.sidebarAccent : tokens.card,
+                    borderColor: isChecked ? tokens.accent : tokens.border,
+                    borderRadius: tokens.radius,
+                  },
+                ]}
+              >
+                {inSelectMode ? (
+                  isChecked ? (
+                    <CheckSquare size={18} color={tokens.accent} />
+                  ) : (
+                    <Square size={18} color={tokens.mutedForeground} />
+                  )
+                ) : null}
+                <View style={{ flex: 1, gap: 3 }}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                      {person.name}
+                    </Text>
+                    <StatusPill status={person.role} />
+                  </View>
+                  <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
+                    {[person.email, person.phone].filter(Boolean).join(" • ")}
                   </Text>
-                  <StatusPill status={person.role} />
                 </View>
-                <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
-                  {[person.email, person.phone].filter(Boolean).join(" • ")}
-                </Text>
-              </View>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
-                {canEditPerson ? (
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation()
-                      openEditPage(person)
-                    }}
-                    style={[styles.miniAction, { borderColor: tokens.border }]}
-                  >
-                    <Pencil size={12} color={tokens.foreground} />
-                  </Pressable>
-                ) : null}
-                {canDeletePerson && person.id !== ctx.userId ? (
-                  <Pressable
-                    onPress={(e) => {
-                      e.stopPropagation()
-                      handleDeletePerson(person)
-                    }}
-                    style={[styles.miniAction, { borderColor: tokens.border }]}
-                  >
-                    <Trash2 size={12} color={tokens.destructive} />
-                  </Pressable>
-                ) : null}
-                <ChevronRight size={15} color={tokens.mutedForeground} />
-              </View>
-            </AnimatedPressable>
-          ))}
+                {!inSelectMode ? <ChevronRight size={15} color={tokens.mutedForeground} /> : null}
+              </AnimatedPressable>
+            )
+          })}
         </View>
       )}
     </View>
@@ -768,12 +914,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  miniAction: {
+  multiBar: {
     borderWidth: 1,
-    borderRadius: 6,
-    width: 26,
-    height: 26,
+    padding: 12,
+    gap: 10,
+  },
+  multiTop: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+  },
+  bulkBtn: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
 })
