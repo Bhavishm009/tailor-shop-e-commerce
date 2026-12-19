@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.11",
-  "versionCode": 13,
+  "versionName": "1.1.12",
+  "versionCode": 14,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Guided step-by-step cart checkout with Interactive Map Address Picker, instant Sign Up to Checkout, native Biometric Sign-In, clean Sign-In-to-Account flow, zero tab refetching, and smooth tab animations",
+  "releaseNotes": "Android Back gesture navigation, distinct cart item count, optional DOB & auto sign-in right after signup, required (*) field indicators across forms, and consistent Web & Android checkout flow",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T16:52:00.000Z"
+  "updatedAt": "2026-12-19T17:08:00.000Z"
 }

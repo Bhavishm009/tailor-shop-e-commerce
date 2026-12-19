@@ -5,12 +5,13 @@ import { useMobileTheme } from "../context/ThemeContext"
 
 type Props = TextInputProps & {
   label?: string
+  required?: boolean
   isPassword?: boolean
   errorText?: string
   rightElement?: React.ReactNode
 }
 
-export function UnderlineInput({ label, isPassword = false, errorText, rightElement, style, ...rest }: Props) {
+export function UnderlineInput({ label, required = false, isPassword = false, errorText, rightElement, style, ...rest }: Props) {
   const { tokens } = useMobileTheme()
   const [focused, setFocused] = useState(false)
   const [hidden, setHidden] = useState(isPassword)
@@ -24,7 +25,10 @@ export function UnderlineInput({ label, isPassword = false, errorText, rightElem
   return (
     <View style={styles.wrapper}>
       {label ? (
-        <Text style={[styles.label, { color: tokens.mutedForeground }]}>{label}</Text>
+        <Text style={[styles.label, { color: tokens.mutedForeground }]}>
+          {label}
+          {required ? <Text style={{ color: tokens.destructive }}> *</Text> : null}
+        </Text>
       ) : null}
       <View
         style={[

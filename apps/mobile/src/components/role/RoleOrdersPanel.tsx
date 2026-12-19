@@ -111,6 +111,19 @@ export function RoleOrdersPanel({
   const [tailors, setTailors] = useState<EligibleTailor[]>([])
   const [acting, setActing] = useState(false)
 
+  useEffect(() => {
+    ctx.registerBackHandler?.(() => {
+      if (selected) {
+        setSelected(null)
+        return true
+      }
+      return false
+    })
+    return () => {
+      ctx.registerBackHandler?.(null)
+    }
+  }, [ctx, selected])
+
   const loadList = useCallback(async (force = true) => {
     const cacheKey = `orders:${mode}:${ctx.role}`
     if (!force) {

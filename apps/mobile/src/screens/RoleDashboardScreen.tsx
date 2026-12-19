@@ -140,6 +140,10 @@ export function RoleDashboardScreen({
 
   const sectionCacheRef = useRef<Record<string, unknown>>({})
   const overviewLoadedRef = useRef(false)
+  const panelBackHandlerRef = useRef<(() => boolean) | null>(null)
+  const registerPanelBackHandler = useCallback((fn: (() => boolean) | null) => {
+    panelBackHandlerRef.current = fn
+  }, [])
 
   const [metrics, setMetrics] = useState<MetricCard[]>([])
   const [trendPoints, setTrendPoints] = useState<TrendPoint[]>([])
@@ -208,13 +212,27 @@ export function RoleDashboardScreen({
   ).current
 
   useEffect(() => {
-    if (!drawerMounted) return
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
-      closeDrawer()
-      return true
+      if (drawerMounted) {
+        closeDrawer()
+        return true
+      }
+      if (profileSheetOpen) {
+        setProfileSheetOpen(false)
+        return true
+      }
+      if (panelBackHandlerRef.current?.()) {
+        return true
+      }
+      if (activeNavKey !== "dashboard") {
+        setChatTargetOrderId(null)
+        setActiveNavKey("dashboard")
+        return true
+      }
+      return false
     })
     return () => sub.remove()
-  }, [closeDrawer, drawerMounted])
+  }, [activeNavKey, closeDrawer, drawerMounted, profileSheetOpen])
 
   const visibleNavItems = useMemo(() => {
     if (!user) return []
@@ -355,8 +373,9 @@ export function RoleDashboardScreen({
       getCache,
       setCache,
       refreshTick,
+      registerBackHandler: registerPanelBackHandler,
     }),
-    [authFetch, can, getCache, handleOpenChatOrder, refreshTick, setCache, user?.id, user?.role],
+    [authFetch, can, getCache, handleOpenChatOrder, refreshTick, registerPanelBackHandler, setCache, user?.id, user?.role],
   )
 
   if (!user) return null

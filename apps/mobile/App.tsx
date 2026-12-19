@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react"
-import { ActivityIndicator, Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native"
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import { ActivityIndicator, Animated, BackHandler, Modal, Pressable, StyleSheet, Text, View } from "react-native"
 import { StatusBar } from "expo-status-bar"
 import { BlurView } from "expo-blur"
 import { SafeAreaProvider, SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
@@ -144,14 +144,73 @@ function AppShell() {
   const [accountSection, setAccountSection] = useState<"orders" | "notifications">("orders")
   const [staffPreviewingStore, setStaffPreviewingStore] = useState(false)
 
+  const tabHistoryRef = useRef<CustomerTab[]>([])
+  const tabBackHandlersRef = useRef<Partial<Record<CustomerTab, () => boolean>>>({})
+
+  const registerShopBack = useCallback((fn: (() => boolean) | null) => {
+    if (fn) tabBackHandlersRef.current.shop = fn
+    else delete tabBackHandlersRef.current.shop
+  }, [])
+  const registerCustomBack = useCallback((fn: (() => boolean) | null) => {
+    if (fn) tabBackHandlersRef.current.custom = fn
+    else delete tabBackHandlersRef.current.custom
+  }, [])
+  const registerBagBack = useCallback((fn: (() => boolean) | null) => {
+    if (fn) tabBackHandlersRef.current.bag = fn
+    else delete tabBackHandlersRef.current.bag
+  }, [])
+  const registerAccountBack = useCallback((fn: (() => boolean) | null) => {
+    if (fn) tabBackHandlersRef.current.account = fn
+    else delete tabBackHandlersRef.current.account
+  }, [])
+
   const navigateTab = (next: CustomerTab) => {
     const curIdx = TAB_ORDER.indexOf(tab)
     const nextIdx = TAB_ORDER.indexOf(next)
     setNavDirection(nextIdx >= curIdx ? 1 : -1)
     setActiveProductDetail(null)
+    if (next !== tab) {
+      const nextHist = [...tabHistoryRef.current.filter((t) => t !== next), tab].slice(-12)
+      tabHistoryRef.current = nextHist
+    }
     setVisitedTabs((prev) => (prev[next] ? prev : { ...prev, [next]: true }))
     setTab(next)
   }
+
+  const isStaff = Boolean(user && user.role !== "CUSTOMER")
+
+  useEffect(() => {
+    if (hydrating) return
+    if (isStaff && !staffPreviewingStore) return
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (activeProductDetail) {
+        setActiveProductDetail(null)
+        return true
+      }
+      if (tabBackHandlersRef.current[tab]?.()) {
+        return true
+      }
+      const prevTab = tabHistoryRef.current.pop()
+      if (prevTab && prevTab !== tab) {
+        const curIdx = TAB_ORDER.indexOf(tab)
+        const prevIdx = TAB_ORDER.indexOf(prevTab)
+        setNavDirection(prevIdx >= curIdx ? 1 : -1)
+        setTab(prevTab)
+        return true
+      }
+      if (tab !== "home") {
+        setNavDirection(-1)
+        setTab("home")
+        return true
+      }
+      if (isStaff && staffPreviewingStore) {
+        setStaffPreviewingStore(false)
+        return true
+      }
+      return false
+    })
+    return () => sub.remove()
+  }, [activeProductDetail, hydrating, isStaff, staffPreviewingStore, tab])
 
   useEffect(() => {
     if (dockWidth <= 0) return
@@ -166,8 +225,6 @@ function AppShell() {
       useNativeDriver: true,
     }).start()
   }, [dockWidth, pillX, tab])
-
-  const isStaff = Boolean(user && user.role !== "CUSTOMER")
 
   return (
     <GuestDraftProvider
@@ -250,6 +307,8 @@ function AppShell() {
               {visitedTabs.shop ? (
                 <AnimatedTabPane active={!activeProductDetail && tab === "shop"} direction={navDirection}>
                   <CustomerShopScreen
+                    isActive={!activeProductDetail && tab === "shop"}
+                    onRegisterBackHandler={registerShopBack}
                     initialCategory={shopCategory}
                     onOpenProduct={(p) => setActiveProductDetail(p)}
                     onGoNotifications={() => {
@@ -263,6 +322,8 @@ function AppShell() {
               {visitedTabs.custom ? (
                 <AnimatedTabPane active={!activeProductDetail && tab === "custom"} direction={navDirection}>
                   <CustomerCustomOrderScreen
+                    isActive={!activeProductDetail && tab === "custom"}
+                    onRegisterBackHandler={registerCustomBack}
                     initialServiceKey={customServiceKey}
                     onRequireLogin={() => {
                       setAccountSection("orders")
@@ -284,6 +345,8 @@ function AppShell() {
               {visitedTabs.bag ? (
                 <AnimatedTabPane active={!activeProductDetail && tab === "bag"} direction={navDirection}>
                   <CustomerBagScreen
+                    isActive={!activeProductDetail && tab === "bag"}
+                    onRegisterBackHandler={registerBagBack}
                     onOrderPlaced={() => {
                       setAccountSection("orders")
                       navigateTab("account")
@@ -301,6 +364,8 @@ function AppShell() {
                 <AnimatedTabPane active={!activeProductDetail && tab === "account"} direction={navDirection}>
                   <CustomerAccountScreen
                     key={`${user?.id || "guest"}:${user?.role || "guest"}`}
+                    isActive={!activeProductDetail && tab === "account"}
+                    onRegisterBackHandler={registerAccountBack}
                     initialSection={accountSection}
                     onGoShop={() => navigateTab("shop")}
                   />

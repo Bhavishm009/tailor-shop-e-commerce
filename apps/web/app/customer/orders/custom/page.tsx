@@ -604,32 +604,32 @@ export default function CustomStitchingPage() {
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-2">
-                <label htmlFor="contact-name" className="text-sm font-medium">Contact Name</label>
-                <Input id="contact-name" value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Receiver full name" />
+                <label htmlFor="contact-name" className="text-sm font-medium">Contact Name <span className="text-destructive">*</span></label>
+                <Input id="contact-name" value={contactName} onChange={(e) => setContactName(e.target.value)} placeholder="Receiver full name" required />
               </div>
               <div className="space-y-2">
-                <label htmlFor="contact-phone" className="text-sm font-medium">Phone Number</label>
+                <label htmlFor="contact-phone" className="text-sm font-medium">Phone Number <span className="text-destructive">*</span></label>
                 <PhoneInputWithContact id="contact-phone" value={contactPhone} onChange={setContactPhone} placeholder="10-digit mobile number" />
               </div>
               <div className="space-y-2 md:col-span-2">
-                <label htmlFor="address-line1" className="text-sm font-medium">Address Line</label>
-                <Input id="address-line1" value={addressLine1} onChange={(e) => setAddressLine1(e.target.value)} placeholder="House no, street, area" />
+                <label htmlFor="address-line1" className="text-sm font-medium">Address Line <span className="text-destructive">*</span></label>
+                <Input id="address-line1" value={addressLine1} onChange={(e) => setAddressLine1(e.target.value)} placeholder="House no, street, area" required />
               </div>
               <div className="space-y-2">
-                <label htmlFor="address-city" className="text-sm font-medium">City</label>
-                <Input id="address-city" value={addressCity} onChange={(e) => setAddressCity(e.target.value)} placeholder="City" />
+                <label htmlFor="address-city" className="text-sm font-medium">City <span className="text-destructive">*</span></label>
+                <Input id="address-city" value={addressCity} onChange={(e) => setAddressCity(e.target.value)} placeholder="City" required />
               </div>
               <div className="space-y-2">
-                <label htmlFor="address-state" className="text-sm font-medium">State</label>
-                <Input id="address-state" value={addressState} onChange={(e) => setAddressState(e.target.value)} placeholder="State" />
+                <label htmlFor="address-state" className="text-sm font-medium">State <span className="text-destructive">*</span></label>
+                <Input id="address-state" value={addressState} onChange={(e) => setAddressState(e.target.value)} placeholder="State" required />
               </div>
               <div className="space-y-2">
-                <label htmlFor="address-postal" className="text-sm font-medium">Pincode</label>
-                <Input id="address-postal" value={addressPostalCode} onChange={(e) => setAddressPostalCode(e.target.value.replace(/\D+/g, "").slice(0, 6))} placeholder="Pincode" />
+                <label htmlFor="address-postal" className="text-sm font-medium">Pincode <span className="text-destructive">*</span></label>
+                <Input id="address-postal" value={addressPostalCode} onChange={(e) => setAddressPostalCode(e.target.value.replace(/\D+/g, "").slice(0, 6))} placeholder="Pincode" required />
               </div>
               <div className="space-y-2">
-                <label htmlFor="address-country" className="text-sm font-medium">Country</label>
-                <Input id="address-country" value={addressCountry} onChange={(e) => setAddressCountry(e.target.value)} placeholder="Country" />
+                <label htmlFor="address-country" className="text-sm font-medium">Country <span className="text-destructive">*</span></label>
+                <Input id="address-country" value={addressCountry} onChange={(e) => setAddressCountry(e.target.value)} placeholder="Country" required />
               </div>
             </div>
           </Card>

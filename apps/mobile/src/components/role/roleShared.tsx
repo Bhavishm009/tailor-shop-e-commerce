@@ -13,6 +13,7 @@ export type RolePanelContext = {
   getCache: <T>(key: string) => T | undefined
   setCache: <T>(key: string, value: T) => void
   refreshTick: number
+  registerBackHandler?: (fn: (() => boolean) | null) => void
 }
 
 export function RoleSubPageHeader({

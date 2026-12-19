@@ -1,7 +1,7 @@
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { generateSystemPasswordHash } from "@/lib/auth-utils"
-import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
+import { normalizeIndianPhone, validateEmail, validateIndianMobile } from "@/lib/validation"
 import { issuePasskeyLoginToken } from "@/lib/passkey-login-store"
 import { getAuthSecret } from "@/lib/auth-secret"
 import { signMobileToken } from "@/lib/mobile-auth"
@@ -12,16 +12,20 @@ export async function POST(request: NextRequest) {
   try {
     const { email, name, phone, dateOfBirth } = await request.json()
     const normalizedEmail = String(email || "").trim().toLowerCase()
+    const trimmedName = String(name || "").trim()
 
-    if (!normalizedEmail || !name || !phone || !dateOfBirth) {
-      return NextResponse.json({ error: "Missing required fields" }, { status: 400 })
+    if (!normalizedEmail || !trimmedName || !phone) {
+      return NextResponse.json({ error: "Full name, email, and mobile number are required." }, { status: 400 })
     }
 
-    if (!validateIndianMobile(phone)) {
-      return NextResponse.json({ error: "Valid Indian mobile number is required" }, { status: 400 })
+    if (!validateEmail(normalizedEmail)) {
+      return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 })
     }
 
-    // Check if user exists
+    if (!validateIndianMobile(String(phone))) {
+      return NextResponse.json({ error: "Valid 10-digit Indian mobile number is required." }, { status: 400 })
+    }
+
     const existingUser = await db.user.findUnique({
       where: { email: normalizedEmail },
     })
@@ -30,9 +34,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Email already registered" }, { status: 400 })
     }
 
-    const parsedDob = new Date(dateOfBirth)
-    if (Number.isNaN(parsedDob.getTime())) {
-      return NextResponse.json({ error: "Invalid date of birth" }, { status: 400 })
+    let parsedDob: Date | null = null
+    if (dateOfBirth !== undefined && dateOfBirth !== null && String(dateOfBirth).trim() !== "") {
+      const candidate = new Date(String(dateOfBirth).trim())
+      if (Number.isNaN(candidate.getTime())) {
+        return NextResponse.json({ error: "Invalid date of birth" }, { status: 400 })
+      }
+      parsedDob = candidate
     }
 
     const hashedPassword = await generateSystemPasswordHash()
@@ -40,9 +48,9 @@ export async function POST(request: NextRequest) {
     const user = await db.user.create({
       data: {
         email: normalizedEmail,
-        name: String(name).trim(),
+        name: trimmedName,
         password: hashedPassword,
-        phone: normalizeIndianPhone(phone),
+        phone: normalizeIndianPhone(String(phone)),
         role: "CUSTOMER",
         dateOfBirth: parsedDob,
       },

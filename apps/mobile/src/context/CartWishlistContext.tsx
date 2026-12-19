@@ -189,7 +189,8 @@ export function CartWishlistProvider({ children }: { children: React.ReactNode }
     [addToCart],
   )
 
-  const cartCount = useMemo(() => cart.reduce((acc, x) => acc + x.quantity, 0), [cart])
+  // Distinct item count in bag (e.g. 1 product with qty 3 => 1; 2 different products => 2)
+  const cartCount = cart.length
   const wishlistCount = wishlist.length
   const subtotal = useMemo(() => cart.reduce((acc, x) => acc + x.price * x.quantity, 0), [cart])
 

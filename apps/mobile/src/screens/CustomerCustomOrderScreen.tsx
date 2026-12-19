@@ -31,12 +31,16 @@ export function CustomerCustomOrderScreen({
   onOrderCreated,
   onGoShop,
   onGoNotifications,
+  isActive = true,
+  onRegisterBackHandler,
 }: {
   initialServiceKey?: string
   onRequireLogin: () => void
   onOrderCreated: () => void
   onGoShop: () => void
   onGoNotifications: () => void
+  isActive?: boolean
+  onRegisterBackHandler?: (fn: (() => boolean) | null) => void
 }) {
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
@@ -64,8 +68,28 @@ export function CustomerCustomOrderScreen({
   const [stateName, setStateName] = useState(guestAddress?.state || "")
   const [postalCode, setPostalCode] = useState(guestAddress?.postalCode || "")
   const [submitting, setSubmitting] = useState(false)
+  const [addrSubmitted, setAddrSubmitted] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
+
+  useEffect(() => {
+    if (!isActive || !onRegisterBackHandler) return
+    onRegisterBackHandler(() => {
+      if (mapModalVisible) {
+        setMapModalVisible(false)
+        return true
+      }
+      if (addrSheetOpen) {
+        setAddrSheetOpen(false)
+        return true
+      }
+      if (step > 1) {
+        setStep((prev) => (prev > 1 ? ((prev - 1) as 1 | 2 | 3 | 4) : prev))
+        return true
+      }
+      return false
+    })
+  }, [addrSheetOpen, isActive, mapModalVisible, onRegisterBackHandler, step])
 
   useEffect(() => {
     if (services.length > 0) {
@@ -104,6 +128,7 @@ export function CustomerCustomOrderScreen({
   const loading = storeLoading && services.length === 0
 
   const submitCustomOrder = async () => {
+    setAddrSubmitted(true)
     setError("")
     setSuccess("")
     if (!selectedService) {
@@ -604,24 +629,60 @@ export function CustomerCustomOrderScreen({
                     <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Pick on Map</Text>
                   </Pressable>
                 </View>
-                <UnderlineInput label="Contact Name" value={contactName} onChangeText={setContactName} placeholder="Your full name" />
+                <UnderlineInput
+                  label="Contact Name"
+                  required={!user}
+                  value={contactName}
+                  onChangeText={setContactName}
+                  placeholder="Your full name"
+                />
                 <UnderlineInput
                   label="Mobile Number"
+                  required={!user}
                   value={contactPhone}
                   onChangeText={setContactPhone}
                   placeholder="9876543210"
                   keyboardType="phone-pad"
                 />
-                <UnderlineInput label="Street Address" value={street} onChangeText={setStreet} placeholder="House / Flat / Street" />
+                <UnderlineInput
+                  label="Street Address"
+                  required
+                  value={street}
+                  onChangeText={setStreet}
+                  placeholder="House / Flat / Street"
+                  errorText={addrSubmitted && !street.trim() ? "Street address is required." : ""}
+                />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}>
-                    <UnderlineInput label="City" value={city} onChangeText={setCity} placeholder="City" />
+                    <UnderlineInput
+                      label="City"
+                      required
+                      value={city}
+                      onChangeText={setCity}
+                      placeholder="City"
+                      errorText={addrSubmitted && !city.trim() ? "City is required." : ""}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <UnderlineInput label="State" value={stateName} onChangeText={setStateName} placeholder="State" />
+                    <UnderlineInput
+                      label="State"
+                      required
+                      value={stateName}
+                      onChangeText={setStateName}
+                      placeholder="State"
+                      errorText={addrSubmitted && !stateName.trim() ? "State is required." : ""}
+                    />
                   </View>
                 </View>
-                <UnderlineInput label="Postal Code" value={postalCode} onChangeText={setPostalCode} placeholder="560001" keyboardType="numeric" />
+                <UnderlineInput
+                  label="Postal Code"
+                  required
+                  value={postalCode}
+                  onChangeText={setPostalCode}
+                  placeholder="560001"
+                  keyboardType="numeric"
+                  errorText={addrSubmitted && !postalCode.trim() ? "Postal code is required." : ""}
+                />
               </View>
             )}
 

@@ -44,6 +44,28 @@ export function RoleCatalogAndContentPanel({
   const [editingId, setEditingId] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
+  useEffect(() => {
+    ctx.registerBackHandler?.(() => {
+      if (subView === "form") {
+        setSubView(selected ? "detail" : "list")
+        return true
+      }
+      if (subView === "detail" || selected) {
+        setSelected(null)
+        setSubView("list")
+        return true
+      }
+      if (selectedIds.length > 0) {
+        setSelectedIds([])
+        return true
+      }
+      return false
+    })
+    return () => {
+      ctx.registerBackHandler?.(null)
+    }
+  }, [ctx, selected, selectedIds.length, subView])
+
   // Form fields across catalog/content types
   const [fTitle, setFTitle] = useState("")
   const [fCategory, setFCategory] = useState("")

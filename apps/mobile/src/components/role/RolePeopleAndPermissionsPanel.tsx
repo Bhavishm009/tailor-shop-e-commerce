@@ -58,6 +58,28 @@ export function RolePeopleAndPermissionsPanel({
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
+
+  useEffect(() => {
+    ctx.registerBackHandler?.(() => {
+      if (subView === "form") {
+        setSubView(selected ? "detail" : "list")
+        return true
+      }
+      if (subView === "detail" || selected) {
+        setSelected(null)
+        setSubView("list")
+        return true
+      }
+      if (selectedIds.length > 0) {
+        setSelectedIds([])
+        return true
+      }
+      return false
+    })
+    return () => {
+      ctx.registerBackHandler?.(null)
+    }
+  }, [ctx, selected, selectedIds.length, subView])
   const [specInput, setSpecInput] = useState("")
   const [savingSpec, setSavingSpec] = useState(false)
 

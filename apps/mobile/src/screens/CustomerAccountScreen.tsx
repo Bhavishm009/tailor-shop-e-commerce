@@ -43,9 +43,13 @@ const CUSTOM_STEPS = ["PENDING", "ASSIGNED", "STITCHING", "QC", "COMPLETED", "DE
 export function CustomerAccountScreen({
   initialSection = "orders",
   onGoShop,
+  isActive = true,
+  onRegisterBackHandler,
 }: {
   initialSection?: AccountSection
   onGoShop: () => void
+  isActive?: boolean
+  onRegisterBackHandler?: (fn: (() => boolean) | null) => void
 }) {
   const { tokens } = useMobileTheme()
   const { user, logout, authFetch, biometricSupported, biometricEnabled, toggleBiometrics } = useAuth()
@@ -80,6 +84,7 @@ export function CustomerAccountScreen({
   // Add Address Form
   const [showAddAddr, setShowAddAddr] = useState(false)
   const [mapModalVisible, setMapModalVisible] = useState(false)
+  const [addrSubmitted, setAddrSubmitted] = useState(false)
   const [street, setStreet] = useState("")
   const [city, setCity] = useState("")
   const [stateName, setStateName] = useState("")
@@ -89,6 +94,32 @@ export function CustomerAccountScreen({
   const [editName, setEditName] = useState(user?.name || "")
   const [editPhone, setEditPhone] = useState(user?.phone || "")
   const [statusMsg, setStatusMsg] = useState("")
+
+  useEffect(() => {
+    if (!isActive || !onRegisterBackHandler) return
+    onRegisterBackHandler(() => {
+      if (!user) {
+        if (authScreen === "signup") {
+          setAuthScreen("login")
+          return true
+        }
+        return false
+      }
+      if (mapModalVisible) {
+        setMapModalVisible(false)
+        return true
+      }
+      if (showAddAddr) {
+        setShowAddAddr(false)
+        return true
+      }
+      if (section !== "orders") {
+        setSection("orders")
+        return true
+      }
+      return false
+    })
+  }, [authScreen, isActive, mapModalVisible, onRegisterBackHandler, section, showAddAddr, user])
 
   useEffect(() => {
     setSection(initialSection)
@@ -135,9 +166,10 @@ export function CustomerAccountScreen({
   }
 
   const addAddress = async () => {
+    setAddrSubmitted(true)
     setStatusMsg("")
     if (!street.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
-      setStatusMsg("Please fill all address fields.")
+      setStatusMsg("Please fill all required address fields.")
       return
     }
     const res = await authFetch("/api/account/addresses", {
@@ -379,16 +411,45 @@ export function CustomerAccountScreen({
                   <MapPin size={15} color={tokens.accent} />
                   <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>Select Address on Map</Text>
                 </Pressable>
-                <UnderlineInput label="Street" value={street} onChangeText={setStreet} placeholder="House / Street" />
+                <UnderlineInput
+                  label="Street"
+                  required
+                  value={street}
+                  onChangeText={setStreet}
+                  placeholder="House / Street"
+                  errorText={addrSubmitted && !street.trim() ? "Street address is required." : ""}
+                />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}>
-                    <UnderlineInput label="City" value={city} onChangeText={setCity} placeholder="City" />
+                    <UnderlineInput
+                      label="City"
+                      required
+                      value={city}
+                      onChangeText={setCity}
+                      placeholder="City"
+                      errorText={addrSubmitted && !city.trim() ? "City is required." : ""}
+                    />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <UnderlineInput label="State" value={stateName} onChangeText={setStateName} placeholder="State" />
+                    <UnderlineInput
+                      label="State"
+                      required
+                      value={stateName}
+                      onChangeText={setStateName}
+                      placeholder="State"
+                      errorText={addrSubmitted && !stateName.trim() ? "State is required." : ""}
+                    />
                   </View>
                 </View>
-                <UnderlineInput label="Postal Code" value={postalCode} onChangeText={setPostalCode} placeholder="560001" keyboardType="numeric" />
+                <UnderlineInput
+                  label="Postal Code"
+                  required
+                  value={postalCode}
+                  onChangeText={setPostalCode}
+                  placeholder="560001"
+                  keyboardType="numeric"
+                  errorText={addrSubmitted && !postalCode.trim() ? "Postal code is required." : ""}
+                />
                 <Pressable onPress={() => void addAddress()} style={[styles.primaryBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}>
                   <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Save Address</Text>
                 </Pressable>
@@ -493,9 +554,10 @@ export function CustomerAccountScreen({
             <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
               <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>Edit Profile</Text>
               {statusMsg ? <Text style={{ fontSize: 12, color: tokens.accent }}>{statusMsg}</Text> : null}
-              <UnderlineInput label="Full Name" value={editName} onChangeText={setEditName} />
+              <UnderlineInput label="Full Name" required value={editName} onChangeText={setEditName} />
               <UnderlineInput
                 label="Mobile Number"
+                required
                 value={editPhone}
                 onChangeText={setEditPhone}
                 keyboardType="phone-pad"

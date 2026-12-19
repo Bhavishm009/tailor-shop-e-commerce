@@ -43,7 +43,7 @@ type AuthContextValue = {
   loginWithOtp: (email: string, otp: string) => Promise<void>
   loginWithBiometrics: () => Promise<void>
   toggleBiometrics: (enabled: boolean) => Promise<boolean>
-  signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth: string }) => Promise<{ message: string; autoSignedIn: boolean }>
+  signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth?: string }) => Promise<{ message: string; autoSignedIn: boolean }>
   refreshPermissions: () => Promise<void>
   logout: () => Promise<void>
   can: (moduleKey: string, action?: PermissionAction) => boolean
@@ -338,11 +338,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const signupCustomer = useCallback(
-    async (payload: { name: string; email: string; phone: string; dateOfBirth: string }) => {
+    async (payload: { name: string; email: string; phone: string; dateOfBirth?: string }) => {
+      const cleanBody: Record<string, string> = {
+        name: payload.name.trim(),
+        email: payload.email.trim().toLowerCase(),
+        phone: payload.phone.trim(),
+      }
+      if (payload.dateOfBirth?.trim()) {
+        cleanBody.dateOfBirth = payload.dateOfBirth.trim()
+      }
       const res = await fetch(`${apiBaseUrl}/api/auth/signup`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(cleanBody),
       })
       const data = (await res.json().catch(() => ({}))) as {
         error?: string

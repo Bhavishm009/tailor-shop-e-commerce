@@ -330,7 +330,7 @@ export default function LoginPage() {
               <TabsContent value="password">
                 <form onSubmit={handlePasswordLogin} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="login-email">Email Address</Label>
+                    <Label htmlFor="login-email">Email Address <span className="text-destructive">*</span></Label>
                     <Input
                       id="login-email"
                       type="email"
@@ -346,7 +346,7 @@ export default function LoginPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="login-password">Password</Label>
+                    <Label htmlFor="login-password">Password <span className="text-destructive">*</span></Label>
                     <div className="relative">
                       <Input
                         id="login-password"
@@ -384,7 +384,7 @@ export default function LoginPage() {
               <TabsContent value="otp">
                 <form onSubmit={handleOtpLogin} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="otp-email">Email Address</Label>
+                    <Label htmlFor="otp-email">Email Address <span className="text-destructive">*</span></Label>
                     <Input
                       id="otp-email"
                       type="email"
@@ -399,7 +399,7 @@ export default function LoginPage() {
 
                   {otpRequested ? (
                     <div className="space-y-1.5">
-                      <Label htmlFor="otp-code">6-Digit OTP</Label>
+                      <Label htmlFor="otp-code">6-Digit OTP <span className="text-destructive">*</span></Label>
                       <Input
                         id="otp-code"
                         value={otp}

@@ -5,7 +5,7 @@ import type React from "react"
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useRouter } from "next/navigation"
-import { signIn } from "next-auth/react"
+import { signIn, useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
@@ -14,6 +14,7 @@ import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Scissors } from "lucide-react"
 import { GlobalNavbar } from "@/components/global-navbar"
+import { useCart } from "@/components/cart-provider"
 import { validateEmail, validateIndianMobile } from "@/lib/validation"
 
 function sanitizeCallbackUrl(raw: string | null): string | null {
@@ -25,6 +26,8 @@ function sanitizeCallbackUrl(raw: string | null): string | null {
 
 export default function SignupPage() {
   const router = useRouter()
+  const { update } = useSession()
+  const { items: cartItems } = useCart()
   const [formData, setFormData] = useState({
     name: "",
     email: "",
@@ -78,10 +81,10 @@ export default function SignupPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: formData.name,
-          email: formData.email,
-          phone: formData.phone,
-          dateOfBirth: formData.dateOfBirth,
+          name: formData.name.trim(),
+          email: formData.email.trim().toLowerCase(),
+          phone: formData.phone.trim(),
+          ...(formData.dateOfBirth ? { dateOfBirth: formData.dateOfBirth } : {}),
         }),
       })
 
@@ -97,9 +100,21 @@ export default function SignupPage() {
           redirect: false,
         })
         if (result && !result.error) {
-          window.location.assign(callbackUrl || "/customer/products")
+          const target = callbackUrl || (cartItems.length > 0 ? "/customer/products" : "/customer/orders")
+          await update().catch(() => null)
+          for (let attempt = 0; attempt < 5; attempt += 1) {
+            const sessionResponse = await fetch("/api/auth/session", { cache: "no-store" })
+            const latestSession = (await sessionResponse.json().catch(() => ({}))) as { user?: { role?: string } }
+            if (latestSession?.user?.role) {
+              window.location.assign(target)
+              return
+            }
+            await new Promise((resolve) => setTimeout(resolve, 150 * (attempt + 1)))
+          }
+          window.location.assign(target)
           return
         }
+        throw new Error(result?.error || "Account created, please sign in with Email OTP.")
       }
 
       router.push(callbackUrl ? `/login?callbackUrl=${encodeURIComponent(callbackUrl)}` : "/login")
@@ -127,8 +142,7 @@ export default function SignupPage() {
   const isNameValid = formData.name.trim().length >= 2
   const isEmailValid = validateEmail(formData.email)
   const isPhoneValid = validateIndianMobile(formData.phone)
-  const isDobValid = Boolean(formData.dateOfBirth)
-  const canSubmit = isNameValid && isEmailValid && isPhoneValid && isDobValid && !loading && !socialLoading
+  const canSubmit = isNameValid && isEmailValid && isPhoneValid && !loading && !socialLoading
 
   return (
     <div className="min-h-screen bg-background">
@@ -189,7 +203,7 @@ export default function SignupPage() {
                 <form onSubmit={handleSignup} className="space-y-4">
                   <div>
                     <label htmlFor="name" className="block text-sm font-medium mb-2">
-                      Full Name
+                      Full Name <span className="text-destructive">*</span>
                     </label>
                     <Input
                       id="name"
@@ -204,7 +218,7 @@ export default function SignupPage() {
 
                   <div>
                     <label htmlFor="email" className="block text-sm font-medium mb-2">
-                      Email
+                      Email <span className="text-destructive">*</span>
                     </label>
                     <Input
                       id="email"
@@ -220,7 +234,7 @@ export default function SignupPage() {
 
                   <div>
                     <label htmlFor="phone" className="block text-sm font-medium mb-2">
-                      Mobile Number
+                      Mobile Number <span className="text-destructive">*</span>
                     </label>
                     <Input
                       id="phone"
@@ -238,7 +252,7 @@ export default function SignupPage() {
 
                   <div>
                     <label htmlFor="dateOfBirth" className="block text-sm font-medium mb-2">
-                      Date of Birth
+                      Date of Birth <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
                     </label>
                     <DatePicker
                       value={formData.dateOfBirth}

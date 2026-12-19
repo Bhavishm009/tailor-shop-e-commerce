@@ -32,14 +32,27 @@ export function SignupScreen({
   const [phone, setPhone] = useState("")
   const [dateOfBirth, setDateOfBirth] = useState("")
   const [busy, setBusy] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
 
+  const digitsPhone = phone.replace(/\D/g, "")
+  const normalizedPhone =
+    digitsPhone.length === 12 && digitsPhone.startsWith("91")
+      ? digitsPhone.slice(2)
+      : digitsPhone.length === 11 && digitsPhone.startsWith("0")
+        ? digitsPhone.slice(1)
+        : digitsPhone
+  const isNameValid = name.trim().length >= 2
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const isPhoneValid = /^[6-9]\d{9}$/.test(normalizedPhone)
+
   const submitSignup = async () => {
+    setSubmitted(true)
     setError("")
     setSuccess("")
-    if (!name.trim() || !email.trim() || !phone.trim() || !dateOfBirth.trim()) {
-      setError("All fields are required.")
+    if (!isNameValid || !isEmailValid || !isPhoneValid) {
+      setError("Please fill all required fields correctly.")
       return
     }
 
@@ -48,8 +61,8 @@ export function SignupScreen({
       const result = await signupCustomer({
         name: name.trim(),
         email: email.trim().toLowerCase(),
-        phone: phone.trim(),
-        dateOfBirth: dateOfBirth.trim(),
+        phone: normalizedPhone,
+        ...(dateOfBirth.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
       })
       setSuccess(result.message)
       if (result.autoSignedIn) {
@@ -98,23 +111,34 @@ export function SignupScreen({
           </View>
         ) : null}
 
-        <UnderlineInput label="Full Name" value={name} onChangeText={setName} placeholder="Your full name" />
+        <UnderlineInput
+          label="Full Name"
+          required
+          value={name}
+          onChangeText={setName}
+          placeholder="Your full name"
+          errorText={submitted && !isNameValid ? "Enter your full name (at least 2 characters)." : ""}
+        />
 
         <UnderlineInput
           label="Email"
+          required
           value={email}
           onChangeText={setEmail}
           placeholder="you@example.com"
           autoCapitalize="none"
           keyboardType="email-address"
+          errorText={submitted && !isEmailValid ? "Enter a valid email address." : ""}
         />
 
         <UnderlineInput
           label="Mobile Number (10-digit Indian)"
+          required
           value={phone}
           onChangeText={setPhone}
           placeholder="9876543210"
           keyboardType="phone-pad"
+          errorText={submitted && !isPhoneValid ? "Enter a valid 10-digit Indian mobile number." : ""}
           rightElement={
             <ContactPickerButton
               onSelectContact={(picked) => {
@@ -126,10 +150,10 @@ export function SignupScreen({
         />
 
         <UnderlineInput
-          label="Date of Birth (YYYY-MM-DD)"
+          label="Date of Birth (Optional)"
           value={dateOfBirth}
           onChangeText={setDateOfBirth}
-          placeholder="1998-05-14"
+          placeholder="YYYY-MM-DD (optional)"
         />
 
         <Pressable

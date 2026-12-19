@@ -246,9 +246,9 @@ export function GuestDraftProvider({
 
   const hasPendingOrderAfterLogin = Boolean(drafts.pendingCheckout || drafts.pendingCustomOrder)
   const pendingLabel = drafts.pendingCheckout && drafts.pendingCustomOrder
-    ? "Sign in to submit your saved Bag & Custom Tailoring orders."
+    ? "Sign in to complete your Bag & Custom Tailoring orders."
     : drafts.pendingCheckout
-      ? "Sign in to place your saved Bag order (address & items saved locally)."
+      ? "Sign in to complete your Bag order."
       : drafts.pendingCustomOrder
         ? `Sign in to finalize your custom ${drafts.pendingCustomOrder.serviceName} order.`
         : null

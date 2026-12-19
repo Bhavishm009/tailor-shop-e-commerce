@@ -12,7 +12,6 @@ import {
 import { Fingerprint, Lock, Mail, ShieldCheck } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
-import { useGuestDrafts } from "../context/GuestDraftContext"
 import { UnderlineInput } from "../components/UnderlineInput"
 import { AnimatedPressable } from "../components/Motion"
 
@@ -37,7 +36,6 @@ export function LoginScreen({
     biometricEnabled,
     biometricEmail,
   } = useAuth()
-  const { pendingLabel } = useGuestDrafts()
 
   const [mode, setMode] = useState<"password" | "otp">("password")
   const [email, setEmail] = useState(initialEmail)
@@ -46,14 +44,18 @@ export function LoginScreen({
   const [otpSent, setOtpSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [bioBusy, setBioBusy] = useState(false)
+  const [submitted, setSubmitted] = useState(false)
   const [error, setError] = useState("")
   const [info, setInfo] = useState("")
 
+  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+
   const submitPassword = async () => {
+    setSubmitted(true)
     setError("")
     setInfo("")
-    if (!email.trim() || !password) {
-      setError("Enter both email and password.")
+    if (!isEmailValid || !password) {
+      setError("Enter a valid email and password.")
       return
     }
     setBusy(true)
@@ -68,10 +70,11 @@ export function LoginScreen({
   }
 
   const handleRequestOtp = async () => {
+    setSubmitted(true)
     setError("")
     setInfo("")
-    if (!email.trim()) {
-      setError("Enter your registered email first.")
+    if (!isEmailValid) {
+      setError("Enter a valid registered email first.")
       return
     }
     setBusy(true)
@@ -87,10 +90,11 @@ export function LoginScreen({
   }
 
   const submitOtp = async () => {
+    setSubmitted(true)
     setError("")
     setInfo("")
-    if (!email.trim() || otp.trim().length < 4) {
-      setError("Enter email and the OTP code.")
+    if (!isEmailValid || otp.trim().length < 4) {
+      setError("Enter a valid email and the OTP code.")
       return
     }
     setBusy(true)
@@ -120,14 +124,6 @@ export function LoginScreen({
 
   const cardContent = (
     <View style={embedded ? undefined : [styles.container, { paddingBottom: 120 }]}>
-      {pendingLabel && !embedded ? (
-        <View style={[styles.alert, { borderColor: tokens.accent, backgroundColor: tokens.sidebarAccent, borderRadius: tokens.radius, marginBottom: 12 }]}>
-          <Text style={{ color: tokens.sidebarAccentForeground, fontSize: 13, fontWeight: "600" }}>
-            {pendingLabel}
-          </Text>
-        </View>
-      ) : null}
-
       <View
         style={[
           styles.card,
@@ -230,21 +226,25 @@ export function LoginScreen({
 
         <UnderlineInput
           label="Email"
+          required
           value={email}
           onChangeText={setEmail}
           placeholder="you@example.com"
           autoCapitalize="none"
           keyboardType="email-address"
+          errorText={submitted && !isEmailValid ? "Enter a valid email address." : ""}
         />
 
         {mode === "password" ? (
           <>
             <UnderlineInput
               label="Password"
+              required
               value={password}
               onChangeText={setPassword}
               placeholder="Enter password"
               isPassword
+              errorText={submitted && !password ? "Password is required." : ""}
             />
             <Pressable
               onPress={() => void submitPassword()}
@@ -270,11 +270,13 @@ export function LoginScreen({
             {otpSent ? (
               <UnderlineInput
                 label="6-Digit OTP"
+                required
                 value={otp}
                 onChangeText={setOtp}
                 placeholder="123456"
                 keyboardType="number-pad"
                 maxLength={6}
+                errorText={submitted && otp.trim().length < 4 ? "Enter your OTP code." : ""}
               />
             ) : null}
 

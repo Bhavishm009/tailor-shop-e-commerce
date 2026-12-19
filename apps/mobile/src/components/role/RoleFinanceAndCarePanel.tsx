@@ -76,6 +76,27 @@ export function RoleFinanceAndCarePanel({
   const [accentHex, setAccentHex] = useState(tokens.accent)
   const [savingSettings, setSavingSettings] = useState(false)
 
+  useEffect(() => {
+    ctx.registerBackHandler?.(() => {
+      if (activeThread) {
+        setActiveThread(null)
+        return true
+      }
+      if (activeComplaint) {
+        setActiveComplaint(null)
+        return true
+      }
+      if (activePayout) {
+        setActivePayout(null)
+        return true
+      }
+      return false
+    })
+    return () => {
+      ctx.registerBackHandler?.(null)
+    }
+  }, [activeComplaint, activePayout, activeThread, ctx])
+
   const openChatThread = useCallback(
     async (thread: ChatThread) => {
       setActiveThread(thread)

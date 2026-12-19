@@ -41,10 +41,14 @@ export function CustomerBagScreen({
   onOrderPlaced,
   onGoShop,
   onGoNotifications,
+  isActive = true,
+  onRegisterBackHandler,
 }: {
   onOrderPlaced: () => void
   onGoShop: () => void
   onGoNotifications: () => void
+  isActive?: boolean
+  onRegisterBackHandler?: (fn: (() => boolean) | null) => void
 }) {
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
@@ -78,8 +82,47 @@ export function CustomerBagScreen({
   const [stateName, setStateName] = useState(guestAddress?.state || "")
   const [postalCode, setPostalCode] = useState(guestAddress?.postalCode || "")
   const [savingAddr, setSavingAddr] = useState(false)
+  const [addrSubmitted, setAddrSubmitted] = useState(false)
   const [placing, setPlacing] = useState(false)
   const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!isActive || !onRegisterBackHandler) return
+    onRegisterBackHandler(() => {
+      if (mapModalVisible) {
+        setMapModalVisible(false)
+        return true
+      }
+      if (addrSheetOpen) {
+        setAddrSheetOpen(false)
+        return true
+      }
+      if (step === "confirm") {
+        setError("")
+        setStep("address")
+        return true
+      }
+      if (step === "auth") {
+        setError("")
+        if (authSubMode === "signup") {
+          setAuthSubMode("login")
+          return true
+        }
+        setStep("address")
+        return true
+      }
+      if (step === "address") {
+        setError("")
+        setStep("cart")
+        return true
+      }
+      if (bagTab === "wishlist") {
+        setBagTab("cart")
+        return true
+      }
+      return false
+    })
+  }, [addrSheetOpen, authSubMode, bagTab, isActive, mapModalVisible, onRegisterBackHandler, step])
 
   const guestInitializedRef = useRef(false)
   useEffect(() => {
@@ -149,6 +192,7 @@ export function CustomerBagScreen({
   }
 
   const handleSaveNewAddressAndNext = async () => {
+    setAddrSubmitted(true)
     setError("")
     if (!street.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
       setError("Enter or pick street, city, state, and postal code on the map.")
@@ -633,24 +677,42 @@ export function CustomerBagScreen({
 
                   <UnderlineInput
                     label="Street Address"
+                    required
                     value={street}
                     onChangeText={setStreet}
                     placeholder="House / Flat / Street / Area"
+                    errorText={addrSubmitted && !street.trim() ? "Street address is required." : ""}
                   />
                   <View style={{ flexDirection: "row", gap: 10 }}>
                     <View style={{ flex: 1 }}>
-                      <UnderlineInput label="City" value={city} onChangeText={setCity} placeholder="City" />
+                      <UnderlineInput
+                        label="City"
+                        required
+                        value={city}
+                        onChangeText={setCity}
+                        placeholder="City"
+                        errorText={addrSubmitted && !city.trim() ? "City is required." : ""}
+                      />
                     </View>
                     <View style={{ flex: 1 }}>
-                      <UnderlineInput label="State" value={stateName} onChangeText={setStateName} placeholder="State" />
+                      <UnderlineInput
+                        label="State"
+                        required
+                        value={stateName}
+                        onChangeText={setStateName}
+                        placeholder="State"
+                        errorText={addrSubmitted && !stateName.trim() ? "State is required." : ""}
+                      />
                     </View>
                   </View>
                   <UnderlineInput
                     label="Postal Code"
+                    required
                     value={postalCode}
                     onChangeText={setPostalCode}
                     placeholder="560001"
                     keyboardType="numeric"
+                    errorText={addrSubmitted && !postalCode.trim() ? "Postal code is required." : ""}
                   />
                 </View>
               )}
@@ -678,7 +740,7 @@ export function CustomerBagScreen({
           <FadeSlideView triggerKey={`checkout-auth-${authSubMode}`} style={{ gap: 12 }}>
             <View style={[styles.shipBanner, { backgroundColor: tokens.sidebarAccent, borderColor: tokens.border, borderRadius: tokens.radius }]}>
               <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.sidebarAccentForeground }}>
-                Delivery to {street}, {city} is saved. Sign in or create a quick account to complete your order.
+                Delivery to {street}, {city}. Sign in or create a quick account to complete your order.
               </Text>
             </View>
 

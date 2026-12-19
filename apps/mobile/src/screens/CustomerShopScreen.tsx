@@ -31,10 +31,14 @@ export function CustomerShopScreen({
   initialCategory = "All",
   onOpenProduct,
   onGoNotifications,
+  isActive = true,
+  onRegisterBackHandler,
 }: {
   initialCategory?: string
   onOpenProduct: (product: ProductItem) => void
   onGoNotifications: () => void
+  isActive?: boolean
+  onRegisterBackHandler?: (fn: (() => boolean) | null) => void
 }) {
   const { width: screenWidth } = useWindowDimensions()
   const { tokens } = useMobileTheme()
@@ -52,6 +56,17 @@ export function CustomerShopScreen({
   const [maxPrice, setMaxPrice] = useState("")
   const [sortBy, setSortBy] = useState<SortOption>("newest")
   const [filterSheetOpen, setFilterSheetOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isActive || !onRegisterBackHandler) return
+    onRegisterBackHandler(() => {
+      if (filterSheetOpen) {
+        setFilterSheetOpen(false)
+        return true
+      }
+      return false
+    })
+  }, [filterSheetOpen, isActive, onRegisterBackHandler])
 
   useEffect(() => {
     if (initialCategory && initialCategory !== "All") {

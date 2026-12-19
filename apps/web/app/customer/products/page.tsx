@@ -252,24 +252,24 @@ export default function CustomerCheckoutPage() {
                     </Button>
                   </div>
                   <div className="sm:col-span-2 space-y-1">
-                    <Label>Street Address</Label>
-                    <Input value={street} onChange={(e) => setStreet(e.target.value)} placeholder="House / Street / Area" />
+                    <Label>Street Address <span className="text-destructive">*</span></Label>
+                    <Input value={street} onChange={(e) => setStreet(e.target.value)} placeholder="House / Street / Area" required />
                   </div>
                   <div className="space-y-1">
-                    <Label>City</Label>
-                    <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" />
+                    <Label>City <span className="text-destructive">*</span></Label>
+                    <Input value={city} onChange={(e) => setCity(e.target.value)} placeholder="City" required />
                   </div>
                   <div className="space-y-1">
-                    <Label>State</Label>
-                    <Input value={stateName} onChange={(e) => setStateName(e.target.value)} placeholder="State" />
+                    <Label>State <span className="text-destructive">*</span></Label>
+                    <Input value={stateName} onChange={(e) => setStateName(e.target.value)} placeholder="State" required />
                   </div>
                   <div className="space-y-1">
-                    <Label>Postal Code</Label>
-                    <Input value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="560001" />
+                    <Label>Postal Code <span className="text-destructive">*</span></Label>
+                    <Input value={postalCode} onChange={(e) => setPostalCode(e.target.value)} placeholder="560001" required />
                   </div>
                   <div className="space-y-1">
-                    <Label>Country</Label>
-                    <Input value={country} onChange={(e) => setCountry(e.target.value)} placeholder="India" />
+                    <Label>Country <span className="text-destructive">*</span></Label>
+                    <Input value={country} onChange={(e) => setCountry(e.target.value)} placeholder="India" required />
                   </div>
                   <div className="sm:col-span-2">
                     <Button type="submit" size="sm" disabled={savingAddress}>
