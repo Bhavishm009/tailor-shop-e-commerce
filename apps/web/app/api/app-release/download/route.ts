@@ -1,0 +1,40 @@
+import fs from "fs"
+import { NextResponse } from "next/server"
+import { getLatestAppRelease, resolveLatestApkFilePath } from "@/lib/app-release"
+
+export async function GET(request: Request) {
+  try {
+    const release = await getLatestAppRelease("android")
+    const apkFile = resolveLatestApkFilePath()
+
+    if (apkFile) {
+      const buffer = fs.readFileSync(apkFile)
+      const safeVer = release.versionName.replace(/[^a-zA-Z0-9._-]/g, "") || "latest"
+      return new NextResponse(buffer, {
+        status: 200,
+        headers: {
+          "Content-Type": "application/vnd.android.package-archive",
+          "Content-Disposition": `attachment; filename="TailorHub-v${safeVer}.apk"`,
+          "Content-Length": String(buffer.byteLength),
+          "Cache-Control": "no-store",
+        },
+      })
+    }
+
+    if (release.apkUrl && /^https?:\/\//i.test(release.apkUrl)) {
+      return NextResponse.redirect(release.apkUrl, 302)
+    }
+
+    const origin = new URL(request.url).origin
+    return NextResponse.json(
+      {
+        error: "Android APK file not uploaded yet on this host.",
+        expectedPath: `${origin}/downloads/TailorHub-latest.apk`,
+      },
+      { status: 404 },
+    )
+  } catch (error) {
+    console.error("[app-release/download]", error)
+    return NextResponse.json({ error: "Failed to serve APK download" }, { status: 500 })
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "platform": "android",
+  "versionName": "1.1.4",
+  "versionCode": 6,
+  "apkUrl": "/api/app-release/download",
+  "releaseNotes": "DB-driven studio product images & removed hardcoded image fallbacks",
+  "isMandatory": false,
+  "updatedAt": "2026-12-19T12:01:20.878Z"
+}

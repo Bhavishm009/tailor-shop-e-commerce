@@ -1,0 +1,755 @@
+import React, { useCallback, useEffect, useRef, useState } from "react"
+import {
+  ActivityIndicator,
+  Image,
+  type ImageSourcePropType,
+  Pressable,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native"
+import {
+  ArrowRight,
+  Bell,
+  Heart,
+  Moon,
+  Scissors,
+  Search,
+  ShoppingBag,
+  Sparkles,
+  Sun,
+  Tag,
+} from "lucide-react-native"
+import type { ProductItem, StitchingServiceItem } from "../types/ecommerce"
+import { useMobileTheme } from "../context/ThemeContext"
+import { useCartWishlist } from "../context/CartWishlistContext"
+import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
+import { ProductImage } from "../components/ProductImage"
+import { BrandLogoMark } from "../components/BrandLogoMark"
+
+type OfferSlide = {
+  id: string
+  badge: string
+  title: string
+  desc: string
+  ctaLabel: string
+  target: "shop" | "custom"
+  image: ImageSourcePropType
+}
+
+const MAIN_OFFER_SLIDES: OfferSlide[] = [
+  {
+    id: "offer",
+    badge: "SEASONAL ATELIER OFFER",
+    title: "Free Shipping on Orders Rs. 1,999+",
+    desc: "Shop signature ready-made outfits or book bespoke tailoring with our 100% Fit Guarantee.",
+    ctaLabel: "Shop Offers",
+    target: "shop",
+    image: require("../../assets/banners/offer-atelier.jpg"),
+  },
+  {
+    id: "custom",
+    badge: "BESPOKE CUSTOM STUDIO",
+    title: "Made-to-Measure in 7 Days",
+    desc: "Pick garment, choose atelier fabric or send your cloth, and track every stitch live.",
+    ctaLabel: "Book Custom Order",
+    target: "custom",
+    image: require("../../assets/banners/custom-studio.jpg"),
+  },
+  {
+    id: "collection",
+    badge: "SIGNATURE COLLECTION",
+    title: "Linen, Cotton, Silk & Wool Craft",
+    desc: "Curated ready-made silhouettes crafted with atelier finishing and doorstep delivery.",
+    ctaLabel: "Explore Ready-Made",
+    target: "shop",
+    image: require("../../assets/banners/signature-collection.jpg"),
+  },
+]
+
+export function CustomerHomeScreen({
+  onGoShop,
+  onGoCustom,
+  onGoBag,
+  onGoNotifications,
+}: {
+  onGoShop: (category?: string) => void
+  onGoCustom: (serviceKey?: string) => void
+  onGoBag: () => void
+  onGoNotifications: () => void
+}) {
+  const { width: screenWidth } = useWindowDimensions()
+  const { tokens, isDark, toggleTheme, apiBaseUrl, refreshAppearance } = useMobileTheme()
+  const { addToCart, toggleWishlist, isInWishlist } = useCartWishlist()
+  const { unreadCount, availableUpdate, showUpdateModal, currentVersionName } = useNotificationsAndUpdate()
+
+  const [products, setProducts] = useState<ProductItem[]>([])
+  const [services, setServices] = useState<StitchingServiceItem[]>([])
+  const [slideIdx, setSlideIdx] = useState(0)
+  const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const carouselRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null)
+
+  const slideWidth = Math.max(280, screenWidth - 28)
+  const gridCardWidth = Math.floor((screenWidth - 28 - 12) / 2)
+
+  useEffect(() => {
+    const timer = setInterval(() => {
+      setSlideIdx((prev) => {
+        const next = (prev + 1) % MAIN_OFFER_SLIDES.length
+        carouselRef.current?.scrollTo({ x: next * slideWidth, animated: true })
+        return next
+      })
+    }, 5200)
+    return () => clearInterval(timer)
+  }, [slideWidth])
+
+  const loadHomeData = useCallback(async () => {
+    try {
+      const [prodRes, svcRes] = await Promise.all([
+        fetch(`${apiBaseUrl}/api/products`, { cache: "no-store" }),
+        fetch(`${apiBaseUrl}/api/stitching-services`, { cache: "no-store" }).catch(() => null),
+      ])
+      if (prodRes.ok) {
+        const data = (await prodRes.json()) as ProductItem[] | { items?: ProductItem[] }
+        setProducts(Array.isArray(data) ? data : data.items || [])
+      }
+      if (svcRes && svcRes.ok) {
+        const data = (await svcRes.json()) as StitchingServiceItem[] | { services?: StitchingServiceItem[] }
+        setServices(Array.isArray(data) ? data : data.services || [])
+      }
+    } catch {
+      // keep empty offline
+    } finally {
+      setLoading(false)
+      setRefreshing(false)
+    }
+  }, [apiBaseUrl])
+
+  useEffect(() => {
+    void loadHomeData()
+  }, [loadHomeData])
+
+  const onRefresh = async () => {
+    setRefreshing(true)
+    await Promise.all([refreshAppearance(), loadHomeData()])
+  }
+
+  const featured = products.slice(0, 8)
+  const bestSellers = products.slice(0, 4)
+  const categories = Array.from(new Set(products.map((p) => p.category).filter(Boolean))).slice(0, 8)
+
+  return (
+    <View style={{ flex: 1, backgroundColor: tokens.background }}>
+      {/* Clean E-Commerce Header */}
+      <View style={[styles.topBar, { borderBottomColor: tokens.border, backgroundColor: tokens.background }]}>
+        <View style={styles.brandLeft}>
+          <BrandLogoMark size={32} />
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.brandName, { color: tokens.foreground }]} numberOfLines={1}>
+              {tokens.brandName}
+            </Text>
+            <Text style={{ fontSize: 10, color: tokens.mutedForeground }} numberOfLines={1}>
+              {tokens.tagline || "Bespoke Atelier & Shop"}
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.topActions}>
+          <Pressable
+            onPress={() => onGoShop()}
+            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+            accessibilityLabel="Search shop"
+          >
+            <Search size={17} color={tokens.foreground} />
+          </Pressable>
+
+          <Pressable
+            onPress={onGoNotifications}
+            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+            accessibilityLabel="Notifications"
+          >
+            <Bell size={17} color={tokens.foreground} />
+            {unreadCount > 0 ? (
+              <View style={[styles.badgeDot, { backgroundColor: tokens.accent }]}>
+                <Text style={{ fontSize: 9, fontWeight: "700", color: tokens.accentForeground }}>
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+
+          <Pressable
+            onPress={toggleTheme}
+            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+            accessibilityLabel="Toggle theme"
+          >
+            {isDark ? <Sun size={17} color={tokens.foreground} /> : <Moon size={17} color={tokens.foreground} />}
+          </Pressable>
+        </View>
+      </View>
+
+      <ScrollView
+        style={{ flex: 1 }}
+        contentContainerStyle={styles.scrollBody}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} tintColor={tokens.accent} />}
+      >
+        {availableUpdate ? (
+          <Pressable
+            onPress={showUpdateModal}
+            style={[
+              styles.updateBanner,
+              {
+                backgroundColor: tokens.sidebarAccent,
+                borderColor: tokens.accent,
+                borderRadius: tokens.radius,
+              },
+            ]}
+          >
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.sidebarAccentForeground }}>
+                App Update Ready: v{availableUpdate.versionName}
+              </Text>
+              <Text style={{ fontSize: 11, color: tokens.foreground }}>
+                Tap to download and install the latest TailorHub build.
+              </Text>
+            </View>
+            <ArrowRight size={16} color={tokens.sidebarAccentForeground} />
+          </Pressable>
+        ) : null}
+
+        {/* Main Visual Offer / Custom / Collection Carousel */}
+        <View style={{ gap: 8 }}>
+          <ScrollView
+            ref={carouselRef}
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={(e) => {
+              const x = e.nativeEvent.contentOffset.x
+              setSlideIdx(Math.round(x / slideWidth))
+            }}
+          >
+            {MAIN_OFFER_SLIDES.map((slide, idx) => (
+              <View
+                key={slide.id}
+                style={[
+                  styles.heroSlide,
+                  {
+                    width: slideWidth,
+                    backgroundColor: tokens.card,
+                    borderColor: tokens.border,
+                    borderRadius: tokens.radius + 4,
+                  },
+                ]}
+              >
+                <View style={styles.heroImageWrap}>
+                  <Image source={slide.image} style={styles.heroImage} resizeMode="cover" />
+                  <View style={styles.heroImageBadge}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: "#FFFFFF" }}>
+                      0{idx + 1} / 0{MAIN_OFFER_SLIDES.length}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.heroBody}>
+                  <View style={[styles.pill, { backgroundColor: tokens.sidebarAccent, borderColor: tokens.border }]}>
+                    {slide.id === "offer" ? (
+                      <Tag size={12} color={tokens.sidebarAccentForeground} />
+                    ) : (
+                      <Sparkles size={12} color={tokens.sidebarAccentForeground} />
+                    )}
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.sidebarAccentForeground }}>
+                      {slide.badge}
+                    </Text>
+                  </View>
+
+                  <Text style={[styles.heroTitle, { color: tokens.foreground }]}>{slide.title}</Text>
+                  <Text style={{ fontSize: 13, lineHeight: 19, color: tokens.mutedForeground }}>{slide.desc}</Text>
+
+                  <Pressable
+                    onPress={() => (slide.target === "custom" ? onGoCustom() : onGoShop())}
+                    style={[styles.primaryBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                  >
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                      {slide.ctaLabel}
+                    </Text>
+                    <ArrowRight size={14} color={tokens.primaryForeground} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+
+          <View style={styles.dotsRow}>
+            {MAIN_OFFER_SLIDES.map((s, idx) => (
+              <View
+                key={s.id}
+                style={[
+                  styles.dot,
+                  {
+                    width: idx === slideIdx ? 20 : 6,
+                    backgroundColor: idx === slideIdx ? tokens.accent : tokens.border,
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        </View>
+
+        {/* Category Quick Pills */}
+        {categories.length > 0 ? (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+            {categories.map((cat) => (
+              <Pressable
+                key={cat}
+                onPress={() => onGoShop(cat)}
+                style={[styles.catChip, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+              >
+                <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{cat}</Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        ) : null}
+
+        {/* Custom Tailoring Services Rail */}
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <View>
+              <Text style={{ fontSize: 10, fontWeight: "700", letterSpacing: 1, color: tokens.accent }}>
+                BESPOKE TAILORING
+              </Text>
+              <Text style={[styles.sectionTitle, { color: tokens.foreground }]}>Custom Services</Text>
+            </View>
+            <Pressable onPress={() => onGoCustom()}>
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Book now</Text>
+            </Pressable>
+          </View>
+
+          {services.length > 0 ? (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselRow}>
+              {services.slice(0, 8).map((svc) => (
+                <Pressable
+                  key={svc.id}
+                  onPress={() => onGoCustom(svc.key)}
+                  style={[
+                    styles.servicePillCard,
+                    { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius },
+                  ]}
+                >
+                  <View style={[styles.serviceIconBox, { backgroundColor: tokens.sidebarAccent }]}>
+                    <Scissors size={16} color={tokens.sidebarAccentForeground} />
+                  </View>
+                  <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase" }} numberOfLines={1}>
+                    {svc.category}
+                  </Text>
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                    {svc.name}
+                  </Text>
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>
+                    Rs. {svc.customerPrice.toLocaleString("en-IN")}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : (
+            <Pressable
+              onPress={() => onGoCustom()}
+              style={[
+                styles.spotlightCard,
+                { backgroundColor: tokens.sidebarAccent, borderColor: tokens.border, borderRadius: tokens.radius + 2 },
+              ]}
+            >
+              <View style={[styles.spotlightIcon, { backgroundColor: tokens.primary }]}>
+                <Scissors size={18} color={tokens.primaryForeground} />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>
+                  Custom Stitching Studio
+                </Text>
+                <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
+                  Shirts, Kurtas, Suits &amp; Lehengas tailored to your saved fit profile.
+                </Text>
+              </View>
+              <ArrowRight size={18} color={tokens.accent} />
+            </Pressable>
+          )}
+        </View>
+
+        {/* Larger Editorial Featured Products Carousel */}
+        <View style={styles.section}>
+          <View style={styles.sectionHead}>
+            <View>
+              <Text style={{ fontSize: 10, fontWeight: "700", letterSpacing: 1, color: tokens.accent }}>
+                CURATED HIGHLIGHTS
+              </Text>
+              <Text style={[styles.sectionTitle, { color: tokens.foreground }]}>Featured Products</Text>
+            </View>
+            <Pressable onPress={() => onGoShop()}>
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>View all</Text>
+            </Pressable>
+          </View>
+
+          {loading ? (
+            <ActivityIndicator color={tokens.accent} style={{ marginVertical: 20 }} />
+          ) : (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselRow}>
+              {featured.map((item) => {
+                const wished = isInWishlist(item.id)
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => onGoShop(item.category)}
+                    style={[
+                      styles.carouselCard,
+                      { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 2 },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.carouselImgBox,
+                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 2) },
+                      ]}
+                    >
+                      <ProductImage
+                        image={item.image}
+                        images={item.images}
+                        colorImages={item.colorImages}
+                        label={`${item.category} ${item.name}`}
+                        resizeMode="cover"
+                      />
+                      <Pressable
+                        onPress={() =>
+                          toggleWishlist({ id: item.id, slug: item.slug, name: item.name, price: item.price, image: item.image })
+                        }
+                        style={[styles.heartFloat, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+                      >
+                        <Heart
+                          size={15}
+                          color={wished ? tokens.destructive : tokens.foreground}
+                          fill={wished ? tokens.destructive : "none"}
+                        />
+                      </Pressable>
+                    </View>
+
+                    <View style={{ gap: 3, paddingTop: 2 }}>
+                      <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase", fontWeight: "600" }} numberOfLines={1}>
+                        {[item.category, item.clothType].filter(Boolean).join(" • ")}
+                      </Text>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.accent }}>
+                        Rs. {item.price.toLocaleString("en-IN")}
+                      </Text>
+                    </View>
+
+                    <Pressable
+                      onPress={() => {
+                        addToCart({ id: item.id, slug: item.slug, name: item.name, price: item.price, image: item.image })
+                        onGoBag()
+                      }}
+                      style={[styles.cardActionBtn, { backgroundColor: tokens.primary, borderRadius: Math.max(8, tokens.radius - 2) }]}
+                    >
+                      <ShoppingBag size={13} color={tokens.primaryForeground} />
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>Add to Bag</Text>
+                    </Pressable>
+                  </Pressable>
+                )
+              })}
+            </ScrollView>
+          )}
+        </View>
+
+        {/* Larger Best Sellers 2-Column Grid */}
+        {bestSellers.length > 0 ? (
+          <View style={styles.section}>
+            <Text style={[styles.sectionTitle, { color: tokens.foreground }]}>Best Sellers</Text>
+            <View style={styles.grid}>
+              {bestSellers.map((item) => {
+                const wished = isInWishlist(item.id)
+                return (
+                  <Pressable
+                    key={`best-${item.id}`}
+                    onPress={() => onGoShop(item.category)}
+                    style={[
+                      styles.gridCard,
+                      {
+                        width: gridCardWidth,
+                        backgroundColor: tokens.card,
+                        borderColor: tokens.border,
+                        borderRadius: tokens.radius + 2,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.gridImgBox,
+                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 2) },
+                      ]}
+                    >
+                      <ProductImage
+                        image={item.image}
+                        images={item.images}
+                        colorImages={item.colorImages}
+                        label={`${item.category} ${item.name}`}
+                        resizeMode="cover"
+                      />
+                      <Pressable
+                        onPress={() =>
+                          toggleWishlist({ id: item.id, slug: item.slug, name: item.name, price: item.price, image: item.image })
+                        }
+                        style={[styles.heartFloat, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+                      >
+                        <Heart
+                          size={14}
+                          color={wished ? tokens.destructive : tokens.foreground}
+                          fill={wished ? tokens.destructive : "none"}
+                        />
+                      </Pressable>
+                    </View>
+                    <View style={{ gap: 2 }}>
+                      <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase" }} numberOfLines={1}>
+                        {item.category}
+                      </Text>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                        {item.name}
+                      </Text>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>
+                        Rs. {item.price.toLocaleString("en-IN")}
+                      </Text>
+                    </View>
+                  </Pressable>
+                )
+              })}
+            </View>
+          </View>
+        ) : null}
+
+        <Text style={{ textAlign: "center", fontSize: 11, color: tokens.mutedForeground, marginTop: 4 }}>
+          TailorHub Android v{currentVersionName}
+        </Text>
+      </ScrollView>
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  topBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  brandLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    flex: 1,
+    paddingRight: 8,
+  },
+  brandName: {
+    fontSize: 17,
+    fontWeight: "700",
+    letterSpacing: -0.3,
+  },
+  topActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+  },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  badgeDot: {
+    position: "absolute",
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 3,
+  },
+  scrollBody: {
+    padding: 14,
+    gap: 18,
+    paddingBottom: 100,
+  },
+  updateBanner: {
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  heroSlide: {
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  heroImageWrap: {
+    width: "100%",
+    height: 178,
+    overflow: "hidden",
+  },
+  heroImage: {
+    width: "100%",
+    height: "100%",
+  },
+  heroImageBadge: {
+    position: "absolute",
+    bottom: 10,
+    right: 10,
+    backgroundColor: "rgba(0,0,0,0.58)",
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  heroBody: {
+    padding: 14,
+    gap: 9,
+  },
+  pill: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  heroTitle: {
+    fontSize: 20,
+    fontWeight: "700",
+    lineHeight: 25,
+  },
+  primaryBtn: {
+    height: 42,
+    marginTop: 2,
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 6,
+  },
+  dotsRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 6,
+  },
+  dot: {
+    height: 6,
+    borderRadius: 999,
+  },
+  chipRow: {
+    gap: 8,
+  },
+  catChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+  },
+  section: {
+    gap: 10,
+  },
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+  },
+  sectionTitle: {
+    fontSize: 19,
+    fontWeight: "700",
+  },
+  carouselRow: {
+    gap: 14,
+    paddingRight: 8,
+  },
+  servicePillCard: {
+    width: 165,
+    borderWidth: 1,
+    padding: 12,
+    gap: 5,
+  },
+  serviceIconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  carouselCard: {
+    width: 210,
+    borderWidth: 1,
+    padding: 11,
+    gap: 9,
+  },
+  carouselImgBox: {
+    height: 215,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  heartFloat: {
+    position: "absolute",
+    top: 8,
+    right: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cardActionBtn: {
+    height: 36,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+  },
+  spotlightCard: {
+    borderWidth: 1,
+    padding: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  spotlightIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 11,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  grid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 12,
+  },
+  gridCard: {
+    borderWidth: 1,
+    padding: 11,
+    gap: 8,
+  },
+  gridImgBox: {
+    height: 185,
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+})
