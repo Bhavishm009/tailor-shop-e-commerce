@@ -154,6 +154,8 @@ async function seedMasters() {
     "Red",
     "Blue",
     "Green",
+    "Brown",
+    "Pink",
   ]
 
   const categories: MasterRecord[] = []
@@ -383,18 +385,18 @@ async function seedUsers() {
   return { admin, accountant, customerCare, tailors, customers }
 }
 
-function resolveSeedProductImage(categoryName: string): string {
+function resolveSeedProductKey(categoryName: string): keyof typeof seedMedia.colorVariants {
   const key = categoryName.toLowerCase()
-  if (key.includes("kurta") || key.includes("ethnic")) return seedMedia.products.kurta
-  if (key.includes("blazer")) return seedMedia.products.blazer
-  if (key.includes("jacket")) return seedMedia.products.jacket
-  if (key.includes("jean")) return seedMedia.products.jeans
-  if (key.includes("trouser") || key.includes("pant")) return seedMedia.products.trousers
-  if (key.includes("saree")) return seedMedia.products.saree
-  if (key.includes("dress")) return seedMedia.products.dress
-  if (key.includes("lehenga")) return seedMedia.products.lehenga
-  if (key.includes("blouse")) return seedMedia.products.blouse
-  return seedMedia.products.shirt
+  if (key.includes("kurta") || key.includes("ethnic")) return "kurta"
+  if (key.includes("blazer")) return "blazer"
+  if (key.includes("jacket")) return "jacket"
+  if (key.includes("jean")) return "jeans"
+  if (key.includes("trouser") || key.includes("pant")) return "trousers"
+  if (key.includes("saree")) return "saree"
+  if (key.includes("dress")) return "dress"
+  if (key.includes("lehenga")) return "lehenga"
+  if (key.includes("blouse")) return "blouse"
+  return "shirt"
 }
 
 async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
@@ -405,9 +407,20 @@ async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
     const subcategory = pick(masters.subcategories, i)
     const clothType = pick(masters.clothTypes, i)
     const material = pick(masters.materials, i)
-    const colorSet = pickMany(masters.colors, i, 3)
+    const primaryColor = pick(masters.colors, i)
+    const colorSet = [primaryColor, ...masters.colors.filter((c) => c.id !== primaryColor.id)]
     const sizeSet = pickMany(masters.sizes, i, 3)
-    const productImage = resolveSeedProductImage(category.name)
+    const productKey = resolveSeedProductKey(category.name)
+    const variantMap = seedMedia.colorVariants[productKey] as Record<string, string>
+    const colorImages: Record<string, string[]> = {}
+    for (const c of colorSet) {
+      if (variantMap[c.name]) colorImages[c.name] = [variantMap[c.name]]
+    }
+    const productImage = variantMap[primaryColor.name] || seedMedia.products[productKey]
+    const galleryImages = colorSet
+      .slice(0, 5)
+      .map((c) => variantMap[c.name])
+      .filter(Boolean)
 
     const product = await db.product.create({
       data: {
@@ -416,13 +429,14 @@ async function seedCatalog(masters: Awaited<ReturnType<typeof seedMasters>>) {
         description: `Premium ${category.name.toLowerCase()} item ${i} tailored for daily and occasion wear.`,
         price: 799 + i * 120,
         image: productImage,
-        images: [productImage],
+        images: galleryImages.length > 0 ? galleryImages : [productImage],
+        colorImages,
         videos: [],
         category: category.name,
         subcategory: subcategory.name,
         clothType: clothType.name,
         material: material.name,
-        color: colorSet[0].name,
+        color: primaryColor.name,
         colors: colorSet.map((entry) => entry.name),
         size: sizeSet[0].name,
         tags: ["new", "featured", category.slug],

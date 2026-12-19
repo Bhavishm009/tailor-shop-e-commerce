@@ -198,6 +198,7 @@ export function ProductDetailsScreen({
           {galleryUrls.length > 0 ? (
             <>
               <ScrollView
+                key={chosenColor || "default"}
                 horizontal
                 pagingEnabled
                 showsHorizontalScrollIndicator={false}

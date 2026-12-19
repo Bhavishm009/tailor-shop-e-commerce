@@ -2,21 +2,73 @@ import { config } from "dotenv"
 config({ path: process.env.SEED_ENV_FILE || ".env.local", override: true })
 config()
 
+import { ProductMasterType } from "@prisma/client"
 import seedMedia from "../lib/seed-media-urls.json"
 import { DEFAULT_STITCHING_SERVICES } from "../lib/stitching-service-defaults"
 
-function resolveProductImage(category: string, name: string): string {
+const ALL_COLORS = [
+  "Black",
+  "White",
+  "Navy",
+  "Grey",
+  "Maroon",
+  "Olive",
+  "Cream",
+  "Red",
+  "Blue",
+  "Green",
+  "Brown",
+  "Pink",
+] as const
+
+type GarmentKey = keyof typeof seedMedia.colorVariants
+
+function slugify(value: string) {
+  return value
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9\s-]/g, "")
+    .replace(/\s+/g, "-")
+    .replace(/-+/g, "-")
+}
+
+function resolveGarmentKey(category: string, name: string): GarmentKey {
   const key = `${category} ${name}`.toLowerCase()
-  if (key.includes("kurta") || key.includes("ethnic")) return seedMedia.products.kurta
-  if (key.includes("blazer")) return seedMedia.products.blazer
-  if (key.includes("jacket")) return seedMedia.products.jacket
-  if (key.includes("jean")) return seedMedia.products.jeans
-  if (key.includes("trouser") || key.includes("pant")) return seedMedia.products.trousers
-  if (key.includes("saree")) return seedMedia.products.saree
-  if (key.includes("dress")) return seedMedia.products.dress
-  if (key.includes("lehenga")) return seedMedia.products.lehenga
-  if (key.includes("blouse")) return seedMedia.products.blouse
-  return seedMedia.products.shirt
+  if (key.includes("blouse")) return "blouse"
+  if (key.includes("kurta") || key.includes("ethnic")) return "kurta"
+  if (key.includes("blazer")) return "blazer"
+  if (key.includes("jacket")) return "jacket"
+  if (key.includes("jean")) return "jeans"
+  if (key.includes("trouser") || key.includes("pant")) return "trousers"
+  if (key.includes("saree")) return "saree"
+  if (key.includes("dress")) return "dress"
+  if (key.includes("lehenga")) return "lehenga"
+  return "shirt"
+}
+
+function buildProductColorPayload(garmentKey: GarmentKey, preferredColor?: string | null) {
+  const palette = seedMedia.colorVariants[garmentKey] as Record<string, string>
+  const heroColor =
+    preferredColor && (ALL_COLORS as readonly string[]).includes(preferredColor) ? preferredColor : ALL_COLORS[0]
+  const orderedColors = [heroColor, ...ALL_COLORS.filter((c) => c !== heroColor)]
+  const colorImages: Record<string, string[]> = {}
+  for (const colorName of orderedColors) {
+    const url = palette[colorName]
+    if (url) colorImages[colorName] = [url]
+  }
+  const primaryImage = palette[heroColor] || seedMedia.products[garmentKey]
+  const galleryImages = orderedColors
+    .slice(0, 5)
+    .map((c) => palette[c])
+    .filter((u): u is string => Boolean(u))
+
+  return {
+    heroColor,
+    orderedColors,
+    colorImages,
+    primaryImage,
+    galleryImages: galleryImages.length > 0 ? galleryImages : [primaryImage],
+  }
 }
 
 function resolveServiceImage(key: string, name: string, category: string): string {
@@ -42,8 +94,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Linen",
     price: 2499,
     stock: 18,
-    image: seedMedia.products.shirt,
-    colors: ["Blue", "White", "Cream"],
+    primaryColor: "Blue",
     size: "M",
     description: "Breathable woven European linen shirt with bespoke mother-of-pearl buttons and crisp collar.",
   },
@@ -56,8 +107,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Silk",
     price: 4299,
     stock: 14,
-    image: seedMedia.products.kurta,
-    colors: ["Cream", "Maroon"],
+    primaryColor: "Cream",
     size: "L",
     description: "Embroidered chanderi-silk kurta paired with tailored trousers and hand-loomed terracotta stole.",
   },
@@ -70,8 +120,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Wool",
     price: 6899,
     stock: 10,
-    image: seedMedia.products.blazer,
-    colors: ["Cream", "Black", "Navy"],
+    primaryColor: "Brown",
     size: "L",
     description: "Half-canvas camel wool tailored blazer with hand-finished lapel roll and Bemberg lining.",
   },
@@ -84,8 +133,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Wool",
     price: 2899,
     stock: 22,
-    image: seedMedia.products.trousers,
-    colors: ["Grey", "Black", "Navy"],
+    primaryColor: "Grey",
     size: "32",
     description: "Sharp double-pleat dress trousers tailored for clean drape and all-day comfort.",
   },
@@ -98,8 +146,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Silk",
     price: 7499,
     stock: 9,
-    image: seedMedia.products.saree,
-    colors: ["Green", "Cream"],
+    primaryColor: "Green",
     size: "M",
     description: "Lustrous sage woven silk saree finished with hand-knotted tassels and pure zari border.",
   },
@@ -112,8 +159,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Cotton",
     price: 4599,
     stock: 15,
-    image: seedMedia.products.jacket,
-    colors: ["Olive", "Black"],
+    primaryColor: "Olive",
     size: "L",
     description: "Multi-pocket tailored cotton-twill field jacket cut cleanly for structured layering.",
   },
@@ -126,8 +172,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Denim",
     price: 3199,
     stock: 24,
-    image: seedMedia.products.jeans,
-    colors: ["Navy", "Blue", "Black"],
+    primaryColor: "Navy",
     size: "32",
     description: "13oz Japanese-inspired dark indigo selvedge denim tapered with clean chain-stitch hems.",
   },
@@ -140,8 +185,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Georgette",
     price: 3899,
     stock: 16,
-    image: seedMedia.products.dress,
-    colors: ["Red", "Cream"],
+    primaryColor: "Red",
     size: "S",
     description: "Fluid pleated occasion dress tailored with a sculpted bodice and airy flowing skirt.",
   },
@@ -154,8 +198,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Silk",
     price: 12999,
     stock: 6,
-    image: seedMedia.products.lehenga,
-    colors: ["Maroon", "Cream"],
+    primaryColor: "Maroon",
     size: "M",
     description: "Heirloom bridal lehenga embroidered in antique gold threads with custom-fitted choli.",
   },
@@ -168,8 +211,7 @@ const CURATED_NEW_PRODUCTS = [
     material: "Silk",
     price: 2199,
     stock: 19,
-    image: seedMedia.products.blouse,
-    colors: ["Maroon", "Red"],
+    primaryColor: "Maroon",
     size: "M",
     description: "Ready-to-wear padded silk saree blouse adorned with bespoke zari neck and sleeve motifs.",
   },
@@ -184,66 +226,115 @@ const BLOG_BANNERS = [
 async function main() {
   const { db } = await import("@/lib/db")
   try {
-    // 1. Update existing products whose URLs are not yet real ImageKit URLs from our account
-    const products = await db.product.findMany({
-      select: { id: true, name: true, category: true, image: true, images: true },
-    })
-    let updatedProducts = 0
-    for (const p of products) {
-      const target = resolveProductImage(p.category, p.name)
-      const isValidIk = typeof p.image === "string" && p.image.includes("ik.imagekit.io/fofqaymw9")
-      if (!isValidIk) {
-        await db.product.update({
-          where: { id: p.id },
+    // 0. Ensure all 12 COLOR ProductMasters exist & are active
+    const colorMasterIds: string[] = []
+    for (const colorName of ALL_COLORS) {
+      const colorSlug = slugify(colorName)
+      const existing = await db.productMaster.findFirst({
+        where: { type: ProductMasterType.COLOR, slug: colorSlug },
+        select: { id: true, isActive: true },
+      })
+      if (existing) {
+        if (!existing.isActive) {
+          await db.productMaster.update({ where: { id: existing.id }, data: { isActive: true } })
+        }
+        colorMasterIds.push(existing.id)
+      } else {
+        const created = await db.productMaster.create({
           data: {
-            image: target,
-            images: [target],
+            name: colorName,
+            slug: colorSlug,
+            type: ProductMasterType.COLOR,
+            isActive: true,
           },
+          select: { id: true },
         })
-        updatedProducts += 1
+        colorMasterIds.push(created.id)
       }
     }
 
-    // 2. Add curated products (idempotent by slug) so catalog has 30 rich items
+    // 1. Update ALL existing products with full 12-color palette + dedicated ImageKit colorImages + masterSelections
+    const products = await db.product.findMany({
+      select: { id: true, name: true, slug: true, category: true, color: true },
+    })
+
+    const curatedColorBySlug = new Map(CURATED_NEW_PRODUCTS.map((item) => [item.slug, item.primaryColor]))
+    let updatedProducts = 0
+    for (const p of products) {
+      const garmentKey = resolveGarmentKey(p.category, p.name)
+      const preferred = (p.slug ? curatedColorBySlug.get(p.slug) : undefined) || p.color
+      const payload = buildProductColorPayload(garmentKey, preferred)
+
+      await db.product.update({
+        where: { id: p.id },
+        data: {
+          image: payload.primaryImage,
+          images: payload.galleryImages,
+          color: payload.heroColor,
+          colors: payload.orderedColors,
+          colorImages: payload.colorImages,
+        },
+      })
+
+      await db.productMasterSelection.createMany({
+        data: colorMasterIds.map((masterId) => ({
+          productId: p.id,
+          masterId,
+        })),
+        skipDuplicates: true,
+      })
+      updatedProducts += 1
+    }
+
+    // 2. Add curated products if missing (idempotent by slug)
     let createdProducts = 0
-    const existingSlugs = new Set(
-      (await db.product.findMany({ select: { slug: true } })).map((p) => p.slug).filter(Boolean),
-    )
+    const existingSlugs = new Set(products.map((p) => p.slug).filter(Boolean))
     for (const item of CURATED_NEW_PRODUCTS) {
       if (existingSlugs.has(item.slug)) continue
-      await db.product.create({
+      const garmentKey = resolveGarmentKey(item.category, item.name)
+      const payload = buildProductColorPayload(garmentKey, item.primaryColor)
+      const created = await db.product.create({
         data: {
           name: item.name,
           slug: item.slug,
           description: item.description,
           price: item.price,
-          image: item.image,
-          images: [item.image],
+          image: payload.primaryImage,
+          images: payload.galleryImages,
+          colorImages: payload.colorImages,
           videos: [],
           category: item.category,
           subcategory: item.subcategory,
           clothType: item.clothType,
           material: item.material,
-          color: item.colors[0],
-          colors: item.colors,
+          color: payload.heroColor,
+          colors: payload.orderedColors,
           size: item.size,
           tags: ["featured", "atelier", item.category.toLowerCase()],
-          highlights: ["Bespoke Atelier Finish", "3:4 Studio Verified", "Easy Care"],
+          highlights: ["Bespoke Atelier Finish", "12 Studio Colorways", "3:4 Studio Verified"],
           seoTitle: `${item.name} | TailorHub`,
           seoDescription: item.description,
           stock: item.stock,
           isActive: true,
         },
       })
+
+      await db.productMasterSelection.createMany({
+        data: colorMasterIds.map((masterId) => ({
+          productId: created.id,
+          masterId,
+        })),
+        skipDuplicates: true,
+      })
       createdProducts += 1
     }
 
-    // 3. Upsert & update all 10 Stitching Services with ImageKit studio images
+    // 3. Upsert & update Stitching Services with crisp ImageKit studio images (including single-pair trousers)
     const existingServices = await db.stitchingService.findMany()
     let updatedServices = 0
     for (const svc of existingServices) {
       const target = resolveServiceImage(svc.key, svc.name, svc.category)
-      if (!svc.image || !svc.image.includes("ik.imagekit.io/fofqaymw9")) {
+      if (!svc.image || !svc.image.includes("ik.imagekit.io/fofqaymw9") || svc.image.includes("trousers_AlHDzdS-N")) {
         await db.stitchingService.update({
           where: { id: svc.id },
           data: { image: target },
@@ -274,7 +365,7 @@ async function main() {
       createdServices += 1
     }
 
-    // 4. Sync Blogs, Fabrics & StitchingOrder images to real ImageKit URLs
+    // 4. Sync Blogs & Fabrics to real ImageKit URLs
     const blogs = await db.blogPost.findMany({ select: { id: true, coverImage: true, ogImage: true } })
     let updatedBlogs = 0
     for (let i = 0; i < blogs.length; i += 1) {
@@ -309,6 +400,7 @@ async function main() {
     console.log(
       JSON.stringify({
         envFile: process.env.SEED_ENV_FILE || ".env.local",
+        colorMastersSynced: colorMasterIds.length,
         updatedProducts,
         createdProducts,
         updatedServices,

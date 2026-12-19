@@ -26,6 +26,12 @@ const catalogTranslations: Record<string, LocalizedRecord> = {
   yellow: { hi: "पीला", mr: "पिवळा" },
   brown: { hi: "भूरा", mr: "तपकिरी" },
   gray: { hi: "धूसर", mr: "राखाडी" },
+  grey: { hi: "धूसर", mr: "राखाडी" },
+  pink: { hi: "गुलाबी", mr: "गुलाबी" },
+  navy: { hi: "नेवी", mr: "नेव्ही" },
+  maroon: { hi: "मैरून", mr: "मरून" },
+  olive: { hi: "ऑलिव", mr: "ऑलिव्ह" },
+  cream: { hi: "क्रीम", mr: "क्रीम" },
 }
 
 function parseJsonIfPossible(value: string) {
