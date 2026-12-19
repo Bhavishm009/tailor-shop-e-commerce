@@ -90,25 +90,30 @@ export function PushAutoSync() {
       await persistPushSubscription(payload)
     }
 
-    void sync()
-    const onFocus = () => {
-      void sync()
-    }
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        void sync()
+    let lastSyncAt = 0
+    let inFlight = false
+    const syncOnce = async () => {
+      const now = Date.now()
+      if (inFlight || now - lastSyncAt < 10 * 60_000) return
+      inFlight = true
+      lastSyncAt = now
+      try {
+        await sync()
+      } finally {
+        inFlight = false
       }
     }
-    window.addEventListener("focus", onFocus)
+
+    void syncOnce()
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void syncOnce()
+      }
+    }
     document.addEventListener("visibilitychange", onVisibilityChange)
-    const timer = window.setInterval(() => {
-      void sync()
-    }, 45000)
 
     return () => {
-      window.removeEventListener("focus", onFocus)
       document.removeEventListener("visibilitychange", onVisibilityChange)
-      window.clearInterval(timer)
     }
   }, [])
 

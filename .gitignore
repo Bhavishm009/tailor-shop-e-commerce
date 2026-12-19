@@ -32,9 +32,14 @@ yarn-error.log*
 apps/web/.env*
 apps/mobile/.env*
 
-# vercel
+# vercel & cloudflare
 .vercel
 apps/web/.vercel
+.open-next/
+apps/web/.open-next/
+.wrangler/
+apps/web/.wrangler/
+cloudflare-env.d.ts
 
 # typescript
 *.tsbuildinfo

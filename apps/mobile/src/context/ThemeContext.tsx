@@ -150,18 +150,16 @@ export function MobileThemeProvider({ children }: { children: React.ReactNode })
       await fetchAppearance(PRODUCTION_API_URL)
     })()
 
+    let lastFetchedAt = Date.now()
     const appSub = AppState.addEventListener("change", (state) => {
-      if (state === "active") {
+      if (state === "active" && Date.now() - lastFetchedAt >= 60_000) {
+        lastFetchedAt = Date.now()
         void fetchAppearance(PRODUCTION_API_URL)
       }
     })
-    const timer = setInterval(() => {
-      void fetchAppearance(PRODUCTION_API_URL)
-    }, 30000)
 
     return () => {
       appSub.remove()
-      clearInterval(timer)
     }
   }, [fetchAppearance])
 

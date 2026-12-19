@@ -97,12 +97,21 @@ export function NotificationsDropdown({ className }: Props) {
 
   useEffect(() => {
     void refreshPushStatus()
-    void loadNotifications()
-    const timer = setInterval(() => {
+    if (!userId) return
+    let lastFetchedAt = 0
+    const syncNotifications = () => {
+      const now = Date.now()
+      if (now - lastFetchedAt < 60_000) return
+      lastFetchedAt = now
       void loadNotifications()
-    }, 60000)
-    return () => clearInterval(timer)
-  }, [])
+    }
+    syncNotifications()
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") syncNotifications()
+    }
+    document.addEventListener("visibilitychange", onVisibility)
+    return () => document.removeEventListener("visibilitychange", onVisibility)
+  }, [userId])
 
   useEffect(() => {
     if (!socket || !userId) return

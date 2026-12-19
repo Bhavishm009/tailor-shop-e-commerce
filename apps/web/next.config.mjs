@@ -1,8 +1,10 @@
+import fs from "fs"
 import path from "path"
 import { fileURLToPath } from "url"
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
-const workspaceRoot = path.resolve(__dirname, "../..")
+const currentDir = path.dirname(fileURLToPath(import.meta.url))
+const monorepoRoot = path.resolve(currentDir, "../..")
+const workspaceRoot = fs.existsSync(path.join(monorepoRoot, "node_modules/next")) ? monorepoRoot : currentDir
 
 /** @type {import('next').NextConfig} */
 const imageKitUrlEndpoint = process.env.NEXT_PUBLIC_IMAGEKIT_URL_ENDPOINT

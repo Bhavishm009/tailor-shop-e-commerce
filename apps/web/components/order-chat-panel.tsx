@@ -118,14 +118,23 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
   }, [load])
 
   useEffect(() => {
-    if (!orderId) return
+    if (!orderId || socket) return
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        void load(true)
+      }
+    }
     const interval = window.setInterval(() => {
-      void load(true)
-    }, 15000)
+      if (document.visibilityState === "visible") {
+        void load(true)
+      }
+    }, 30000)
+    document.addEventListener("visibilitychange", onVisibility)
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility)
       window.clearInterval(interval)
     }
-  }, [orderId, load])
+  }, [orderId, load, socket])
 
   useEffect(() => {
     if (!socket || !orderId) return

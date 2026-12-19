@@ -25,6 +25,11 @@ export async function GET(request: Request) {
       return NextResponse.redirect(release.apkUrl, 302)
     }
 
+    const envApkUrl = process.env.APK_DOWNLOAD_URL?.trim()
+    if (envApkUrl && /^https?:\/\//i.test(envApkUrl)) {
+      return NextResponse.redirect(envApkUrl, 302)
+    }
+
     const origin = new URL(request.url).origin
     return NextResponse.json(
       {

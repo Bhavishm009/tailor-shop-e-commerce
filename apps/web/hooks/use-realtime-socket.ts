@@ -3,6 +3,8 @@
 import { useEffect, useState } from "react"
 import { io, type Socket } from "socket.io-client"
 
+const SOCKET_ENABLED = process.env.NEXT_PUBLIC_REALTIME_SOCKET_ENABLED === "true"
+
 let socketSingleton: Socket | null = null
 let socketBootstrapPromise: Promise<void> | null = null
 
@@ -12,6 +14,8 @@ function getSocket() {
     path: "/api/socket/io",
     addTrailingSlash: false,
     autoConnect: false,
+    // WebSocket-only prevents 24s Engine.IO HTTP long-polling loops on serverless platforms
+    transports: ["websocket"],
   })
   return socketSingleton
 }
@@ -29,7 +33,7 @@ export function useRealtimeSocket(userId?: string | null) {
   const [socket, setSocket] = useState<Socket | null>(null)
 
   useEffect(() => {
-    if (!userId) {
+    if (!SOCKET_ENABLED || !userId) {
       setSocket(null)
       return
     }

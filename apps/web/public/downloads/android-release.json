@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.5",
-  "versionCode": 7,
+  "versionName": "1.1.6",
+  "versionCode": 8,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "New TailorHub Android release with storefront updates, notifications & auto-update.",
+  "releaseNotes": "Updated API URL to tailor-shop-e-commerce.bhavishm009.workers.dev",
   "isMandatory": false,
-  "updatedAt": "2026-12-19T12:34:01.614Z"
+  "updatedAt": "2026-12-19T12:45:18.581Z"
 }

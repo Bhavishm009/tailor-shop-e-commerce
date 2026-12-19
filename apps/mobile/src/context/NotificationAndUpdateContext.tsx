@@ -282,23 +282,27 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
   }, [checkForUpdates, setupNotificationsAndRegister])
 
   useEffect(() => {
-    void refreshNotifications()
+    let lastSyncAt = 0
+    const syncOnActive = () => {
+      const now = Date.now()
+      if (now - lastSyncAt < 60_000) return
+      lastSyncAt = now
+      void checkForUpdates(false)
+      if (user && token) {
+        void refreshNotifications()
+      }
+    }
+
+    if (user && token) {
+      lastSyncAt = Date.now()
+      void refreshNotifications()
+    }
     const appSub = AppState.addEventListener("change", (state) => {
       if (state === "active") {
-        void checkForUpdates(false)
-        if (user && token) {
-          void refreshNotifications()
-        }
+        syncOnActive()
       }
     })
-    if (!user || !token) {
-      return () => appSub.remove()
-    }
-    const interval = setInterval(() => {
-      void refreshNotifications()
-    }, 15000)
     return () => {
-      clearInterval(interval)
       appSub.remove()
     }
   }, [checkForUpdates, refreshNotifications, token, user])
