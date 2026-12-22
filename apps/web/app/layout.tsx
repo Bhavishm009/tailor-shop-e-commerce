@@ -6,6 +6,7 @@ import { Providers } from "@/components/providers"
 import { NotificationPermissionPrompt } from "@/components/notification-permission-prompt"
 import { PWARegister } from "@/components/pwa-register"
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
+import { CustomerMobileBottomBar } from "@/components/customer-mobile-bottom-bar"
 import { PushAutoSync } from "@/components/push-auto-sync"
 import { getServerLanguage } from "@/lib/i18n-server"
 import { buildAppearanceCss } from "@/lib/appearance"
@@ -201,6 +202,7 @@ export default async function RootLayout({
       <body className="font-sans antialiased">
         <Providers initialLanguage={lang} initialAppearance={appearance}>
           {children}
+          <CustomerMobileBottomBar />
           <PwaInstallPrompt />
           <NotificationPermissionPrompt />
           <PushAutoSync />

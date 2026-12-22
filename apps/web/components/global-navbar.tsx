@@ -13,7 +13,6 @@ import { Heart, Menu, Search, ShoppingCart, X } from "lucide-react"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { useI18n } from "@/components/i18n-provider"
 import { BrandMark } from "@/components/brand-logo"
-import { CustomerMobileBottomBar } from "@/components/customer-mobile-bottom-bar"
 import { useSiteAppearance } from "@/components/providers"
 import { cn } from "@/lib/utils"
 
@@ -215,7 +214,6 @@ export function GlobalNavbar() {
         </div>
       </header>
       <div aria-hidden className="h-[57px]" />
-      <CustomerMobileBottomBar />
     </>
   )
 }

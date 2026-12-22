@@ -7,7 +7,7 @@ import { Home, Scissors, ShoppingBag, Store, User } from "lucide-react"
 import { useCart } from "@/components/cart-provider"
 import { cn } from "@/lib/utils"
 
-const HIDDEN_PREFIXES = ["/admin", "/tailor", "/accountant", "/customer-care", "/login", "/signup"]
+const HIDDEN_PREFIXES = ["/admin", "/tailor", "/accountant", "/customer-care"]
 
 export function CustomerMobileBottomBar() {
   const pathname = usePathname() ?? "/"
@@ -54,23 +54,23 @@ export function CustomerMobileBottomBar() {
       label: session?.user ? "Account" : "Sign In",
       icon: User,
       active:
-        pathname.startsWith("/customer/orders") && !pathname.startsWith("/customer/orders/custom")
-          ? true
-          : pathname.startsWith("/customer/profile") ||
-            pathname.startsWith("/customer/measurements") ||
-            pathname.startsWith("/customer/settings") ||
-            pathname.startsWith("/customer/dashboard"),
+        (!session?.user && (pathname.startsWith("/login") || pathname.startsWith("/signup"))) ||
+        (pathname.startsWith("/customer/orders") && !pathname.startsWith("/customer/orders/custom")) ||
+        pathname.startsWith("/customer/profile") ||
+        pathname.startsWith("/customer/measurements") ||
+        pathname.startsWith("/customer/settings") ||
+        pathname.startsWith("/customer/dashboard"),
     },
   ]
 
   return (
     <>
-      <div aria-hidden className="h-20 md:hidden" />
+      <div aria-hidden className="h-24" />
       <nav
-        aria-label="Customer mobile navigation"
-        className="fixed inset-x-3 bottom-[max(0.65rem,env(safe-area-inset-bottom))] z-[80] md:hidden"
+        aria-label="Customer bottom navigation"
+        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[80]"
       >
-        <div className="mx-auto flex max-w-md items-center justify-between gap-1 rounded-3xl border border-white/50 bg-card/72 px-2 py-1.5 shadow-2xl backdrop-blur-2xl supports-[backdrop-filter]:bg-card/65 dark:border-white/12 dark:bg-card/70">
+        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-3xl border border-white/50 bg-card/75 px-2 py-1.5 shadow-2xl backdrop-blur-2xl supports-[backdrop-filter]:bg-card/68 dark:border-white/15 dark:bg-card/72">
           {tabs.map((tab) => {
             const Icon = tab.icon
             if (tab.featured) {
