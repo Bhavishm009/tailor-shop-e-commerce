@@ -2,6 +2,7 @@
 
 import { MoreHorizontal } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -22,9 +23,15 @@ type RowActionsMenuProps = {
   items: RowActionItem[]
   triggerLabel?: string
   align?: "start" | "center" | "end"
+  loading?: boolean
 }
 
-export function RowActionsMenu({ items, triggerLabel = "Actions", align = "end" }: RowActionsMenuProps) {
+export function RowActionsMenu({
+  items,
+  triggerLabel = "Actions",
+  align = "end",
+  loading = false,
+}: RowActionsMenuProps) {
   if (items.length === 0) return null
   return (
     <DropdownMenu>
@@ -34,10 +41,20 @@ export function RowActionsMenu({ items, triggerLabel = "Actions", align = "end" 
           variant="outline"
           size="sm"
           className="gap-1.5"
+          disabled={loading}
           onClick={(event) => event.stopPropagation()}
         >
-          <MoreHorizontal className="h-4 w-4" />
-          <span>{triggerLabel}</span>
+          {loading ? (
+            <>
+              <Spinner className="h-3.5 w-3.5" />
+              <span>Working...</span>
+            </>
+          ) : (
+            <>
+              <MoreHorizontal className="h-4 w-4" />
+              <span>{triggerLabel}</span>
+            </>
+          )}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align={align}>
@@ -45,7 +62,7 @@ export function RowActionsMenu({ items, triggerLabel = "Actions", align = "end" 
           <div key={`${item.label}-${index}`}>
             {item.separatorBefore ? <DropdownMenuSeparator /> : null}
             <DropdownMenuItem
-              disabled={item.disabled}
+              disabled={loading || item.disabled}
               className={item.destructive ? "text-destructive focus:text-destructive" : undefined}
               onClick={(event) => {
                 event.stopPropagation()

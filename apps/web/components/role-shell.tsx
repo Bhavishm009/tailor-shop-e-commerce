@@ -27,7 +27,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/use-auth"
 import { useIsMobile } from "@/hooks/use-mobile"
 import { usePermissions } from "@/hooks/use-permissions"
-import { ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { formatRolesLabel, getPortalsForRoles, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
 
 export type RoleNavItem = {
   href: string
@@ -114,6 +114,9 @@ export function RoleShell({
   if (!session) return null
 
   const userRole = session.user.role as AppRole
+  const userRoles = normalizeUserRoles(userRole, session.user.roles)
+  const portals = getPortalsForRoles(userRoles)
+  const roleLabelText = formatRolesLabel(userRole, userRoles)
   const initials = (session.user.name || "T")
     .split(" ")
     .map((part) => part[0])
@@ -135,7 +138,7 @@ export function RoleShell({
       : navItems.filter(
           (item) =>
             !item.permissionModule ||
-            (userRole === "ADMIN" && item.permissionModule === "roles_permissions") ||
+            (userRoles.includes("ADMIN") && item.permissionModule === "roles_permissions") ||
             can(item.permissionModule, "view"),
         )
 
@@ -173,14 +176,39 @@ export function RoleShell({
             ) : null}
           </div>
 
-          <div className="flex items-center justify-between gap-2 rounded-xl border border-sidebar-border bg-card/60 px-3 py-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold text-foreground">{portalTitle}</p>
-              <p className="truncate text-[11px] text-muted-foreground">{ROLE_LABELS[userRole] ?? userRole}</p>
+          <div className="space-y-2 rounded-xl border border-sidebar-border bg-card/60 px-3 py-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold text-foreground">{portalTitle}</p>
+                <p className="truncate text-[11px] text-muted-foreground" title={roleLabelText}>
+                  {roleLabelText}
+                </p>
+              </div>
+              <Badge variant="outline" className="shrink-0 text-[10px] font-medium">
+                Live
+              </Badge>
             </div>
-            <Badge variant="outline" className="shrink-0 text-[10px] font-medium">
-              Live
-            </Badge>
+            {portals.length > 1 ? (
+              <div className="flex flex-wrap gap-1 pt-1 border-t border-sidebar-border/60">
+                {portals.map((portal) => {
+                  const isCurrent = pathname.startsWith(portal.href.replace("/dashboard", ""))
+                  return (
+                    <Link
+                      key={portal.href}
+                      href={portal.href}
+                      onClick={() => isMobile && setMobileOpen(false)}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                        isCurrent
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-muted/70 text-muted-foreground hover:bg-muted hover:text-foreground"
+                      }`}
+                    >
+                      {portal.label}
+                    </Link>
+                  )
+                })}
+              </div>
+            ) : null}
           </div>
         </div>
 

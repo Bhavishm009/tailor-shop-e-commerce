@@ -6,6 +6,7 @@ declare module "next-auth" {
     user: DefaultSession["user"] & {
       id: string
       role: AppRole
+      roles?: AppRole[]
       tenantId?: string | null
       tenantName?: string | null
     }
@@ -16,6 +17,7 @@ declare module "next-auth/jwt" {
   interface JWT {
     id?: string
     role?: AppRole
+    roles?: AppRole[]
     tenantId?: string | null
     tenantName?: string | null
     picture?: string | null

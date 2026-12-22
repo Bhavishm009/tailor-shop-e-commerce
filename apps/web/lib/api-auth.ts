@@ -3,8 +3,9 @@ import { NextResponse } from "next/server"
 import { auth } from "@/auth"
 import { getAuthSecret } from "@/lib/auth-secret"
 import { extractBearerToken, verifyMobileToken } from "@/lib/mobile-auth"
-import { hasRoleAccess, type AppRole } from "@/lib/role-routes"
+import { hasRoleAccess, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
 import { getEffectivePermissionsForUser, type PermissionAction } from "@/lib/permissions"
+import { db } from "@/lib/db"
 
 export async function requireAuth() {
   const session = await auth()
@@ -25,6 +26,7 @@ export async function requireAuth() {
               email: mobileUser.email,
               name: mobileUser.name,
               role: mobileUser.role,
+              roles: normalizeUserRoles(mobileUser.role, mobileUser.roles),
               tenantId: mobileUser.tenantId,
               image: mobileUser.image,
             },
@@ -50,7 +52,23 @@ export async function requireRole(role: AppRole | AppRole[]) {
     return { session: null, response }
   }
 
-  if (!hasRoleAccess(session.user.role, role)) {
+  let effectiveRoles = normalizeUserRoles(
+    session.user.role,
+    (session.user as { roles?: AppRole[] }).roles,
+  )
+  if (!hasRoleAccess(effectiveRoles, role)) {
+    const freshUser = await db.user
+      .findUnique({
+        where: { id: session.user.id },
+        select: { role: true, roles: true },
+      })
+      .catch(() => null)
+    if (freshUser) {
+      effectiveRoles = normalizeUserRoles(freshUser.role, freshUser.roles)
+    }
+  }
+
+  if (!hasRoleAccess(effectiveRoles, role)) {
     return {
       session: null,
       response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
@@ -66,7 +84,11 @@ export async function requirePermission(moduleKey: string, action: PermissionAct
     return { session: null, response }
   }
 
-  const perms = await getEffectivePermissionsForUser(session.user.id, session.user.role as AppRole)
+  const userRoles = normalizeUserRoles(
+    session.user.role,
+    (session.user as { roles?: AppRole[] }).roles,
+  )
+  const perms = await getEffectivePermissionsForUser(session.user.id, userRoles)
   const flags = perms[moduleKey]
   const allowed = flags
     ? action === "view"

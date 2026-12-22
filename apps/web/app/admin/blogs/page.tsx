@@ -8,8 +8,8 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -78,8 +78,7 @@ export default function AdminBlogsPage() {
   const [posts, setPosts] = useState<BlogPost[]>([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState<string | null>(null)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"ALL" | "PUBLISHED" | "DRAFT">("ALL")
@@ -100,14 +99,14 @@ export default function AdminBlogsPage() {
       const response = await fetch("/api/blogs?all=1", { cache: "no-store" })
       if (!response.ok) {
         setPosts([])
-        setError("Failed to load blog posts.")
+        toast.error("Failed to load blog posts.")
         return
       }
       const data = (await response.json()) as BlogPost[]
       setPosts(data)
     } catch {
       setPosts([])
-      setError("Failed to load blog posts.")
+      toast.error("Failed to load blog posts.")
     } finally {
       setLoading(false)
     }
@@ -220,29 +219,27 @@ export default function AdminBlogsPage() {
   }
 
   const onDeletePost = async (postId: string) => {
-    setError("")
-    setSuccess("")
     setDeletingId(postId)
+    setActingId(postId)
 
     try {
       const response = await fetch(`/api/blogs/${postId}`, { method: "DELETE" })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to delete blog." }))
-        setError(data.error || "Failed to delete blog.")
+        toast.error(data.error || "Failed to delete blog.")
         return
       }
 
-      setSuccess("Blog deleted successfully.")
+      toast.success("Blog deleted successfully.")
       await loadPosts()
     } finally {
       setDeletingId(null)
+      setActingId(null)
     }
   }
 
   const onTogglePublish = async (post: BlogPost) => {
-    setError("")
-    setSuccess("")
-
+    setActingId(post.id)
     try {
       const response = await fetch(`/api/blogs/${post.id}`, {
         method: "PATCH",
@@ -252,21 +249,21 @@ export default function AdminBlogsPage() {
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to update publish status." }))
-        setError(data.error || "Failed to update publish status.")
+        toast.error(data.error || "Failed to update publish status.")
         return
       }
 
-      setSuccess(post.isPublished ? "Blog unpublished." : "Blog published.")
+      toast.success(post.isPublished ? "Blog unpublished." : "Blog published.")
       await loadPosts()
     } catch {
-      setError("Failed to update publish status.")
+      toast.error("Failed to update publish status.")
+    } finally {
+      setActingId(null)
     }
   }
 
   const onBulkTogglePublish = async (isPublished: boolean) => {
     if (selectedRowIds.length === 0) return
-    setError("")
-    setSuccess("")
     setBulkActionLoading(isPublished ? "publish" : "unpublish")
 
     try {
@@ -287,10 +284,10 @@ export default function AdminBlogsPage() {
       const failedCount = selectedIds.length - successCount
 
       if (successCount > 0) {
-        setSuccess(`${successCount} blog(s) updated.`)
+        toast.success(`${successCount} blog(s) updated.`)
       }
       if (failedCount > 0) {
-        setError(`${failedCount} blog(s) failed to update.`)
+        toast.error(`${failedCount} blog(s) failed to update.`)
       }
 
       setSelectedRowIds([])
@@ -302,8 +299,6 @@ export default function AdminBlogsPage() {
 
   const onBulkDelete = async () => {
     if (selectedRowIds.length === 0) return
-    setError("")
-    setSuccess("")
     setBulkActionLoading("delete")
 
     try {
@@ -318,10 +313,10 @@ export default function AdminBlogsPage() {
       const failedCount = selectedIds.length - successCount
 
       if (successCount > 0) {
-        setSuccess(`${successCount} blog(s) deleted.`)
+        toast.success(`${successCount} blog(s) deleted.`)
       }
       if (failedCount > 0) {
-        setError(`${failedCount} blog(s) failed to delete.`)
+        toast.error(`${failedCount} blog(s) failed to delete.`)
       }
 
       setSelectedRowIds([])
@@ -359,8 +354,6 @@ export default function AdminBlogsPage() {
           </Button>
         ) : null}
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -570,6 +563,7 @@ export default function AdminBlogsPage() {
                         <TableCell>
                           <div className="flex items-center justify-end">
                           <RowActionsMenu
+                            loading={actingId === post.id}
                             items={[
                               ...(canEdit
                                 ? [

@@ -43,6 +43,7 @@ import { Check, Copy, MessageCircle } from "lucide-react"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { validateEmail, validateIndianMobile } from "@/lib/validation"
+import { ALL_ROLES, normalizeUserRoles, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import { toast } from "sonner"
 import type { ClothType } from "@prisma/client"
 
@@ -52,7 +53,8 @@ type UserRecord = {
   email: string
   phone?: string | null
   dateOfBirth?: string | null
-  role: "ADMIN" | "TAILOR" | "CUSTOMER"
+  role: AppRole
+  roles?: AppRole[]
   status: "active" | "inactive"
   createdAt: string
 }
@@ -118,7 +120,8 @@ const createInitialUserForm = () => ({
   name: "",
   email: "",
   phone: "",
-  role: "CUSTOMER" as "ADMIN" | "TAILOR" | "CUSTOMER",
+  role: "CUSTOMER" as AppRole,
+  roles: ["CUSTOMER"] as AppRole[],
   dateOfBirth: "",
   addAddress: false,
   street: "",
@@ -186,6 +189,10 @@ export default function UsersPage() {
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   const [bulkActionLoading, setBulkActionLoading] = useState<string | null>(null)
+  const [actingRowId, setActingRowId] = useState<string | null>(null)
+  const [editRolesTarget, setEditRolesTarget] = useState<UserRecord | null>(null)
+  const [editRolesSelection, setEditRolesSelection] = useState<AppRole[]>([])
+  const [savingRoles, setSavingRoles] = useState(false)
   const [isAddCustomerOpen, setIsAddCustomerOpen] = useState(false)
   const [isAddMeasurementOpen, setIsAddMeasurementOpen] = useState(false)
   const [creatingUser, setCreatingUser] = useState(false)
@@ -539,6 +546,36 @@ export default function UsersPage() {
     return response.ok
   }
 
+  const openEditRolesDialog = (user: UserRecord) => {
+    setEditRolesTarget(user)
+    setEditRolesSelection(normalizeUserRoles(user.role, user.roles))
+  }
+
+  const saveEditedRoles = async () => {
+    if (!editRolesTarget || editRolesSelection.length === 0) {
+      toast.error("Select at least one role.")
+      return
+    }
+    setSavingRoles(true)
+    try {
+      const response = await fetch(`/api/admin/users/${editRolesTarget.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roles: editRolesSelection, role: editRolesSelection[0] }),
+      })
+      const payload = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        toast.error(payload.error || "Failed to update user roles.")
+        return
+      }
+      toast.success(`Roles updated for ${editRolesTarget.name}.`)
+      setEditRolesTarget(null)
+      await loadUsers()
+    } finally {
+      setSavingRoles(false)
+    }
+  }
+
   const deleteUser = async (userId: string) => {
     const response = await fetch(`/api/admin/users/${userId}`, { method: "DELETE" })
     return response.ok
@@ -564,8 +601,16 @@ export default function UsersPage() {
       const successCount = results.filter((result) => result.status === "fulfilled" && result.value).length
       const failedCount = ids.length - successCount
 
-      if (successCount > 0) setSuccess(`${successCount} user(s) updated.`)
-      if (failedCount > 0) setError(`${failedCount} user(s) failed.`)
+      if (successCount > 0) {
+        const msg = `${successCount} user(s) updated.`
+        setSuccess(msg)
+        toast.success(msg)
+      }
+      if (failedCount > 0) {
+        const msg = `${failedCount} user(s) failed.`
+        setError(msg)
+        toast.error(msg)
+      }
 
       setSelectedRowIds([])
       await loadUsers()
@@ -577,20 +622,28 @@ export default function UsersPage() {
   const runSingle = async (userId: string, action: "to-tailor" | "to-customer" | "delete") => {
     setError("")
     setSuccess("")
-    const ok =
-      action === "to-tailor"
-        ? await updateUserRole(userId, "TAILOR")
-        : action === "to-customer"
-          ? await updateUserRole(userId, "CUSTOMER")
-          : await deleteUser(userId)
+    setActingRowId(userId)
+    try {
+      const ok =
+        action === "to-tailor"
+          ? await updateUserRole(userId, "TAILOR")
+          : action === "to-customer"
+            ? await updateUserRole(userId, "CUSTOMER")
+            : await deleteUser(userId)
 
-    if (!ok) {
-      setError("Failed to update user.")
-      return
+      if (!ok) {
+        setError("Failed to update user.")
+        toast.error("Failed to update user.")
+        return
+      }
+
+      const msg = action === "delete" ? "User deleted." : "User role updated."
+      setSuccess(msg)
+      toast.success(msg)
+      await loadUsers()
+    } finally {
+      setActingRowId(null)
     }
-
-    setSuccess("User updated.")
-    await loadUsers()
   }
 
   const clearFilters = () => {
@@ -627,6 +680,7 @@ export default function UsersPage() {
         {},
       )
 
+      const primaryRole = newUser.roles.includes("CUSTOMER") ? "CUSTOMER" : newUser.roles[0] || newUser.role
       const response = await fetch("/api/admin/users", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -634,7 +688,8 @@ export default function UsersPage() {
           name: newUser.name,
           email: newUser.email,
           phone: newUser.phone,
-          role: newUser.role,
+          role: primaryRole,
+          roles: newUser.roles,
           dateOfBirth: newUser.dateOfBirth,
           address: newUser.addAddress
             ? {
@@ -646,7 +701,7 @@ export default function UsersPage() {
               }
             : undefined,
           measurement:
-            newUser.role === "CUSTOMER" && newUser.measurementEnabled && newUser.measurementName.trim()
+            newUser.roles.includes("CUSTOMER") && newUser.measurementEnabled && newUser.measurementName.trim()
               ? {
                   name: newUser.measurementName,
                   notes: newUser.measurementNotes,
@@ -1114,7 +1169,13 @@ export default function UsersPage() {
                       <TableCell>{user.phone || "-"}</TableCell>
                       <TableCell className="whitespace-nowrap">{user.dateOfBirth ? formatDisplayDate(user.dateOfBirth) : "-"}</TableCell>
                       <TableCell>
-                        <Badge variant="outline">{user.role}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {normalizeUserRoles(user.role, user.roles).map((r) => (
+                            <Badge key={r} variant={r === user.role ? "outline" : "secondary"}>
+                              {ROLE_LABELS[r] ?? r}
+                            </Badge>
+                          ))}
+                        </div>
                       </TableCell>
                       <TableCell>
                         <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
@@ -1124,14 +1185,23 @@ export default function UsersPage() {
                         <TableCell>
                           <div className="flex items-center justify-end">
                             <RowActionsMenu
+                            loading={actingRowId === user.id}
                             items={[
                               ...(canEdit
                                 ? [
                                     {
+                                      label: "Edit Roles",
+                                      onSelect: () => openEditRolesDialog(user),
+                                    },
+                                    {
+                                      label: "Book Custom Order",
+                                      onSelect: () => router.push(`/admin/custom-orders/create?customerId=${user.id}`),
+                                    },
+                                    {
                                       label: user.role === "TAILOR" ? "Set Customer" : "Set Tailor",
                                       onSelect: () => void runSingle(user.id, user.role === "TAILOR" ? "to-customer" : "to-tailor"),
                                     },
-                                    ...(user.role === "CUSTOMER"
+                                    ...(normalizeUserRoles(user.role, user.roles).includes("CUSTOMER")
                                       ? [
                                           {
                                             label: "Add Measurement",
@@ -1255,24 +1325,43 @@ export default function UsersPage() {
             {!isNewUserPhoneValid && (newUser.phone || newUserFormSubmitted) ? (
               <p className="text-xs text-red-600">Valid 10-digit Indian mobile is required (starts with 6-9)</p>
             ) : null}
-            <div className="space-y-1">
-              <label htmlFor="add-user-role" className="text-sm font-medium">
-                Role <span className="text-destructive">*</span>
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">
+                Assigned Roles (Multi-select) <span className="text-destructive">*</span>
               </label>
-              <select
-                id="add-user-role"
-                className="h-10 rounded-md border bg-background w-full px-3"
-                value={newUser.role}
-                onChange={(e) =>
-                  setNewUser((prev) => ({ ...prev, role: e.target.value as "ADMIN" | "TAILOR" | "CUSTOMER" }))
-                }
-              >
-                <option value="CUSTOMER">Customer</option>
-                <option value="TAILOR">Tailor</option>
-                <option value="CUSTOMER_CARE">Customer Care</option>
-                <option value="ACCOUNTANT">Accountant</option>
-                <option value="ADMIN">Admin</option>
-              </select>
+              <div className="flex flex-wrap gap-2 rounded-md border p-2.5">
+                {ALL_ROLES.map((r) => {
+                  const selected = newUser.roles.includes(r)
+                  return (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() =>
+                        setNewUser((prev) => {
+                          const exists = prev.roles.includes(r)
+                          if (exists && prev.roles.length === 1) {
+                            toast.error("Select at least one role.")
+                            return prev
+                          }
+                          const nextRoles = exists ? prev.roles.filter((x) => x !== r) : [...prev.roles, r]
+                          return {
+                            ...prev,
+                            roles: nextRoles,
+                            role: nextRoles.includes("CUSTOMER") ? "CUSTOMER" : nextRoles[0],
+                          }
+                        })
+                      }
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {ROLE_LABELS[r]}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
             <div className="space-y-1">
               <label className="text-sm font-medium">Date Of Birth (Optional)</label>
@@ -1369,7 +1458,7 @@ export default function UsersPage() {
               </div>
             )}
 
-            {newUser.role === "CUSTOMER" ? (
+            {newUser.roles.includes("CUSTOMER") ? (
               <div className="space-y-3 rounded-md border p-3">
                 {!newUser.measurementEnabled ? (
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1742,12 +1831,13 @@ export default function UsersPage() {
             {createdCredentials?.whatsappUrl ? (
               <Button
                 type="button"
+                className="bg-[#25D366] text-white hover:bg-[#1ebe5d]"
                 onClick={() => {
                   window.open(createdCredentials.whatsappUrl, "_blank", "noopener,noreferrer")
                 }}
               >
                 <MessageCircle className="mr-2 h-4 w-4" />
-                Send via WhatsApp
+                Send Credentials on WhatsApp
               </Button>
             ) : null}
           </DialogFooter>
@@ -2017,6 +2107,53 @@ export default function UsersPage() {
           </SheetFooter>
         </SheetContent>
       </Sheet>
+
+      <Dialog open={Boolean(editRolesTarget)} onOpenChange={(next) => (!next ? setEditRolesTarget(null) : undefined)}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Edit Roles — {editRolesTarget?.name}</DialogTitle>
+            <DialogDescription>
+              Assign one or more roles to this user. Permissions from all selected roles will be combined.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-wrap gap-2 py-2">
+            {ALL_ROLES.map((r) => {
+              const selected = editRolesSelection.includes(r)
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() =>
+                    setEditRolesSelection((prev) => {
+                      const exists = prev.includes(r)
+                      if (exists && prev.length === 1) {
+                        toast.error("Select at least one role.")
+                        return prev
+                      }
+                      return exists ? prev.filter((x) => x !== r) : [...prev, r]
+                    })
+                  }
+                  className={`rounded-full border px-3 py-1.5 text-xs font-medium transition-colors ${
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {ROLE_LABELS[r]}
+                </button>
+              )
+            })}
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setEditRolesTarget(null)} disabled={savingRoles}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={() => void saveEditedRoles()} disabled={savingRoles || editRolesSelection.length === 0}>
+              {savingRoles ? <><Spinner className="mr-2" />Saving...</> : "Save Roles"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

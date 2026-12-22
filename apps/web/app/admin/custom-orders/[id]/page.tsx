@@ -9,8 +9,10 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
-import { ChevronLeft, Download } from "lucide-react"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
+import { ChevronLeft, Download, MessageCircle } from "lucide-react"
+import { openWhatsAppUrl, type WhatsAppLinkItem } from "@/lib/client-whatsapp"
+import { toast } from "sonner"
+import { Spinner } from "@/components/ui/spinner"
 import { OrderChatPanel } from "@/components/order-chat-panel"
 import { ContactActions } from "@/components/contact-actions"
 import { SearchableSelect } from "@/components/ui/searchable-select"
@@ -150,10 +152,11 @@ export default function AdminCustomOrderDetailPage() {
   const [selectedTailor, setSelectedTailor] = useState("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [downloadingSlip, setDownloadingSlip] = useState<"" | "CUSTOMER" | "CUTTER" | "TAILOR">("")
   const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
   const [qrCodeUrl, setQrCodeUrl] = useState("")
   const [tailorPaidAmount, setTailorPaidAmount] = useState(0)
+  const [assignWhatsappLinks, setAssignWhatsappLinks] = useState<WhatsAppLinkItem[]>([])
 
   const code = useMemo(() => (order ? orderCode(order.id) : ""), [order])
   const tailorSelectOptions = useMemo(
@@ -384,14 +387,21 @@ export default function AdminCustomOrderDetailPage() {
   const onDownloadSlip = async (type: "CUSTOMER" | "CUTTER" | "TAILOR") => {
     const config = buildSlipConfig(type)
     if (!config) return
-    await downloadSlipAsPdf(config, `${type.toLowerCase()}-slip-${code}.pdf`)
+    setDownloadingSlip(type)
+    try {
+      await downloadSlipAsPdf(config, `${type.toLowerCase()}-slip-${code}.pdf`)
+      toast.success(`${type.toLowerCase()} slip downloaded.`)
+    } catch {
+      toast.error("Failed to download slip.")
+    } finally {
+      setDownloadingSlip("")
+    }
   }
 
   const onAssign = async () => {
     if (!order || !selectedTailor) return
     setSaving(true)
     setError("")
-    setSuccess("")
     try {
       const response = await fetch(`/api/admin/custom-orders/${order.id}/assign`, {
         method: "PATCH",
@@ -400,10 +410,24 @@ export default function AdminCustomOrderDetailPage() {
       })
       if (!response.ok) {
         const data = (await response.json().catch(() => ({ error: "Failed to assign tailor." }))) as { error?: string }
-        setError(data.error || "Failed to assign tailor.")
+        const msg = data.error || "Failed to assign tailor."
+        setError(msg)
+        toast.error(msg)
         return
       }
-      setSuccess("Tailor assigned successfully.")
+      const data = (await response.json().catch(() => ({}))) as { whatsappLinks?: WhatsAppLinkItem[] }
+      const links = Array.isArray(data.whatsappLinks) ? data.whatsappLinks : []
+      setAssignWhatsappLinks(links)
+      const primaryCraft = links.find((l) => l.role === "TAILOR" || l.role === "CUTTER") || links[0]
+      toast.success("Tailor assigned successfully.", {
+        duration: 10000,
+        action: primaryCraft
+          ? {
+              label: "Send on WhatsApp",
+              onClick: () => openWhatsAppUrl(primaryCraft.whatsappUrl, primaryCraft.whatsappMobileUrl),
+            }
+          : undefined,
+      })
       await loadData()
     } finally {
       setSaving(false)
@@ -451,20 +475,20 @@ export default function AdminCustomOrderDetailPage() {
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           {canViewCustomerInvoice ? (
-            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUSTOMER")}>
-              <Download className="mr-1.5 h-4 w-4" />
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUSTOMER")} disabled={Boolean(downloadingSlip)}>
+              {downloadingSlip === "CUSTOMER" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
               Customer Invoice
             </Button>
           ) : null}
           {canViewCutterSlip ? (
-            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUTTER")}>
-              <Download className="mr-1.5 h-4 w-4" />
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUTTER")} disabled={Boolean(downloadingSlip)}>
+              {downloadingSlip === "CUTTER" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
               Cutter Slip
             </Button>
           ) : null}
           {canViewTailorSlip ? (
-            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("TAILOR")}>
-              <Download className="mr-1.5 h-4 w-4" />
+            <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("TAILOR")} disabled={Boolean(downloadingSlip)}>
+              {downloadingSlip === "TAILOR" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
               Tailor Slip
             </Button>
           ) : null}
@@ -475,8 +499,6 @@ export default function AdminCustomOrderDetailPage() {
           ) : null}
         </div>
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-5 md:p-8 space-y-4">
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
@@ -530,8 +552,27 @@ export default function AdminCustomOrderDetailPage() {
             />
           </div>
           <Button onClick={onAssign} disabled={!selectedTailor || saving || order.status !== "PENDING"}>
-            {saving ? "Assigning..." : order.status === "PENDING" ? "Assign Tailor" : "Already Assigned"}
+            {saving ? <><Spinner className="mr-2 h-4 w-4" />Assigning...</> : order.status === "PENDING" ? "Assign Tailor" : "Already Assigned"}
           </Button>
+          {assignWhatsappLinks.length > 0 ? (
+            <div className="space-y-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
+              <p className="text-xs font-semibold text-foreground">Share Assignment on WhatsApp:</p>
+              <div className="flex flex-wrap gap-2">
+                {assignWhatsappLinks.map((item, idx) => (
+                  <Button
+                    key={`${item.userId || idx}-${item.role || ""}`}
+                    type="button"
+                    size="sm"
+                    className="bg-[#25D366] text-white hover:bg-[#1ebe5d]"
+                    onClick={() => openWhatsAppUrl(item.whatsappUrl, item.whatsappMobileUrl)}
+                  >
+                    <MessageCircle className="mr-1.5 h-3.5 w-3.5" />
+                    WhatsApp {item.name || item.role || "Recipient"} ({item.role || "User"})
+                  </Button>
+                ))}
+              </div>
+            </div>
+          ) : null}
         </Card>
 
         <Card className="p-5 space-y-3">

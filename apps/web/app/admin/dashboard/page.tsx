@@ -26,7 +26,10 @@ import {
   Pie,
   Cell,
 } from "recharts"
-import { ArrowDownRight, ArrowUpRight, DollarSign, Package, Scissors, SlidersHorizontal, TrendingUp, Users } from "lucide-react"
+import { ArrowDownRight, ArrowUpRight, DollarSign, Package, Scissors, SlidersHorizontal, TrendingUp, UserPlus, Users } from "lucide-react"
+import { AddCustomerSheet } from "@/components/admin/add-customer-sheet"
+import { usePermissions } from "@/hooks/use-permissions"
+import { toast } from "sonner"
 
 type DashboardData = {
   metrics: {
@@ -68,6 +71,10 @@ type DashboardData = {
 }
 
 export default function AdminDashboard() {
+  const { can } = usePermissions()
+  const canAddCustomer = can("users", "add")
+  const canBookCustomOrder = can("custom_orders", "add")
+  const [addCustomerOpen, setAddCustomerOpen] = useState(false)
   const [data, setData] = useState<DashboardData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -179,6 +186,20 @@ export default function AdminDashboard() {
           <p className="mt-1 text-sm text-muted-foreground">Account & operations summary across custom stitching and store orders.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {canAddCustomer ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => setAddCustomerOpen(true)}>
+              <UserPlus className="mr-1.5 h-4 w-4" />
+              Add Customer
+            </Button>
+          ) : null}
+          {canBookCustomOrder ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/admin/custom-orders/create">
+                <Scissors className="mr-1.5 h-4 w-4" />
+                Book Order
+              </Link>
+            </Button>
+          ) : null}
           <Button variant="outline" size="sm" asChild>
             <Link href="/admin/ready-made-orders">Store Orders</Link>
           </Button>
@@ -584,6 +605,16 @@ export default function AdminDashboard() {
           </div>
         </>
       )}
+
+      <AddCustomerSheet
+        open={addCustomerOpen}
+        onOpenChange={setAddCustomerOpen}
+        onCreated={(result) => {
+          if (result.action === "save") {
+            toast.success(`${result.user.name} added. You can now book an order anytime.`)
+          }
+        }}
+      />
     </div>
   )
 }

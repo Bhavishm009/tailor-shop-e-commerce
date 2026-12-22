@@ -3,7 +3,7 @@ import { revalidateTag } from "next/cache"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
 import { emitToUser } from "@/lib/realtime-server"
-import type { AppRole } from "@/lib/role-routes"
+import { normalizeUserRoles, type AppRole } from "@/lib/role-routes"
 import {
   getEffectivePermissionsForUser,
   getPermissionModules,
@@ -19,25 +19,44 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const userId = searchParams.get("userId")?.trim() || ""
 
-    const [users, modules] = await Promise.all([
+    const [rawUsers, modules] = await Promise.all([
       db.user.findMany({
         orderBy: [{ role: "asc" }, { name: "asc" }],
-        select: { id: true, name: true, email: true, role: true },
+        select: { id: true, name: true, email: true, role: true, roles: true },
         take: 200,
       }),
       getPermissionModules(),
     ])
+    const users = rawUsers.map((u) => ({
+      ...u,
+      roles: normalizeUserRoles(u.role, u.roles),
+    }))
 
     const targetUser = userId ? users.find((u) => u.id === userId) : users[0]
     if (!targetUser) {
       return NextResponse.json({ users, modules, selectedUser: null, overrides: {}, effective: {} })
     }
 
-    const [roleDefaults, overrideRows, effective] = await Promise.all([
-      getPermissionsForRole(targetUser.role as AppRole, "GLOBAL"),
+    const [roleDefaultsList, overrideRows, effective] = await Promise.all([
+      Promise.all(targetUser.roles.map((r) => getPermissionsForRole(r, "GLOBAL"))),
       db.userPermission.findMany({ where: { userId: targetUser.id } }),
-      getEffectivePermissionsForUser(targetUser.id, targetUser.role as AppRole),
+      getEffectivePermissionsForUser(targetUser.id, targetUser.roles),
     ])
+
+    const roleDefaults: Record<string, PermissionFlags> = {}
+    for (const map of roleDefaultsList) {
+      for (const [k, f] of Object.entries(map)) {
+        const prev = roleDefaults[k]
+        roleDefaults[k] = prev
+          ? {
+              canView: prev.canView || f.canView,
+              canAdd: prev.canAdd || f.canAdd,
+              canEdit: prev.canEdit || f.canEdit,
+              canDelete: prev.canDelete || f.canDelete,
+            }
+          : { ...f }
+      }
+    }
 
     const overrides: Record<string, PermissionFlags> = {}
     for (const row of overrideRows) {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
-import { getLatestAppRelease } from "@/lib/app-release"
+import { dispatchAppUpdateNotifications, getLatestAppRelease } from "@/lib/app-release"
 
 export async function GET() {
   const { response } = await requirePermission("settings", "view")
@@ -51,20 +51,13 @@ export async function POST(request: Request) {
     })
 
     let notifiedCount = 0
-    if (body.notifyUsers) {
-      const users = await db.user.findMany({ select: { id: true } })
-      if (users.length > 0) {
-        await db.notification.createMany({
-          data: users.map((u) => ({
-            userId: u.id,
-            title: `TailorHub Android v${versionName} Released`,
-            message: releaseNotes || "A new Android app update is ready. Open the app to install.",
-            type: "APP_UPDATE",
-            link: "/api/app-release/download",
-          })),
-        })
-        notifiedCount = users.length
-      }
+    if (body.notifyUsers !== false) {
+      const dispatch = await dispatchAppUpdateNotifications({
+        versionName,
+        versionCode,
+        releaseNotes,
+      })
+      notifiedCount = dispatch.notifiedCount
     }
 
     return NextResponse.json({ release: created, notifiedCount }, { status: 201 })

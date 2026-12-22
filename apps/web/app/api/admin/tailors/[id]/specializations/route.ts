@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { normalizeUserRoles } from "@/lib/role-routes"
 
 function normalizeSpecializations(values: string[]) {
   return Array.from(
@@ -23,9 +24,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const user = await db.user.findUnique({
       where: { id },
-      select: { id: true, role: true },
+      select: { id: true, role: true, roles: true },
     })
-    if (!user || user.role !== "TAILOR") {
+    const roles = user ? normalizeUserRoles(user.role, user.roles) : []
+    if (!user || (!roles.includes("TAILOR") && !roles.includes("CUTTER"))) {
       return NextResponse.json({ error: "Tailor not found" }, { status: 404 })
     }
 

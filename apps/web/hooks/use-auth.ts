@@ -14,7 +14,11 @@ export function useAuth(requiredRole?: AppRole | AppRole[]) {
       router.push("/login")
     }
 
-    if (status === "authenticated" && requiredRole && !hasRoleAccess(session?.user?.role, requiredRole)) {
+    if (
+      status === "authenticated" &&
+      requiredRole &&
+      !hasRoleAccess(session?.user?.role, requiredRole, session?.user?.roles)
+    ) {
       router.push(getDashboardByRole(session?.user?.role))
     }
   }, [status, session, requiredRole, router])

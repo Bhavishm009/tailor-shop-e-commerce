@@ -5,7 +5,7 @@ import { emitToUser } from "@/lib/realtime-server"
 import { generateDefaultUserPassword, hashPassword } from "@/lib/auth-utils"
 import { sendUserCredentialsEmail } from "@/lib/email"
 import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
-import { BUSINESS_ROLES, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, BUSINESS_ROLES, normalizeUserRoles, pickPrimaryRole, type AppRole } from "@/lib/role-routes"
 
 function resolveSiteUrl(request: Request) {
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim()
@@ -26,6 +26,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params
     const body = (await request.json()) as {
       role?: AppRole
+      roles?: AppRole[]
       name?: string
       email?: string
       phone?: string
@@ -33,11 +34,32 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       generatePassword?: boolean
     }
 
-    if (body.role && !BUSINESS_ROLES.includes(body.role)) {
+    const existing = await db.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, roles: true },
+    })
+    if (!existing) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
+
+    const incomingRoles = Array.isArray(body.roles)
+      ? body.roles.filter((r) => ALL_ROLES.includes(r))
+      : null
+    if (incomingRoles !== null && (incomingRoles.length === 0 || !incomingRoles.some((r) => BUSINESS_ROLES.includes(r)))) {
+      return NextResponse.json({ error: "Select at least one business role." }, { status: 400 })
+    }
+    if (!incomingRoles && body.role && !BUSINESS_ROLES.includes(body.role)) {
       return NextResponse.json({ error: "Invalid business role" }, { status: 400 })
     }
 
-    if (id === session.user.id && body.role && body.role !== "ADMIN") {
+    const existingRoles = normalizeUserRoles(existing.role, existing.roles)
+    const nextRoles = incomingRoles
+      ? normalizeUserRoles(body.role || incomingRoles[0], incomingRoles)
+      : body.role
+        ? normalizeUserRoles(body.role, [...existingRoles.filter((r) => r !== existing.role), body.role])
+        : existingRoles
+
+    if (id === session.user.id && !nextRoles.includes("ADMIN")) {
       return NextResponse.json({ error: "Cannot demote your own Admin account." }, { status: 400 })
     }
 
@@ -49,7 +71,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const data: Record<string, unknown> = {}
-    if (body.role) data.role = body.role
+    if (incomingRoles || body.role) {
+      data.roles = nextRoles
+      data.role = pickPrimaryRole(nextRoles, body.role && nextRoles.includes(body.role) ? body.role : existing.role)
+    }
     if (body.name?.trim()) data.name = body.name.trim()
     if (body.email?.trim()) data.email = body.email.trim().toLowerCase()
     if (body.phone !== undefined) data.phone = body.phone.trim() || null
@@ -69,33 +94,40 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         email: true,
         phone: true,
         role: true,
+        roles: true,
         createdAt: true,
       },
     })
 
-    if (body.role === "TAILOR" || body.role === "CUTTER") {
+    if (nextRoles.includes("TAILOR") || nextRoles.includes("CUTTER")) {
       await db.tailorProfile.upsert({
         where: { userId: id },
         create: {
           userId: id,
-          bio: body.role === "CUTTER" ? "Master cutter" : "Atelier specialist tailor",
-          specializations: body.role === "CUTTER" ? "Pattern & Cutting" : "Custom Stitching",
+          bio: nextRoles.includes("CUTTER") && !nextRoles.includes("TAILOR") ? "Master cutter" : "Atelier specialist tailor",
+          specializations: nextRoles.includes("CUTTER") && !nextRoles.includes("TAILOR") ? "Pattern & Cutting" : "Custom Stitching",
           isActive: true,
         },
         update: {},
       })
     }
 
-    if (body.role) {
+    if (incomingRoles || body.role) {
       emitToUser(id, "permissions:updated", { scope: "user", userId: id })
     }
 
+    const normalizedUpdated = {
+      ...updated,
+      roles: normalizeUserRoles(updated.role, updated.roles),
+    }
+
     if (!passwordToSet) {
-      return NextResponse.json(updated)
+      return NextResponse.json(normalizedUpdated)
     }
 
     const siteUrl = resolveSiteUrl(request)
     const loginUrl = `${siteUrl}/login`
+    const appDownloadUrl = `${siteUrl}/api/app-release/download`
     const encodedCreds = Buffer.from(JSON.stringify({ e: updated.email, p: passwordToSet }), "utf8").toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
 
@@ -108,6 +140,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             defaultPassword: passwordToSet,
             loginUrl,
             embeddedLoginUrl,
+            roles: normalizedUpdated.roles,
+            appDownloadUrl,
           })
         : Promise.resolve({
             sent: false,
@@ -130,7 +164,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     ])
 
     return NextResponse.json({
-      ...updated,
+      ...normalizedUpdated,
       defaultPassword: passwordToSet,
       loginUrl,
       embeddedLoginUrl,

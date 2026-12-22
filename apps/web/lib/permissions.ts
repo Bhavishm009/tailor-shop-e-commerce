@@ -1,5 +1,5 @@
 import { db } from "@/lib/db"
-import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
 
 export type PermissionAction = "view" | "add" | "edit" | "delete"
 
@@ -277,14 +277,42 @@ export async function checkPermission(
 
 export async function getEffectivePermissionsForUser(
   userId: string,
-  role: AppRole,
+  roleOrRoles: AppRole | AppRole[],
 ): Promise<Record<string, PermissionFlags>> {
-  const [rolePerms, overrides] = await Promise.all([
-    getPermissionsForRole(role, "GLOBAL"),
+  const userRecord = await db.user
+    .findUnique({
+      where: { id: userId },
+      select: { role: true, roles: true },
+    })
+    .catch(() => null)
+
+  const inputRoles = Array.isArray(roleOrRoles) ? roleOrRoles : [roleOrRoles]
+  const resolvedRoles = userRecord
+    ? normalizeUserRoles(userRecord.role, userRecord.roles)
+    : normalizeUserRoles(inputRoles[0], inputRoles)
+
+  const [rolePermsList, overrides] = await Promise.all([
+    Promise.all(resolvedRoles.map((r) => getPermissionsForRole(r, "GLOBAL"))),
     db.userPermission.findMany({ where: { userId } }),
   ])
 
-  const merged: Record<string, PermissionFlags> = { ...rolePerms }
+  const merged: Record<string, PermissionFlags> = {}
+  for (const rolePerms of rolePermsList) {
+    for (const [key, flags] of Object.entries(rolePerms)) {
+      const prev = merged[key]
+      if (!prev) {
+        merged[key] = { ...flags }
+      } else {
+        merged[key] = {
+          canView: prev.canView || flags.canView,
+          canAdd: prev.canAdd || flags.canAdd,
+          canEdit: prev.canEdit || flags.canEdit,
+          canDelete: prev.canDelete || flags.canDelete,
+        }
+      }
+    }
+  }
+
   for (const item of overrides) {
     merged[item.moduleKey] = {
       canView: item.canView,
@@ -298,11 +326,11 @@ export async function getEffectivePermissionsForUser(
 
 export async function checkUserPermission(
   userId: string,
-  role: AppRole,
+  roleOrRoles: AppRole | AppRole[],
   moduleKey: string,
   action: PermissionAction,
 ): Promise<boolean> {
-  const perms = await getEffectivePermissionsForUser(userId, role)
+  const perms = await getEffectivePermissionsForUser(userId, roleOrRoles)
   const mod = perms[moduleKey]
   if (!mod) return false
   if (action === "view") return mod.canView

@@ -3,8 +3,10 @@ import { db } from "@/lib/db"
 import { requireAuth } from "@/lib/api-auth"
 import { emitToUser } from "@/lib/realtime-server"
 import { createOrderNotification } from "@/lib/notifications"
+import { normalizeUserRoles } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 
-async function getAccessibleOrder(orderId: string, userId: string, role: string) {
+async function getAccessibleOrder(orderId: string, userId: string, roles: string[]) {
   const order = await db.stitchingOrder.findUnique({
     where: { id: orderId },
     include: {
@@ -19,11 +21,12 @@ async function getAccessibleOrder(orderId: string, userId: string, role: string)
   if (!order) return null
 
   const assignedTailorId = order.assignment?.tailorId || null
+  const isStaff = roles.includes("ADMIN") || roles.includes("MANAGER") || roles.includes("CUSTOMER_CARE")
   const canAccess =
-    role === "ADMIN" ||
-    role === "CUSTOMER_CARE" ||
-    (role === "CUSTOMER" && order.customerId === userId) ||
-    (role === "TAILOR" && assignedTailorId === userId)
+    isStaff ||
+    order.customerId === userId ||
+    assignedTailorId === userId ||
+    order.cutterId === userId
 
   if (!canAccess) return null
 
@@ -36,7 +39,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (response || !session) return response
 
     const { id: orderId } = await params
-    const order = await getAccessibleOrder(orderId, session.user.id, session.user.role)
+    const roles = normalizeUserRoles(session.user.role, session.user.roles)
+    const order = await getAccessibleOrder(orderId, session.user.id, roles)
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
@@ -99,7 +103,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (response || !session) return response
 
     const { id: orderId } = await params
-    const order = await getAccessibleOrder(orderId, session.user.id, session.user.role)
+    const roles = normalizeUserRoles(session.user.role, session.user.roles)
+    const order = await getAccessibleOrder(orderId, session.user.id, roles)
     if (!order) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
@@ -116,10 +121,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     }
 
     const messageType = body.type === "COMPLAINT" ? "COMPLAINT" : "TEXT"
-    if (messageType === "COMPLAINT" && session.user.role !== "CUSTOMER") {
+    const isOrderCustomer = order.customerId === session.user.id
+    const isStaff = roles.includes("ADMIN") || roles.includes("MANAGER") || roles.includes("CUSTOMER_CARE")
+    if (messageType === "COMPLAINT" && !isOrderCustomer) {
       return NextResponse.json({ error: "Only customer can raise complaint" }, { status: 403 })
     }
-    if (session.user.role === "CUSTOMER" && order.status !== "DELIVERED") {
+    if (isOrderCustomer && !isStaff && order.status !== "DELIVERED") {
       return NextResponse.json(
         { error: "Customer chat is available only after order is delivered." },
         { status: 400 },
@@ -191,7 +198,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const recipients = new Set<string>()
     if (order.customerId !== session.user.id) recipients.add(order.customerId)
     if (order.assignment?.tailorId && order.assignment.tailorId !== session.user.id) recipients.add(order.assignment.tailorId)
-    const admins = await db.user.findMany({ where: { role: "ADMIN" }, select: { id: true } })
+    const admins = await db.user.findMany({ where: roleWhere("ADMIN"), select: { id: true } })
     for (const admin of admins) {
       if (admin.id !== session.user.id) recipients.add(admin.id)
     }

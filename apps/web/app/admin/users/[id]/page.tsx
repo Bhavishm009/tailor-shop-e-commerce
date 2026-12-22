@@ -12,15 +12,19 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { ContactActions } from "@/components/contact-actions"
 import { SearchableSelect } from "@/components/ui/searchable-select"
-import { ChevronLeft } from "lucide-react"
+import { ChevronLeft, Scissors } from "lucide-react"
 import { formatDisplayDate } from "@/lib/date-format"
+import { ALL_ROLES, normalizeUserRoles, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { Spinner } from "@/components/ui/spinner"
+import { toast } from "sonner"
 
 type UserDetail = {
   id: string
   name: string
   email: string
   phone?: string | null
-  role: "ADMIN" | "TAILOR" | "CUSTOMER"
+  role: AppRole
+  roles?: AppRole[]
   status: "active" | "inactive"
   dateOfBirth?: string | null
   createdAt: string
@@ -103,6 +107,8 @@ export default function AdminUserDetailPage() {
   const [error, setError] = useState("")
   const [success, setSuccess] = useState("")
   const [savingMeasurement, setSavingMeasurement] = useState(false)
+  const [selectedRoles, setSelectedRoles] = useState<AppRole[]>([])
+  const [savingRoles, setSavingRoles] = useState(false)
   const [services, setServices] = useState<StitchingServiceOption[]>([])
   const [measurementForm, setMeasurementForm] = useState(createMeasurementForm)
   const selectedService = services.find((service) => service.key === measurementForm.serviceKey)
@@ -117,8 +123,9 @@ export default function AdminUserDetailPage() {
     [services],
   )
 
+  const userRoles = normalizeUserRoles(user?.role, user?.roles)
   const canAddMeasurement =
-    user?.role === "CUSTOMER" &&
+    Boolean(user) &&
     measurementForm.name.trim().length > 0 &&
     Boolean(measurementForm.serviceKey) &&
     !savingMeasurement
@@ -138,6 +145,7 @@ export default function AdminUserDetailPage() {
         return
       }
       setUser(data)
+      setSelectedRoles(normalizeUserRoles(data.role, data.roles))
     } finally {
       setLoading(false)
     }
@@ -164,8 +172,32 @@ export default function AdminUserDetailPage() {
   const latestOrders = useMemo(() => user?.orders.slice(0, 5) || [], [user?.orders])
   const latestCustomOrders = useMemo(() => user?.stitchingOrders.slice(0, 5) || [], [user?.stitchingOrders])
 
+  const saveUserRoles = async () => {
+    if (!user || selectedRoles.length === 0) {
+      toast.error("Select at least one role.")
+      return
+    }
+    setSavingRoles(true)
+    try {
+      const response = await fetch(`/api/admin/users/${user.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ roles: selectedRoles, role: selectedRoles[0] }),
+      })
+      const payload = (await response.json().catch(() => ({}))) as { error?: string }
+      if (!response.ok) {
+        toast.error(payload.error || "Failed to update roles.")
+        return
+      }
+      toast.success("User roles updated.")
+      await loadUser()
+    } finally {
+      setSavingRoles(false)
+    }
+  }
+
   const addVerifiedMeasurement = async () => {
-    if (!user || user.role !== "CUSTOMER") return
+    if (!user) return
     setSavingMeasurement(true)
     setError("")
     setSuccess("")
@@ -190,10 +222,12 @@ export default function AdminUserDetailPage() {
       })
       const data = (await response.json().catch(() => ({ error: "Failed to add measurement." }))) as { error?: string }
       if (!response.ok) {
-        setError(data.error || "Failed to add measurement.")
+        const msg = data.error || "Failed to add measurement."
+        setError(msg)
+        toast.error(msg)
         return
       }
-      setSuccess("Verified measurement added successfully.")
+      toast.success("Verified measurement added successfully.")
       setMeasurementForm(createMeasurementForm())
       await loadUser()
     } finally {
@@ -233,11 +267,17 @@ export default function AdminUserDetailPage() {
 
   return (
     <div className="space-y-6 p-4 md:p-8">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" asChild>
           <Link href="/admin/users">
             <ChevronLeft className="mr-2 h-4 w-4" />
             Back to Users
+          </Link>
+        </Button>
+        <Button asChild size="sm">
+          <Link href={`/admin/custom-orders/create?customerId=${user.id}`}>
+            <Scissors className="mr-1.5 h-4 w-4" />
+            Book Custom Order
           </Link>
         </Button>
       </div>
@@ -250,9 +290,49 @@ export default function AdminUserDetailPage() {
             <h1 className="text-2xl font-bold md:text-3xl">{user.name}</h1>
             <p className="mt-1 text-sm text-muted-foreground">{user.email}</p>
           </div>
-          <div className="flex items-center gap-2">
-            <Badge variant="outline">{user.role}</Badge>
+          <div className="flex flex-wrap items-center gap-2">
+            {userRoles.map((r) => (
+              <Badge key={r} variant={r === user.role ? "default" : "outline"}>
+                {ROLE_LABELS[r] ?? r}
+              </Badge>
+            ))}
             <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
+          </div>
+        </div>
+        <div className="space-y-2 rounded-md border bg-muted/20 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs font-medium text-muted-foreground">Assigned Roles (Multi-select)</p>
+            <Button type="button" size="sm" onClick={() => void saveUserRoles()} disabled={savingRoles}>
+              {savingRoles ? <><Spinner className="mr-1.5 h-3.5 w-3.5" />Saving...</> : "Save Roles"}
+            </Button>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {ALL_ROLES.map((r) => {
+              const selected = selectedRoles.includes(r)
+              return (
+                <button
+                  key={r}
+                  type="button"
+                  onClick={() =>
+                    setSelectedRoles((prev) => {
+                      const exists = prev.includes(r)
+                      if (exists && prev.length === 1) {
+                        toast.error("Select at least one role.")
+                        return prev
+                      }
+                      return exists ? prev.filter((x) => x !== r) : [...prev, r]
+                    })
+                  }
+                  className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
+                    selected
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {ROLE_LABELS[r]}
+                </button>
+              )
+            })}
           </div>
         </div>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -320,7 +400,7 @@ export default function AdminUserDetailPage() {
 
       <Card className="space-y-4 p-5">
         <h2 className="text-lg font-semibold">Measurements</h2>
-        {user.role === "CUSTOMER" ? (
+        {user ? (
           <div className="space-y-3 rounded-md border p-3">
             <p className="text-sm font-medium">Add Verified Measurement</p>
             <div className="space-y-1">
@@ -390,7 +470,7 @@ export default function AdminUserDetailPage() {
             </div>
             <div className="flex justify-end">
               <Button type="button" onClick={addVerifiedMeasurement} disabled={!canAddMeasurement}>
-                {savingMeasurement ? "Saving..." : "Add Verified Measurement"}
+                {savingMeasurement ? <><Spinner className="mr-2" />Saving...</> : "Add Verified Measurement"}
               </Button>
             </div>
           </div>

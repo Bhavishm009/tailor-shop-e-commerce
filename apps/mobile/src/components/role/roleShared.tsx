@@ -4,8 +4,17 @@ import { ChevronLeft, Plus, Search } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
 
+export type PendingOrderCustomer = {
+  id: string
+  name: string
+  email?: string
+  phone?: string | null
+  measurementId?: string
+}
+
 export type RolePanelContext = {
   role: string
+  roles: string[]
   userId: string
   can: (moduleKey: string, action: "view" | "add" | "edit" | "delete") => boolean
   authFetch: (path: string, init?: RequestInit) => Promise<Response>
@@ -14,6 +23,13 @@ export type RolePanelContext = {
   setCache: <T>(key: string, value: T) => void
   refreshTick: number
   registerBackHandler?: (fn: (() => boolean) | null) => void
+  showToast?: (message: string, tone?: "success" | "error" | "info") => void
+  pendingAction?: "add_customer" | "create_order" | null
+  clearPendingAction?: () => void
+  pendingOrderCustomer?: PendingOrderCustomer | null
+  onBookOrderForCustomer?: (customer: PendingOrderCustomer) => void
+  onClearPendingOrderCustomer?: () => void
+  onNavigateSection?: (key: string) => void
 }
 
 export function RoleSubPageHeader({

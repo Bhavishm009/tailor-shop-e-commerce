@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server"
 import { requireAuth } from "@/lib/api-auth"
 import { getEffectivePermissionsForUser } from "@/lib/permissions"
-import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
+import { db } from "@/lib/db"
 
 export async function GET() {
   try {
@@ -13,10 +14,21 @@ export async function GET() {
       return NextResponse.json({ error: "Invalid role session. Please sign in again." }, { status: 401 })
     }
 
-    const permissions = await getEffectivePermissionsForUser(session.user.id, role)
+    const freshUser = await db.user
+      .findUnique({
+        where: { id: session.user.id },
+        select: { role: true, roles: true },
+      })
+      .catch(() => null)
+    const userRoles = freshUser
+      ? normalizeUserRoles(freshUser.role, freshUser.roles)
+      : normalizeUserRoles(role, (session.user as { roles?: AppRole[] }).roles)
+
+    const permissions = await getEffectivePermissionsForUser(session.user.id, userRoles)
     return NextResponse.json(
       {
-        role: session.user.role,
+        role: freshUser?.role || session.user.role,
+        roles: userRoles,
         userId: session.user.id,
         permissions,
       },

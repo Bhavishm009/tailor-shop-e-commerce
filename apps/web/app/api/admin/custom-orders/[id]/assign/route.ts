@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { notifyOrderLifecycle } from "@/lib/order-notifications"
+import { normalizeUserRoles } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 
 function parseSpecializations(specializations: string | null | undefined) {
   if (!specializations) return []
@@ -59,7 +61,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (!selectedTailorId) {
       const eligibleTailors = await db.user.findMany({
         where: {
-          role: { in: ["TAILOR", "CUTTER"] },
+          ...roleWhere(["TAILOR", "CUTTER"]),
           tailorProfile: {
             is: {
               isActive: true,
@@ -112,11 +114,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       include: { tailorProfile: true },
     })
 
-    if (!tailor || (tailor.role !== "TAILOR" && tailor.role !== "CUTTER")) {
+    const tailorRoles = tailor ? normalizeUserRoles(tailor.role, tailor.roles) : []
+    const isTailor = tailorRoles.includes("TAILOR")
+    const isCutter = tailorRoles.includes("CUTTER")
+    if (!tailor || (!isTailor && !isCutter)) {
       return NextResponse.json({ error: "Tailor or Cutter not found" }, { status: 404 })
     }
 
-    const payoutRate = tailor.role === "CUTTER" ? (service.cutterRate || service.tailorRate) : service.tailorRate
+    const effectiveCraftRole = isCutter && !isTailor ? "CUTTER" : "TAILOR"
+    const payoutRate = effectiveCraftRole === "CUTTER" ? (service.cutterRate || service.tailorRate) : service.tailorRate
 
     const updated = await db.$transaction(async (tx) => {
       const updatedOrder = await tx.stitchingOrder.update({
@@ -153,7 +159,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const siteUrl = new URL(request.url).origin
     const notifyResult = await notifyOrderLifecycle({
       type: "CUSTOM_ORDER_ASSIGNED",
-      title: `Order ${orderCode} assigned to ${tailor.role === "CUTTER" ? "Cutter" : "Tailor"}`,
+      title: `Order ${orderCode} assigned to ${effectiveCraftRole === "CUTTER" ? "Cutter" : "Tailor"}`,
       message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} has been assigned to ${tailor.name}.`,
       targetUserIds: [tailor.id, order.customerId],
       includeStaff: true,

@@ -13,7 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { DatePicker } from "@/components/ui/date-picker"
-import { BUSINESS_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, BUSINESS_ROLES, normalizeUserRoles, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import { usePermissions } from "@/hooks/use-permissions"
 import { formatDisplayDate } from "@/lib/date-format"
 import { toast } from "sonner"
@@ -49,6 +49,7 @@ type StaffUser = {
   email: string
   phone?: string | null
   role: AppRole
+  roles?: AppRole[]
   createdAt: string
 }
 
@@ -92,9 +93,10 @@ export default function AdminRolesPage() {
   const [formName, setFormName] = useState("")
   const [formEmail, setFormEmail] = useState("")
   const [formPhone, setFormPhone] = useState("")
-  const [formRole, setFormRole] = useState<AppRole>("TAILOR")
+  const [formRoles, setFormRoles] = useState<AppRole[]>(["TAILOR"])
   const [formPassword, setFormPassword] = useState("")
   const [saving, setSaving] = useState(false)
+  const [actingId, setActingId] = useState<string | null>(null)
   const [generatingPassword, setGeneratingPassword] = useState(false)
 
   const [credentialsModal, setCredentialsModal] = useState<CredentialsModalData | null>(null)
@@ -122,16 +124,17 @@ export default function AdminRolesPage() {
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
 
     return users.filter((u) => {
+      const userRoles = normalizeUserRoles(u.role, u.roles)
       if (q) {
         const match =
           u.name.toLowerCase().includes(q) ||
           u.email.toLowerCase().includes(q) ||
           (u.phone || "").toLowerCase().includes(q) ||
-          ROLE_LABELS[u.role].toLowerCase().includes(q)
+          userRoles.some((r) => ROLE_LABELS[r].toLowerCase().includes(q) || r.toLowerCase().includes(q))
         if (!match) return false
       }
 
-      if (selectedRoles.length > 0 && !selectedRoles.includes(u.role)) {
+      if (selectedRoles.length > 0 && !selectedRoles.some((r) => userRoles.includes(r))) {
         return false
       }
 
@@ -183,7 +186,7 @@ export default function AdminRolesPage() {
     setFormName("")
     setFormEmail("")
     setFormPhone("")
-    setFormRole("TAILOR")
+    setFormRoles(["TAILOR"])
     setFormPassword("")
     setSheetOpen(true)
   }
@@ -193,9 +196,20 @@ export default function AdminRolesPage() {
     setFormName(user.name)
     setFormEmail(user.email)
     setFormPhone(user.phone || "")
-    setFormRole(user.role)
+    setFormRoles(normalizeUserRoles(user.role, user.roles))
     setFormPassword("")
     setSheetOpen(true)
+  }
+
+  const toggleFormRole = (role: AppRole) => {
+    setFormRoles((prev) => {
+      const exists = prev.includes(role)
+      if (exists && prev.length === 1) {
+        toast.error("Select at least one role.")
+        return prev
+      }
+      return exists ? prev.filter((r) => r !== role) : [...prev, role]
+    })
   }
 
   const handleCredentialsResponse = (
@@ -241,12 +255,25 @@ export default function AdminRolesPage() {
         whatsappSender: payload.whatsappSender || "9970538195",
       })
       setCopiedCreds(false)
+      if (targetWhatsappUrl && !payload.whatsappSent) {
+        toast.success("Account ready — send login credentials on WhatsApp.", {
+          duration: 10000,
+          action: {
+            label: "Send on WhatsApp",
+            onClick: () => window.open(targetWhatsappUrl, "_blank", "noopener,noreferrer"),
+          },
+        })
+      }
     }
   }
 
   const handleSave = async () => {
     if (!formName.trim() || !formEmail.trim()) {
       toast.error("Name and email are required.")
+      return
+    }
+    if (!formRoles.some((r) => BUSINESS_ROLES.includes(r))) {
+      toast.error("Select at least one business role.")
       return
     }
     if (formPassword.trim() && formPassword.trim().length < 6) {
@@ -264,6 +291,7 @@ export default function AdminRolesPage() {
     try {
       const url = editingId ? `/api/admin/roles/${editingId}` : "/api/admin/roles"
       const method = editingId ? "PATCH" : "POST"
+      const primaryBizRole = formRoles.find((r) => BUSINESS_ROLES.includes(r)) || "TAILOR"
       const res = await fetch(url, {
         method,
         headers: { "Content-Type": "application/json" },
@@ -271,7 +299,8 @@ export default function AdminRolesPage() {
           name: formName.trim(),
           email: formEmail.trim(),
           phone: formPhone.trim(),
-          role: formRole,
+          role: primaryBizRole,
+          roles: formRoles,
           ...(formPassword.trim() ? { password: formPassword.trim() } : {}),
         }),
       })
@@ -313,6 +342,7 @@ export default function AdminRolesPage() {
       targetUser.phone && typeof window !== "undefined" ? window.open("about:blank", "_blank") : null
 
     setGeneratingPassword(true)
+    setActingId(targetUser.id)
     try {
       const res = await fetch(`/api/admin/roles/${targetUser.id}`, {
         method: "PATCH",
@@ -345,29 +375,38 @@ export default function AdminRolesPage() {
         waWindow.close()
       }
       setGeneratingPassword(false)
+      setActingId(null)
     }
   }
 
   const handleDelete = async (id: string) => {
-    const res = await fetch(`/api/admin/roles/${id}`, { method: "DELETE" })
-    const payload = (await res.json().catch(() => ({}))) as { error?: string }
-    if (!res.ok) {
-      toast.error(payload.error || "Failed to delete business user.")
-      return
+    setActingId(id)
+    try {
+      const res = await fetch(`/api/admin/roles/${id}`, { method: "DELETE" })
+      const payload = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        toast.error(payload.error || "Failed to delete business user.")
+        return
+      }
+      toast.success("Business user deleted.")
+      setSelectedRowIds((prev) => prev.filter((item) => item !== id))
+      await loadUsers()
+    } finally {
+      setActingId(null)
     }
-    toast.success("Business user deleted.")
-    setSelectedRowIds((prev) => prev.filter((item) => item !== id))
-    await loadUsers()
   }
 
   const handleBulkDelete = async () => {
     if (selectedRowIds.length === 0) return
     setBulkDeleting(true)
     try {
-      await Promise.all(
+      const results = await Promise.allSettled(
         selectedRowIds.map((id) => fetch(`/api/admin/roles/${id}`, { method: "DELETE" })),
       )
-      toast.success("Selected business users deleted.")
+      const okCount = results.filter((r) => r.status === "fulfilled" && r.value.ok).length
+      const failCount = selectedRowIds.length - okCount
+      if (okCount > 0) toast.success(`${okCount} business user(s) deleted.`)
+      if (failCount > 0) toast.error(`${failCount} business user(s) failed to delete.`)
       setSelectedRowIds([])
       await loadUsers()
     } finally {
@@ -486,7 +525,7 @@ export default function AdminRolesPage() {
             <p className="text-sm font-medium">Selected: {selectedRowIds.length}</p>
             <div className="flex flex-wrap items-center gap-2">
               <Button type="button" size="sm" variant="destructive" onClick={handleBulkDelete} disabled={bulkDeleting}>
-                {bulkDeleting ? "Deleting..." : "Delete Selected"}
+                {bulkDeleting ? <><Spinner className="mr-2 h-3.5 w-3.5" />Deleting...</> : "Delete Selected"}
               </Button>
               <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedRowIds([])}>
                 Clear Selection
@@ -563,13 +602,20 @@ export default function AdminRolesPage() {
                       <TableCell>{user.email}</TableCell>
                       <TableCell>{user.phone || "-"}</TableCell>
                       <TableCell>
-                        <Badge variant="secondary">{ROLE_LABELS[user.role]}</Badge>
+                        <div className="flex flex-wrap gap-1">
+                          {normalizeUserRoles(user.role, user.roles).map((r) => (
+                            <Badge key={r} variant={r === user.role ? "default" : "secondary"}>
+                              {ROLE_LABELS[r] ?? r}
+                            </Badge>
+                          ))}
+                        </div>
                       </TableCell>
                       <TableCell className="whitespace-nowrap">{formatDisplayDate(user.createdAt)}</TableCell>
                       {canEdit || canDelete ? (
                         <TableCell>
                           <div className="flex justify-end">
                             <RowActionsMenu
+                              loading={actingId === user.id}
                               items={[
                                 ...(canEdit ? [{ label: "Edit", onSelect: () => openEditSheet(user) }] : []),
                                 ...(canEdit
@@ -690,21 +736,31 @@ export default function AdminRolesPage() {
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="biz-role">
-                Role <span className="text-destructive">*</span>
+              <Label>
+                Assigned Roles (Multi-select) <span className="text-destructive">*</span>
               </Label>
-              <select
-                id="biz-role"
-                value={formRole}
-                onChange={(e) => setFormRole(e.target.value as AppRole)}
-                className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-              >
-                {BUSINESS_ROLES.map((role) => (
-                  <option key={role} value={role}>
-                    {ROLE_LABELS[role]}
-                  </option>
-                ))}
-              </select>
+              <p className="text-xs text-muted-foreground">
+                Select one or more roles for this user (at least one business role is required).
+              </p>
+              <div className="flex flex-wrap gap-2 rounded-md border p-2.5">
+                {ALL_ROLES.map((role) => {
+                  const selected = formRoles.includes(role)
+                  return (
+                    <button
+                      key={role}
+                      type="button"
+                      onClick={() => toggleFormRole(role)}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        selected
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {ROLE_LABELS[role]}
+                    </button>
+                  )
+                })}
+              </div>
             </div>
 
             <div className="space-y-1.5">
@@ -839,10 +895,11 @@ export default function AdminRolesPage() {
             {credentialsModal?.whatsappUrl ? (
               <Button
                 type="button"
+                className="bg-[#25D366] text-white hover:bg-[#1ebe5d]"
                 onClick={() => window.open(credentialsModal.whatsappUrl, "_blank", "noopener,noreferrer")}
               >
                 <MessageCircle className="mr-2 h-4 w-4" />
-                Send via WhatsApp
+                Send Credentials on WhatsApp
               </Button>
             ) : null}
           </DialogFooter>

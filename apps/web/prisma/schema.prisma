@@ -138,7 +138,8 @@ model User {
   email        String   @unique
   name         String
   password     String
-  role         UserRole @default(CUSTOMER)
+  role         UserRole   @default(CUSTOMER)
+  roles        UserRole[] @default([])
   profileImage String?
   phone              String?
   dateOfBirth        DateTime?

@@ -1,4 +1,6 @@
 import { db } from "@/lib/db"
+import { normalizeUserRoles } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 
 export type StaffPayoutMeta = {
   method: string
@@ -132,7 +134,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
   const [staffUsers, assignments, cutterOrders, services, allStaffPayments] = await Promise.all([
     db.user.findMany({
       where: {
-        role: { in: ["TAILOR", "CUTTER"] },
+        ...roleWhere(["TAILOR", "CUTTER"]),
         ...(filterUserId ? { id: filterUserId } : {}),
       },
       include: {
@@ -146,7 +148,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
       where: filterUserId ? { tailorId: filterUserId } : undefined,
       include: {
         tailor: {
-          select: { id: true, name: true, email: true, phone: true, role: true },
+          select: { id: true, name: true, email: true, phone: true, role: true, roles: true },
         },
         stitchingOrder: {
           select: {
@@ -209,12 +211,13 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
   >()
 
   for (const u of staffUsers) {
+    const roles = normalizeUserRoles(u.role, u.roles)
     staffById.set(u.id, {
       id: u.id,
       name: u.name,
       email: u.email,
       phone: u.phone,
-      role: u.role === "CUTTER" ? "CUTTER" : "TAILOR",
+      role: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "CUTTER" : "TAILOR",
       specializations: u.tailorProfile?.specializations || "",
     })
   }

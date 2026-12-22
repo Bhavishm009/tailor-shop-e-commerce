@@ -164,48 +164,75 @@ export const MODULE_LABELS: Record<string, string> = {
   slip_tailor: "Tailor Slip",
 }
 
+export function normalizeMobileRoles(
+  primaryRole?: string | null,
+  roles?: Array<string | null | undefined> | null,
+): AppRole[] {
+  const set = new Set<AppRole>()
+  if (Array.isArray(roles)) {
+    for (const r of roles) {
+      if (r && ALL_ROLES_LIST.includes(r as AppRole)) {
+        set.add(r as AppRole)
+      }
+    }
+  }
+  if (primaryRole && ALL_ROLES_LIST.includes(primaryRole as AppRole)) {
+    set.add(primaryRole as AppRole)
+  }
+  if (set.size === 0) set.add("CUSTOMER")
+  return ALL_ROLES_LIST.filter((r) => set.has(r))
+}
+
 export function getResolvedRoleNavItems(
   role: AppRole,
   permissions: PermissionMap,
   can: (moduleKey: string, action?: PermissionAction) => boolean,
+  roles?: AppRole[] | null,
 ): MobileRoleNavItem[] {
-  const baseItems = ROLE_NAV_ITEMS[role] || ROLE_NAV_ITEMS.CUSTOMER
-  if (role === "CUSTOMER") return baseItems
+  const activeRoles = normalizeMobileRoles(role, roles)
+  if (activeRoles.length === 1 && activeRoles[0] === "CUSTOMER") {
+    return ROLE_NAV_ITEMS.CUSTOMER
+  }
 
   const permKeys = Object.keys(permissions)
-  if (permKeys.length === 0) return baseItems
-
   const merged: MobileRoleNavItem[] = []
   const seenKeys = new Set<RoleNavKey>()
+  const isAdmin = activeRoles.includes("ADMIN")
 
-  for (const item of baseItems) {
-    const allowed =
-      item.key === "dashboard" ||
-      !item.permissionModule ||
-      (role === "ADMIN" && item.permissionModule === "roles_permissions") ||
-      can(item.permissionModule, "view")
-    if (allowed && !seenKeys.has(item.key)) {
-      seenKeys.add(item.key)
-      merged.push(item)
+  for (const r of activeRoles) {
+    const items = ROLE_NAV_ITEMS[r] || []
+    for (const item of items) {
+      const allowed =
+        permKeys.length === 0 ||
+        item.key === "dashboard" ||
+        !item.permissionModule ||
+        (isAdmin && item.permissionModule === "roles_permissions") ||
+        can(item.permissionModule, "view")
+      if (allowed && !seenKeys.has(item.key)) {
+        seenKeys.add(item.key)
+        merged.push(item)
+      }
     }
   }
 
-  for (const extra of ADMIN_AND_MANAGER_ITEMS) {
-    if (seenKeys.has(extra.key)) continue
-    const allowed =
-      extra.key === "dashboard" ||
-      !extra.permissionModule ||
-      (role === "ADMIN" && extra.permissionModule === "roles_permissions") ||
-      can(extra.permissionModule, "view")
-    if (allowed) {
-      seenKeys.add(extra.key)
-      merged.push(extra)
+  if (permKeys.length > 0) {
+    for (const extra of ADMIN_AND_MANAGER_ITEMS) {
+      if (seenKeys.has(extra.key)) continue
+      const allowed =
+        extra.key === "dashboard" ||
+        !extra.permissionModule ||
+        (isAdmin && extra.permissionModule === "roles_permissions") ||
+        can(extra.permissionModule, "view")
+      if (allowed) {
+        seenKeys.add(extra.key)
+        merged.push(extra)
+      }
     }
-  }
 
-  if (can("complaints", "view") && !seenKeys.has("complaints")) {
-    seenKeys.add("complaints")
-    merged.push({ key: "complaints", label: "Complaints & Returns", permissionModule: "complaints" })
+    if (can("complaints", "view") && !seenKeys.has("complaints")) {
+      seenKeys.add("complaints")
+      merged.push({ key: "complaints", label: "Complaints & Returns", permissionModule: "complaints" })
+    }
   }
 
   return merged

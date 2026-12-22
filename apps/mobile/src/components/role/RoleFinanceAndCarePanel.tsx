@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native"
 import { Bell, ChevronRight, DollarSign, History, MessageSquare, Palette, Send } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
+import { type MobileWhatsAppLink, promptWhatsAppShare } from "../../utils/whatsapp"
 import { AnimatedPressable } from "../Motion"
 import { UnderlineInput } from "../UnderlineInput"
 import { formatDisplayDateTime } from "../../utils/dateFormat"
@@ -354,12 +355,25 @@ export function RoleFinanceAndCarePanel({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     })
-    const json = (await res.json()) as { error?: string }
+    const json = (await res.json()) as {
+      error?: string
+      paidAmount?: number
+      whatsappLinks?: MobileWhatsAppLink[]
+    }
     if (!res.ok) {
       Alert.alert("Payout Failed", json.error || "Could not record payout.")
       return
     }
-    Alert.alert("Paid", `Rs. ${amt} (${payMethod}) payout recorded.`)
+    ctx.showToast?.(`Rs. ${json.paidAmount || amt} (${payMethod}) payout recorded.`, "success")
+    const waItem = json.whatsappLinks?.[0]
+    promptWhatsAppShare({
+      title: "Payout Recorded",
+      message: `Rs. ${json.paidAmount || amt} (${payMethod}) paid.${waItem ? `\nSend payout receipt to ${waItem.recipientName || waItem.role || "staff"} on WhatsApp?` : ""}`,
+      whatsappMobileUrl: waItem?.whatsappMobileUrl,
+      whatsappUrl: waItem?.whatsappUrl,
+      primaryLabel: "Send Receipt on WhatsApp",
+      secondaryLabel: "Done",
+    })
     setPayRef("")
     setPayNote("")
     setActivePayout(null)

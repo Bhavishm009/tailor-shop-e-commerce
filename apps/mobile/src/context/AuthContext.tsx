@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import * as SecureStore from "expo-secure-store"
 import * as LocalAuthentication from "expo-local-authentication"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import type { AppRole, PermissionAction, PermissionMap } from "../config/roles"
+import { ROLE_LABELS, normalizeMobileRoles, type AppRole, type PermissionAction, type PermissionMap } from "../config/roles"
 import { useMobileTheme } from "./ThemeContext"
 
 const TOKEN_STORE_KEY = "tailorhub_mobile_token"
@@ -16,7 +16,9 @@ export type MobileUser = {
   email: string
   name: string
   role: AppRole
+  roles?: AppRole[]
   roleLabel: string
+  roleLabels?: string[]
   dashboardRoute: string
   phone?: string | null
   profileImage?: string | null
@@ -177,7 +179,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return
     }
     if (!res.ok) return
-    const data = (await res.json()) as { permissions?: PermissionMap }
+    const data = (await res.json()) as { role?: AppRole; roles?: AppRole[]; permissions?: PermissionMap }
+    if (Array.isArray(data.roles) && data.roles.length > 0) {
+      const nextRoles = normalizeMobileRoles(data.role || user?.role, data.roles)
+      const nextLabel = nextRoles.map((r) => ROLE_LABELS[r] || r).join(" • ")
+      setUser((prev) => {
+        if (!prev) return prev
+        const same = JSON.stringify(prev.roles || [prev.role]) === JSON.stringify(nextRoles)
+        if (same) return prev
+        const updated: MobileUser = {
+          ...prev,
+          role: data.role || prev.role,
+          roles: nextRoles,
+          roleLabel: nextLabel,
+          roleLabels: nextRoles.map((r) => ROLE_LABELS[r] || r),
+        }
+        void AsyncStorage.setItem(USER_STORE_KEY, JSON.stringify(updated))
+        return updated
+      })
+    }
     if (data.permissions) {
       const nextJson = JSON.stringify(data.permissions)
       if (nextJson !== permsJsonRef.current) {

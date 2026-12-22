@@ -3,6 +3,7 @@ import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { resolveMeasurementType } from "@/lib/measurement-presets"
+import { buildCustomOrderWhatsAppLinks } from "@/lib/whatsapp"
 import type { ClothType } from "@prisma/client"
 
 const CLOTH_TYPES: ClothType[] = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"]
@@ -102,10 +103,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Customer ID is required." }, { status: 400 })
     }
 
-    // Verify customer exists
+    // Verify customer user exists (supports multi-role customers)
     const customer = await db.user.findUnique({
-      where: { id: body.customerId, role: "CUSTOMER" },
-      select: { id: true, name: true, email: true }
+      where: { id: body.customerId },
+      select: { id: true, name: true, email: true, phone: true }
     })
 
     if (!customer) {
@@ -277,10 +278,21 @@ export async function POST(request: NextRequest) {
       console.error("[admin/custom-orders/create/notify]", notifyError)
     }
 
+    const siteOrigin = new URL(request.url).origin
+    const customerWa = buildCustomOrderWhatsAppLinks({
+      toPhone: body.contactPhone || customer.phone,
+      customerName: body.contactName || customer.name,
+      orderCodes: createdOrders.map((o) => `ST-${o.id.slice(-6).toUpperCase()}`),
+      services: Array.from(new Set(createdOrders.map((o) => o.stitchingService))),
+      totalAmount: createdOrders.reduce((sum, o) => sum + o.price, 0),
+      orderUrl: `${siteOrigin}/customer/orders`,
+    })
+
     return NextResponse.json({
       count: createdOrders.length,
       orderIds: createdOrders.map((item) => item.id),
       orders: createdOrders,
+      whatsappLinks: customerWa ? [customerWa] : [],
     }, { status: 201 })
   } catch (error) {
     console.error("[admin/custom-orders/create]", error)

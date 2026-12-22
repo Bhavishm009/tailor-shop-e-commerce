@@ -2,6 +2,7 @@ import { db } from "@/lib/db"
 import { createOrderNotification } from "@/lib/notifications"
 import { sendOrderUpdateEmail } from "@/lib/email"
 import { buildOrderWhatsAppLinks } from "@/lib/whatsapp"
+import { roleWhere } from "@/lib/role-queries"
 
 export async function notifyOrderLifecycle(params: {
   type: string
@@ -14,7 +15,7 @@ export async function notifyOrderLifecycle(params: {
 }) {
   const staffUsers = params.includeStaff
     ? await db.user.findMany({
-        where: { role: { in: ["ADMIN", "MANAGER", "CUSTOMER_CARE"] } },
+        where: roleWhere(["ADMIN", "MANAGER", "CUSTOMER_CARE"]),
         select: { id: true },
       })
     : []

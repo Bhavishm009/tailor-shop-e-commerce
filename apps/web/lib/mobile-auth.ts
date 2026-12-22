@@ -5,6 +5,7 @@ export type MobileTokenPayload = {
   email: string
   name: string
   role: AppRole
+  roles?: AppRole[]
   tenantId: string | null
   image: string | null
   exp: number

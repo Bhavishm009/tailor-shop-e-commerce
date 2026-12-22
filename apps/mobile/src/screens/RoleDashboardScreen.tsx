@@ -41,6 +41,7 @@ import {
   Store,
   Sun,
   User,
+  UserPlus,
   Users,
   Wallet,
   X,
@@ -48,6 +49,7 @@ import {
 import {
   getResolvedRoleNavItems,
   MODULE_LABELS,
+  normalizeMobileRoles,
   ROLE_WORKSPACE_TITLES,
   type RoleNavKey,
 } from "../config/roles"
@@ -60,7 +62,7 @@ import { RoleOrdersPanel } from "../components/role/RoleOrdersPanel"
 import { RoleCatalogAndContentPanel } from "../components/role/RoleCatalogAndContentPanel"
 import { RolePeopleAndPermissionsPanel } from "../components/role/RolePeopleAndPermissionsPanel"
 import { RoleFinanceAndCarePanel } from "../components/role/RoleFinanceAndCarePanel"
-import type { RolePanelContext } from "../components/role/roleShared"
+import type { PendingOrderCustomer, RolePanelContext } from "../components/role/roleShared"
 
 type MetricCard = {
   label: string
@@ -137,6 +139,16 @@ export function RoleDashboardScreen({
   const [activeNavKey, setActiveNavKey] = useState<RoleNavKey>("dashboard")
   const [chatTargetOrderId, setChatTargetOrderId] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
+  const [pendingAction, setPendingAction] = useState<"add_customer" | "create_order" | null>(null)
+  const [pendingOrderCustomer, setPendingOrderCustomer] = useState<PendingOrderCustomer | null>(null)
+  const [toastState, setToastState] = useState<{ message: string; tone: "success" | "error" | "info" } | null>(null)
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  const showToast = useCallback((message: string, tone: "success" | "error" | "info" = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
+    setToastState({ message, tone })
+    toastTimerRef.current = setTimeout(() => setToastState(null), 3200)
+  }, [])
 
   const sectionCacheRef = useRef<Record<string, unknown>>({})
   const overviewLoadedRef = useRef(false)
@@ -234,10 +246,15 @@ export function RoleDashboardScreen({
     return () => sub.remove()
   }, [activeNavKey, closeDrawer, drawerMounted, profileSheetOpen])
 
+  const userRoles = useMemo(
+    () => (user ? normalizeMobileRoles(user.role, user.roles) : []),
+    [user],
+  )
+
   const visibleNavItems = useMemo(() => {
     if (!user) return []
-    return getResolvedRoleNavItems(user.role, permissions, can)
-  }, [can, permissions, user])
+    return getResolvedRoleNavItems(user.role, permissions, can, userRoles)
+  }, [can, permissions, user, userRoles])
 
   const activeNav = useMemo(
     () => visibleNavItems.find((item) => item.key === activeNavKey) || visibleNavItems[0],
@@ -252,7 +269,7 @@ export function RoleDashboardScreen({
     try {
       const nextMetrics: MetricCard[] = []
       let nextTrend: TrendPoint[] = []
-      if (user.role === "ADMIN" || user.role === "MANAGER" || can("dashboard", "view")) {
+      if (userRoles.includes("ADMIN") || userRoles.includes("MANAGER") || can("dashboard", "view")) {
         const dashRes = await authFetch("/api/admin/dashboard")
         if (dashRes.ok) {
           const data = (await dashRes.json()) as {
@@ -363,9 +380,19 @@ export function RoleDashboardScreen({
     setActiveNavKey("chats")
   }, [])
 
+  const clearPendingAction = useCallback(() => setPendingAction(null), [])
+  const onBookOrderForCustomer = useCallback((customer: PendingOrderCustomer) => {
+    setPendingOrderCustomer(customer)
+    setPendingAction("create_order")
+    setActiveNavKey("custom_orders")
+  }, [])
+  const onClearPendingOrderCustomer = useCallback(() => setPendingOrderCustomer(null), [])
+  const onNavigateSection = useCallback((key: string) => setActiveNavKey(key as RoleNavKey), [])
+
   const panelCtx = useMemo<RolePanelContext>(
     () => ({
       role: user?.role || "CUSTOMER",
+      roles: userRoles,
       userId: user?.id || "",
       can,
       authFetch,
@@ -374,8 +401,33 @@ export function RoleDashboardScreen({
       setCache,
       refreshTick,
       registerBackHandler: registerPanelBackHandler,
+      showToast,
+      pendingAction,
+      clearPendingAction,
+      pendingOrderCustomer,
+      onBookOrderForCustomer,
+      onClearPendingOrderCustomer,
+      onNavigateSection,
     }),
-    [authFetch, can, getCache, handleOpenChatOrder, refreshTick, registerPanelBackHandler, setCache, user?.id, user?.role],
+    [
+      authFetch,
+      can,
+      clearPendingAction,
+      getCache,
+      handleOpenChatOrder,
+      onBookOrderForCustomer,
+      onClearPendingOrderCustomer,
+      onNavigateSection,
+      pendingAction,
+      pendingOrderCustomer,
+      refreshTick,
+      registerPanelBackHandler,
+      setCache,
+      showToast,
+      user?.id,
+      user?.role,
+      userRoles,
+    ],
   )
 
   if (!user) return null
@@ -482,7 +534,7 @@ export function RoleDashboardScreen({
     ) {
       return <RoleCatalogAndContentPanel section={key} ctx={panelCtx} />
     }
-    if (key === "users" || key === "roles" || (key === "permissions" && user.role === "ADMIN")) {
+    if (key === "users" || key === "roles" || (key === "permissions" && userRoles.includes("ADMIN"))) {
       return <RolePeopleAndPermissionsPanel section={key} ctx={panelCtx} />
     }
     if (key === "permissions") {
@@ -494,7 +546,7 @@ export function RoleDashboardScreen({
       key === "tailor_accounts" ||
       key === "earnings" ||
       key === "notifications" ||
-      (key === "settings" && user.role === "ADMIN")
+      (key === "settings" && userRoles.includes("ADMIN"))
     ) {
       return (
         <View style={{ gap: 14 }}>
@@ -585,12 +637,37 @@ export function RoleDashboardScreen({
           </Text>
 
           <View style={styles.actionRow}>
+            {can("users", "add") ? (
+              <AnimatedPressable
+                onPress={() => {
+                  setPendingAction("add_customer")
+                  setActiveNavKey("users")
+                }}
+                style={[styles.actionBtn, { flex: 1, backgroundColor: tokens.primary, borderColor: tokens.primary, borderRadius: tokens.radius }]}
+              >
+                <UserPlus size={14} color={tokens.primaryForeground} />
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>Add Customer</Text>
+              </AnimatedPressable>
+            ) : null}
+            {can("custom_orders", "add") ? (
+              <AnimatedPressable
+                onPress={() => {
+                  setPendingOrderCustomer(null)
+                  setPendingAction("create_order")
+                  setActiveNavKey("custom_orders")
+                }}
+                style={[styles.actionBtn, { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
+              >
+                <Scissors size={14} color={tokens.foreground} />
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Book Order</Text>
+              </AnimatedPressable>
+            ) : null}
             <AnimatedPressable
               onPress={onViewStorefront}
-              style={[styles.actionBtn, { flex: 1, borderColor: tokens.border, backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
+              style={[styles.actionBtn, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}
             >
               <Store size={14} color={tokens.foreground} />
-              <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Preview Storefront</Text>
+              <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>Store</Text>
             </AnimatedPressable>
           </View>
         </View>
@@ -722,6 +799,34 @@ export function RoleDashboardScreen({
           </FadeSlideView>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {toastState ? (
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: 62,
+            left: 14,
+            right: 14,
+            zIndex: 60,
+            borderRadius: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            backgroundColor:
+              toastState.tone === "error" ? "#DC2626" : toastState.tone === "success" ? "#16A34A" : tokens.primary,
+            shadowColor: "#000",
+            shadowOpacity: 0.2,
+            shadowRadius: 8,
+            elevation: 6,
+            flexDirection: "row",
+            alignItems: "center",
+            gap: 8,
+          }}
+        >
+          <Check size={15} color="#FFFFFF" />
+          <Text style={{ color: "#FFFFFF", fontSize: 13, fontWeight: "700", flex: 1 }}>{toastState.message}</Text>
+        </View>
+      ) : null}
 
       {/* Consistent Staff Bottom Quick Bar */}
       <View

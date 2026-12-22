@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
+import { roleWhere } from "@/lib/role-queries"
 
 function parseSpecializations(specializations: string | null | undefined) {
   if (!specializations) return []
@@ -26,7 +27,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
     const tailors = await db.user.findMany({
       where: {
-        role: "TAILOR",
+        ...roleWhere("TAILOR"),
         tailorProfile: {
           is: {
             isActive: true,

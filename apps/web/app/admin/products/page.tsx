@@ -8,8 +8,8 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -81,9 +81,7 @@ export default function AdminProductsPage() {
   const [products, setProducts] = useState<Product[]>([])
   const [loading, setLoading] = useState(true)
   const [deletingId, setDeletingId] = useState<string | null>(null)
-
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
@@ -104,14 +102,14 @@ export default function AdminProductsPage() {
       const response = await fetch("/api/products?all=1", { cache: "no-store" })
       if (!response.ok) {
         setProducts([])
-        setError("Failed to load products.")
+        toast.error("Failed to load products.")
         return
       }
       const data = (await response.json()) as Product[]
       setProducts(data)
     } catch {
       setProducts([])
-      setError("Failed to load products.")
+      toast.error("Failed to load products.")
     } finally {
       setLoading(false)
     }
@@ -225,49 +223,49 @@ export default function AdminProductsPage() {
   }
 
   const onDeleteProduct = async (productId: string) => {
-    setError("")
-    setSuccess("")
     setDeletingId(productId)
+    setActingId(productId)
 
     try {
       const response = await fetch(`/api/products/${productId}`, { method: "DELETE" })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to delete product." }))
-        setError(data.error || "Failed to delete product.")
+        toast.error(data.error || "Failed to delete product.")
         return
       }
 
-      setSuccess("Product deleted successfully.")
+      toast.success("Product deleted successfully.")
       await loadProducts()
     } finally {
       setDeletingId(null)
+      setActingId(null)
     }
   }
 
   const onToggleStatus = async (product: Product) => {
-    setError("")
-    setSuccess("")
+    setActingId(product.id)
+    try {
+      const response = await fetch(`/api/products/${product.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !product.isActive }),
+      })
 
-    const response = await fetch(`/api/products/${product.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !product.isActive }),
-    })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({ error: "Failed to update status." }))
+        toast.error(data.error || "Failed to update status.")
+        return
+      }
 
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({ error: "Failed to update status." }))
-      setError(data.error || "Failed to update status.")
-      return
+      toast.success(product.isActive ? "Product set to inactive." : "Product set to active.")
+      await loadProducts()
+    } finally {
+      setActingId(null)
     }
-
-    setSuccess(product.isActive ? "Product set to inactive." : "Product set to active.")
-    await loadProducts()
   }
 
   const onBulkToggleStatus = async (isActive: boolean) => {
     if (selectedRowIds.length === 0) return
-    setError("")
-    setSuccess("")
     setBulkActionLoading(isActive ? "activate" : "deactivate")
 
     try {
@@ -288,10 +286,10 @@ export default function AdminProductsPage() {
       const failedCount = selectedIds.length - successCount
 
       if (successCount > 0) {
-        setSuccess(`${successCount} product(s) updated.`)
+        toast.success(`${successCount} product(s) updated.`)
       }
       if (failedCount > 0) {
-        setError(`${failedCount} product(s) failed to update.`)
+        toast.error(`${failedCount} product(s) failed to update.`)
       }
 
       setSelectedRowIds([])
@@ -303,8 +301,6 @@ export default function AdminProductsPage() {
 
   const onBulkDelete = async () => {
     if (selectedRowIds.length === 0) return
-    setError("")
-    setSuccess("")
     setBulkActionLoading("delete")
 
     try {
@@ -319,10 +315,10 @@ export default function AdminProductsPage() {
       const failedCount = selectedIds.length - successCount
 
       if (successCount > 0) {
-        setSuccess(`${successCount} product(s) deleted.`)
+        toast.success(`${successCount} product(s) deleted.`)
       }
       if (failedCount > 0) {
-        setError(`${failedCount} product(s) failed to delete.`)
+        toast.error(`${failedCount} product(s) failed to delete.`)
       }
 
       setSelectedRowIds([])
@@ -360,8 +356,6 @@ export default function AdminProductsPage() {
           </Button>
         ) : null}
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -604,6 +598,7 @@ export default function AdminProductsPage() {
                         <TableCell>
                           <div className="flex items-center justify-end">
                           <RowActionsMenu
+                            loading={actingId === product.id}
                             items={[
                               ...(canEdit
                                 ? [

@@ -9,7 +9,7 @@ import { verifyAndConsumeLoginOtp } from "@/lib/otp-store"
 import { generateSystemPasswordHash, verifyPassword } from "@/lib/auth-utils"
 import { consumePasskeyLoginToken } from "@/lib/passkey-login-store"
 import { getAuthSecret } from "@/lib/auth-secret"
-import { ALL_ROLES, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
 
 export const authOptions: NextAuthOptions = {
   secret: getAuthSecret() || undefined,
@@ -43,6 +43,7 @@ export const authOptions: NextAuthOptions = {
             name: user.name || email.split("@")[0],
             password: hashedPassword,
             role: "CUSTOMER",
+            roles: ["CUSTOMER"],
             profileImage: user.image || null,
           },
         })
@@ -57,6 +58,7 @@ export const authOptions: NextAuthOptions = {
 
       ;(user as any).id = existing.id
       ;(user as any).role = existing.role
+      ;(user as any).roles = normalizeUserRoles(existing.role, existing.roles)
       ;(user as any).tenantId = existing.tenantId || null
       return true
     },
@@ -64,17 +66,22 @@ export const authOptions: NextAuthOptions = {
       if (user) {
         token.id = user.id
         token.role = (user as any).role
+        token.roles = normalizeUserRoles((user as any).role, (user as any).roles)
         token.tenantId = (user as any).tenantId ?? null
         token.tenantName = (user as any).tenantName ?? null
         token.picture = (user as any).image || null
       }
 
-      if ((!token.id || !token.role || !ALL_ROLES.includes(token.role as AppRole)) && token.email) {
+      if (
+        (!token.id || !token.role || !Array.isArray(token.roles) || token.roles.length === 0 || !ALL_ROLES.includes(token.role as AppRole)) &&
+        token.email
+      ) {
         const existing = await db.user.findUnique({
           where: { email: token.email.trim().toLowerCase() },
           select: {
             id: true,
             role: true,
+            roles: true,
             tenantId: true,
             profileImage: true,
             tenant: { select: { name: true } },
@@ -83,6 +90,7 @@ export const authOptions: NextAuthOptions = {
         if (existing) {
           token.id = existing.id
           token.role = existing.role
+          token.roles = normalizeUserRoles(existing.role, existing.roles)
           token.tenantId = existing.tenantId || null
           token.tenantName = existing.tenant?.name || null
           token.picture = existing.profileImage || token.picture || null
@@ -95,6 +103,7 @@ export const authOptions: NextAuthOptions = {
       if (session.user) {
         session.user.id = token.id as string
         session.user.role = token.role as AppRole
+        session.user.roles = normalizeUserRoles(token.role as string, token.roles as string[] | undefined)
         session.user.tenantId = (token.tenantId as string | null | undefined) || null
         session.user.tenantName = (token.tenantName as string | null | undefined) || null
         session.user.image = (token.picture as string | null | undefined) || null
@@ -137,6 +146,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.profileImage,
           role: user.role,
+          roles: normalizeUserRoles(user.role, user.roles),
           tenantId: user.tenantId,
         }
       },
@@ -173,6 +183,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.profileImage,
           role: user.role,
+          roles: normalizeUserRoles(user.role, user.roles),
           tenantId: user.tenantId,
         }
       },
@@ -208,6 +219,7 @@ export const authOptions: NextAuthOptions = {
           email: user.email,
           image: user.profileImage,
           role: user.role,
+          roles: normalizeUserRoles(user.role, user.roles),
           tenantId: user.tenantId,
         }
       },

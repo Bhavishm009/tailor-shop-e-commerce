@@ -5,9 +5,10 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Skeleton } from "@/components/ui/skeleton"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
+import { Spinner } from "@/components/ui/spinner"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { usePermissions } from "@/hooks/use-permissions"
+import { toast } from "sonner"
 import { Plus } from "lucide-react"
 import {
   Dialog,
@@ -34,24 +35,24 @@ export default function ProductMastersPage() {
   const canEdit = can("products", "edit")
   const canDelete = can("products", "delete")
   const [items, setItems] = useState<MasterItem[]>([])
-  const [error, setError] = useState("")
   const [name, setName] = useState("")
   const [type, setType] = useState<ProductMasterType>("CATEGORY")
   const [parentId, setParentId] = useState("")
   const [loading, setLoading] = useState(true)
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const load = async () => {
     setLoading(true)
     try {
       const response = await fetch("/api/admin/product-masters?includeInactive=1", { cache: "no-store" })
       if (!response.ok) {
-        setError("Failed to load product masters.")
+        toast.error("Failed to load product masters.")
         return
       }
       const data = (await response.json()) as MasterItem[]
       setItems(data)
     } catch {
-      setError("Failed to load product masters.")
+      toast.error("Failed to load product masters.")
     } finally {
       setLoading(false)
     }
@@ -67,7 +68,6 @@ export default function ProductMastersPage() {
   const [addModalOpen, setAddModalOpen] = useState(false)
 
   const create = async () => {
-    setError("")
     setCreating(true)
     try {
       const response = await fetch("/api/admin/product-masters", {
@@ -75,11 +75,12 @@ export default function ProductMastersPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, type, parentId: type === "SUBCATEGORY" ? parentId || null : null }),
       })
-      const data = (await response.json()) as { error?: string }
+      const data = (await response.json().catch(() => ({}))) as { error?: string }
       if (!response.ok) {
-        setError(data.error || "Failed to create master.")
+        toast.error(data.error || "Failed to create master.")
         return
       }
+      toast.success(`Added ${name.trim()} (${type}).`)
       setName("")
       setParentId("")
       setAddModalOpen(false)
@@ -90,17 +91,39 @@ export default function ProductMastersPage() {
   }
 
   const toggleActive = async (item: MasterItem) => {
-    await fetch(`/api/admin/product-masters/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: !item.isActive }),
-    })
-    await load()
+    setActingId(item.id)
+    try {
+      const res = await fetch(`/api/admin/product-masters/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !item.isActive }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        toast.error(data.error || "Failed to update master status.")
+        return
+      }
+      toast.success(item.isActive ? `${item.name} disabled.` : `${item.name} enabled.`)
+      await load()
+    } finally {
+      setActingId(null)
+    }
   }
 
   const remove = async (id: string) => {
-    await fetch(`/api/admin/product-masters/${id}`, { method: "DELETE" })
-    await load()
+    setActingId(id)
+    try {
+      const res = await fetch(`/api/admin/product-masters/${id}`, { method: "DELETE" })
+      const data = (await res.json().catch(() => ({}))) as { error?: string }
+      if (!res.ok) {
+        toast.error(data.error || "Failed to delete master.")
+        return
+      }
+      toast.success("Master value deleted.")
+      await load()
+    } finally {
+      setActingId(null)
+    }
   }
 
   return (
@@ -114,7 +137,6 @@ export default function ProductMastersPage() {
           </Button>
         ) : null}
       </div>
-      <FeedbackToasts error={error} />
 
       <Dialog open={addModalOpen} onOpenChange={setAddModalOpen}>
         <DialogContent className="sm:max-w-lg">
@@ -164,7 +186,7 @@ export default function ProductMastersPage() {
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setAddModalOpen(false)}>Cancel</Button>
               <Button type="submit" disabled={creating || loading || !name.trim()}>
-                {creating ? "Adding..." : "Add"}
+                {creating ? <><Spinner className="mr-2 h-4 w-4" />Adding...</> : "Add"}
               </Button>
             </DialogFooter>
           </form>
@@ -205,6 +227,7 @@ export default function ProductMastersPage() {
                       <td className="py-2">
                         <div className="flex justify-end">
                           <RowActionsMenu
+                            loading={actingId === item.id}
                             items={[
                               ...(canEdit
                                 ? [

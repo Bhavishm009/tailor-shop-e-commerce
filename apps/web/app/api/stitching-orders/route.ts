@@ -4,6 +4,7 @@ import { requireRole } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { resolveMeasurementType } from "@/lib/measurement-presets"
 import { CLOTH_OPTIONS } from "@/lib/cloth-options"
+import { roleWhere } from "@/lib/role-queries"
 import type { ClothType } from "@prisma/client"
 
 const CLOTH_TYPES: ClothType[] = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"]
@@ -290,7 +291,7 @@ export async function POST(request: NextRequest) {
     }
 
     const admins = await db.user.findMany({
-      where: { role: "ADMIN" },
+      where: roleWhere("ADMIN"),
       select: { id: true },
     })
 

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
+import { roleWhere } from "@/lib/role-queries"
 
 export async function GET() {
   try {
@@ -8,9 +9,7 @@ export async function GET() {
     if (response) return response
 
     const tailors = await db.user.findMany({
-      where: {
-        role: "TAILOR",
-      },
+      where: roleWhere("TAILOR"),
       include: {
         tailorProfile: true,
       },

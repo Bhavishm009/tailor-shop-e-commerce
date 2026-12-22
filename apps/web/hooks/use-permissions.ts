@@ -41,7 +41,10 @@ export function usePermissions() {
   const { data: session, status } = useSession()
   const userId = session?.user?.id || ""
   const userRole = session?.user?.role || ""
-  const cacheKey = userId ? `${userId}:${userRole}:${session?.user?.tenantId || "GLOBAL"}` : ""
+  const userRolesKey = Array.isArray(session?.user?.roles) && session.user.roles.length > 0
+    ? session.user.roles.join(",")
+    : userRole
+  const cacheKey = userId ? `${userId}:${userRolesKey}:${session?.user?.tenantId || "GLOBAL"}` : ""
 
   const [permissions, setPermissions] = useState<Record<string, PermissionFlags>>(() => {
     if (!cacheKey) return {}
@@ -129,10 +132,17 @@ export function usePermissions() {
     // Event-driven Socket.IO listener: refreshes immediately when Admin changes a role or user permission
     let cancelled = false
     const onSocketPermUpdate = (payload?: { scope?: string; role?: string; userId?: string }) => {
+      const userRolesSet = new Set<string>(
+        Array.isArray(session?.user?.roles) && session.user.roles.length > 0
+          ? session.user.roles
+          : userRole
+            ? [userRole]
+            : [],
+      )
       const applies =
         !payload ||
         payload.scope === "all" ||
-        (payload.scope === "role" && (!payload.role || payload.role === userRole)) ||
+        (payload.scope === "role" && (!payload.role || userRolesSet.has(payload.role))) ||
         (payload.scope === "user" && payload.userId === userId)
 
       if (applies) {

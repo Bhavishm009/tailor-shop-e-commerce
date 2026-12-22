@@ -5,6 +5,8 @@ import { generateDefaultUserPassword, hashPassword } from "@/lib/auth-utils"
 import { sendUserCredentialsEmail } from "@/lib/email"
 import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
 import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
+import { ALL_ROLES, normalizeUserRoles, pickPrimaryRole, type AppRole } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 
 export async function GET(request: Request) {
   try {
@@ -14,10 +16,7 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url)
     const role = searchParams.get("role")
 
-    const whereClause: any = {}
-    if (role) {
-      whereClause.role = role
-    }
+    const whereClause = role && ALL_ROLES.includes(role as AppRole) ? roleWhere(role as AppRole) : {}
 
     const users = await db.user.findMany({
       where: whereClause,
@@ -34,16 +33,21 @@ export async function GET(request: Request) {
     })
 
     return NextResponse.json(
-      users.map((user) => ({
-        id: user.id,
-        name: user.name,
-        email: user.email,
-        phone: user.phone,
-        dateOfBirth: user.dateOfBirth,
-        role: user.role,
-        status: user.role === "TAILOR" ? (user.tailorProfile?.isActive ? "active" : "inactive") : "active",
-        createdAt: user.createdAt,
-      }))
+      users.map((user) => {
+        const roles = normalizeUserRoles(user.role, user.roles)
+        const hasCraftRole = roles.includes("TAILOR") || roles.includes("CUTTER")
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          phone: user.phone,
+          dateOfBirth: user.dateOfBirth,
+          role: user.role,
+          roles,
+          status: hasCraftRole ? (user.tailorProfile?.isActive ? "active" : "inactive") : "active",
+          createdAt: user.createdAt,
+        }
+      }),
     )
   } catch (error) {
     console.error("[admin/users/get]", error)
@@ -60,7 +64,8 @@ export async function POST(request: Request) {
       name?: string
       email?: string
       phone?: string
-      role?: "ADMIN" | "MANAGER" | "TAILOR" | "CUTTER" | "CUSTOMER" | "ACCOUNTANT" | "CUSTOMER_CARE"
+      role?: AppRole
+      roles?: AppRole[]
       dateOfBirth?: string
       address?: {
         street?: string
@@ -87,10 +92,10 @@ export async function POST(request: Request) {
     const name = body.name?.trim() || ""
     const email = body.email?.trim().toLowerCase() || ""
     const phone = body.phone?.trim() || ""
-    const validRoles = ["ADMIN", "MANAGER", "TAILOR", "CUTTER", "CUSTOMER", "ACCOUNTANT", "CUSTOMER_CARE"] as const
-    const role = validRoles.includes(body.role as (typeof validRoles)[number])
-      ? (body.role as (typeof validRoles)[number])
-      : "CUSTOMER"
+    const rawRoles = Array.isArray(body.roles) ? body.roles.filter((r) => ALL_ROLES.includes(r)) : []
+    const requestedSingleRole = body.role && ALL_ROLES.includes(body.role) ? body.role : undefined
+    const roles = normalizeUserRoles(requestedSingleRole || rawRoles[0] || "CUSTOMER", rawRoles)
+    const role = pickPrimaryRole(roles, requestedSingleRole)
 
     if (!name || !email || !phone) {
       return NextResponse.json({ error: "Name, email and phone are required" }, { status: 400 })
@@ -152,6 +157,7 @@ export async function POST(request: Request) {
           password: hashedPassword,
           phone: normalizeIndianPhone(phone),
           role,
+          roles,
           dateOfBirth: parsedDob,
           mustChangePassword: true,
         },
@@ -161,15 +167,18 @@ export async function POST(request: Request) {
           email: true,
           phone: true,
           role: true,
+          roles: true,
           dateOfBirth: true,
           createdAt: true,
         },
       })
 
-      if (createdUser.role === "TAILOR") {
+      if (roles.includes("TAILOR") || roles.includes("CUTTER")) {
         await tx.tailorProfile.create({
           data: {
             userId: createdUser.id,
+            bio: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "Master cutter" : "Atelier specialist tailor",
+            specializations: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "Pattern & Cutting" : "Custom Stitching",
           },
         })
       }
@@ -188,7 +197,7 @@ export async function POST(request: Request) {
         })
       }
 
-      if (createdUser.role === "CUSTOMER" && body.measurement?.name?.trim()) {
+      if ((roles.includes("CUSTOMER") || createdUser.role === "CUSTOMER") && body.measurement?.name?.trim()) {
         const measurementData = body.measurement.measurementData || {}
         const measurement = await tx.measurement.create({
           data: {
@@ -238,6 +247,8 @@ export async function POST(request: Request) {
     ).toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
 
+    const appDownloadUrl = `${siteUrl}/api/app-release/download`
+
     const [whatsappResult, emailSent] = await Promise.all([
       sendWhatsAppCredentialsMessage({
         toPhone: user.phone || phone,
@@ -246,6 +257,8 @@ export async function POST(request: Request) {
         defaultPassword,
         loginUrl,
         embeddedLoginUrl,
+        roles: user.roles,
+        appDownloadUrl,
       }),
       sendUserCredentialsEmail({
         to: user.email,

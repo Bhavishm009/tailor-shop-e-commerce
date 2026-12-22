@@ -13,6 +13,7 @@ export async function proxy(request: NextRequest) {
   })
 
   let role = token?.role as string | undefined
+  let roles = (token?.roles as string[] | undefined) || undefined
   let authenticated = Boolean(token)
 
   if (!authenticated && request.nextUrl.pathname.startsWith("/api/")) {
@@ -22,6 +23,7 @@ export async function proxy(request: NextRequest) {
       if (mobileUser) {
         authenticated = true
         role = mobileUser.role
+        roles = mobileUser.roles
       }
     }
   }
@@ -52,7 +54,7 @@ export async function proxy(request: NextRequest) {
 
   for (const check of checks) {
     if (pathname.startsWith(check.prefix)) {
-      if (!hasRoleAccess(role, check.required)) {
+      if (!hasRoleAccess(role, check.required, roles)) {
         if (pathname.startsWith("/api/")) {
           return NextResponse.json({ error: "Forbidden" }, { status: 403 })
         }

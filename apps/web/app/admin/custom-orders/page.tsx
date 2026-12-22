@@ -7,9 +7,10 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
+import { Spinner } from "@/components/ui/spinner"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -103,8 +104,8 @@ export default function CustomOrdersPage() {
   const canAssign = can("tailor_assignments", "edit")
   const [orders, setOrders] = useState<CustomOrder[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
+  const [assigning, setAssigning] = useState(false)
 
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"ALL" | CustomOrder["status"]>("ALL")
@@ -130,14 +131,14 @@ export default function CustomOrdersPage() {
       const response = await fetch("/api/admin/custom-orders", { cache: "no-store" })
       if (!response.ok) {
         setOrders([])
-        setError("Failed to load custom orders.")
+        toast.error("Failed to load custom orders.")
         return
       }
       const data = (await response.json()) as CustomOrder[]
       setOrders(data)
     } catch {
       setOrders([])
-      setError("Failed to load custom orders.")
+      toast.error("Failed to load custom orders.")
     } finally {
       setLoading(false)
     }
@@ -244,15 +245,13 @@ export default function CustomOrdersPage() {
   const runBulkStatusUpdate = async (status: CustomOrder["status"]) => {
     if (selectedRowIds.length === 0) return
     setBulkActionLoading(status)
-    setError("")
-    setSuccess("")
     try {
       const selected = orders.filter((order) => selectedRowIds.includes(order.id) && status !== "ASSIGNED")
       const results = await Promise.allSettled(selected.map((order) => updateOrderStatus(order, status)))
       const successCount = results.filter((result) => result.status === "fulfilled" && result.value).length
       const failedCount = selected.length - successCount
-      if (successCount > 0) setSuccess(`${successCount} custom order(s) updated.`)
-      if (failedCount > 0) setError(`${failedCount} custom order(s) failed.`)
+      if (successCount > 0) toast.success(`${successCount} custom order(s) updated.`)
+      if (failedCount > 0) toast.error(`${failedCount} custom order(s) failed.`)
       setSelectedRowIds([])
       await loadOrders()
     } finally {
@@ -270,7 +269,7 @@ export default function CustomOrdersPage() {
       const response = await fetch(`/api/admin/custom-orders/${orderId}/tailors`, { cache: "no-store" })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to load tailors." }))
-        setError(data.error || "Failed to load tailors.")
+        toast.error(data.error || "Failed to load tailors.")
         return
       }
       const data = (await response.json()) as EligibleTailor[]
@@ -283,23 +282,25 @@ export default function CustomOrdersPage() {
 
   const assignSelectedTailor = async () => {
     if (!assigningOrderId || !selectedTailorId) return
-    setError("")
-    setSuccess("")
+    setAssigning(true)
+    try {
+      const response = await fetch(`/api/admin/custom-orders/${assigningOrderId}/assign`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ tailorId: selectedTailorId }),
+      })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({ error: "Failed to assign tailor." }))
+        toast.error(data.error || "Failed to assign tailor.")
+        return
+      }
 
-    const response = await fetch(`/api/admin/custom-orders/${assigningOrderId}/assign`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ tailorId: selectedTailorId }),
-    })
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({ error: "Failed to assign tailor." }))
-      setError(data.error || "Failed to assign tailor.")
-      return
+      setAssignDialogOpen(false)
+      toast.success("Tailor assigned successfully.")
+      await loadOrders()
+    } finally {
+      setAssigning(false)
     }
-
-    setAssignDialogOpen(false)
-    setSuccess("Tailor assigned successfully.")
-    await loadOrders()
   }
 
   const clearFilters = () => {
@@ -333,8 +334,6 @@ export default function CustomOrdersPage() {
           ) : null}
         </div>
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -500,6 +499,7 @@ export default function CustomOrdersPage() {
                       <TableCell>
                         <div className="flex items-center justify-end">
                           <RowActionsMenu
+                            loading={actingId === order.id}
                             items={[
                               ...(canEdit
                                 ? getStatusOptionsForOrder(order).map((status) => ({
@@ -509,15 +509,18 @@ export default function CustomOrdersPage() {
                                         await openAssignDialog(order.id)
                                         return
                                       }
-                                      setError("")
-                                      setSuccess("")
-                                      const ok = await updateOrderStatus(order, status)
-                                      if (!ok) {
-                                        setError("Failed to update custom order status.")
-                                        return
+                                      setActingId(order.id)
+                                      try {
+                                        const ok = await updateOrderStatus(order, status)
+                                        if (!ok) {
+                                          toast.error("Failed to update custom order status.")
+                                          return
+                                        }
+                                        toast.success(`Order status updated to ${status}.`)
+                                        await loadOrders()
+                                      } finally {
+                                        setActingId(null)
                                       }
-                                      setSuccess("Custom order status updated.")
-                                      await loadOrders()
                                     },
                                     disabled: status === order.status,
                                   }))
@@ -626,8 +629,10 @@ export default function CustomOrdersPage() {
           )}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setAssignDialogOpen(false)}>Cancel</Button>
-            <Button type="button" onClick={assignSelectedTailor} disabled={!selectedTailorId || loadingTailors}>Assign</Button>
+            <Button type="button" variant="outline" onClick={() => setAssignDialogOpen(false)} disabled={assigning}>Cancel</Button>
+            <Button type="button" onClick={assignSelectedTailor} disabled={!selectedTailorId || loadingTailors || assigning}>
+              {assigning ? <><Spinner className="mr-2 h-4 w-4" />Assigning...</> : "Assign"}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

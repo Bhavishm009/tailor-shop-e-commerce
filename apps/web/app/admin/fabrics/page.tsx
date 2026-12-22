@@ -5,9 +5,9 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
@@ -62,8 +62,7 @@ export default function AdminFabricsPage() {
   const canDelete = can("fabrics", "delete")
   const [fabrics, setFabrics] = useState<FabricRecord[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
   const [search, setSearch] = useState("")
   const [panelOpen, setPanelOpen] = useState(false)
   const [form, setForm] = useState(initialForm)
@@ -75,14 +74,14 @@ export default function AdminFabricsPage() {
     try {
       const response = await fetch("/api/admin/fabrics", { cache: "no-store" })
       if (!response.ok) {
-        setError("Failed to load fabrics.")
+        toast.error("Failed to load fabrics.")
         setFabrics([])
         return
       }
       const data = (await response.json()) as FabricRecord[]
       setFabrics(data)
     } catch {
-      setError("Failed to load fabrics.")
+      toast.error("Failed to load fabrics.")
       setFabrics([])
     } finally {
       setLoading(false)
@@ -125,15 +124,16 @@ export default function AdminFabricsPage() {
 
   const handleUploadImage = async (file: File) => {
     if (!isValidImageFile(file)) {
-      setError("Image must be JPG/PNG/WebP/GIF and under 10MB.")
+      toast.error("Image must be JPG/PNG/WebP/GIF and under 10MB.")
       return
     }
     setUploadingImage(true)
     try {
       const uploaded = await uploadFile(file, "/tailorhub/fabrics")
       setForm((prev) => ({ ...prev, image: uploaded.url }))
+      toast.success("Fabric image uploaded.")
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Failed to upload image.")
+      toast.error(uploadError instanceof Error ? uploadError.message : "Failed to upload image.")
     } finally {
       setUploadingImage(false)
     }
@@ -141,8 +141,6 @@ export default function AdminFabricsPage() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    setError("")
-    setSuccess("")
     setSubmitting(true)
     try {
       const payload = {
@@ -163,10 +161,10 @@ export default function AdminFabricsPage() {
       })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to save fabric." }))
-        setError(data.error || "Failed to save fabric.")
+        toast.error(data.error || "Failed to save fabric.")
         return
       }
-      setSuccess(isEdit ? "Fabric updated." : "Fabric created.")
+      toast.success(isEdit ? "Fabric updated." : "Fabric created.")
       setPanelOpen(false)
       await loadFabrics()
     } finally {
@@ -175,15 +173,18 @@ export default function AdminFabricsPage() {
   }
 
   const onDelete = async (id: string) => {
-    setError("")
-    setSuccess("")
-    const response = await fetch(`/api/admin/fabrics/${id}`, { method: "DELETE" })
-    if (!response.ok) {
-      setError("Failed to delete fabric.")
-      return
+    setActingId(id)
+    try {
+      const response = await fetch(`/api/admin/fabrics/${id}`, { method: "DELETE" })
+      if (!response.ok) {
+        toast.error("Failed to delete fabric.")
+        return
+      }
+      toast.success("Fabric deleted.")
+      await loadFabrics()
+    } finally {
+      setActingId(null)
     }
-    setSuccess("Fabric deleted.")
-    await loadFabrics()
   }
 
   return (
@@ -192,8 +193,6 @@ export default function AdminFabricsPage() {
         <h1 className="text-2xl md:text-3xl font-bold">Fabric Rates</h1>
         {canAdd ? <Button onClick={openCreate}>Add Fabric</Button> : null}
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -249,6 +248,7 @@ export default function AdminFabricsPage() {
                     <TableCell>
                       <div className="flex justify-end">
                         <RowActionsMenu
+                          loading={actingId === item.id}
                           items={[
                             ...(canEdit ? [{ label: "Edit", onSelect: () => openEdit(item) }] : []),
                             ...(canDelete
@@ -352,8 +352,8 @@ export default function AdminFabricsPage() {
             </label>
             <SheetFooter className="px-0">
               <div className="flex w-full justify-end gap-3">
-                <Button type="button" variant="outline" onClick={() => setPanelOpen(false)}>Cancel</Button>
-                <Button type="submit" disabled={submitting}>{submitting ? "Saving..." : "Save Fabric"}</Button>
+                <Button type="button" variant="outline" onClick={() => setPanelOpen(false)} disabled={submitting}>Cancel</Button>
+                <Button type="submit" disabled={submitting}>{submitting ? <><Spinner className="mr-2" />Saving...</> : "Save Fabric"}</Button>
               </div>
             </SheetFooter>
           </form>

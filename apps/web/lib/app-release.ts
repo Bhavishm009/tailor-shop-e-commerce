@@ -1,6 +1,7 @@
 import fs from "fs"
 import path from "path"
 import { db } from "@/lib/db"
+import { broadcastSystemNotification } from "@/lib/broadcast-notification"
 
 export type AppReleaseInfo = {
   platform: string
@@ -22,6 +23,8 @@ const DEFAULT_ANDROID_RELEASE: AppReleaseInfo = {
   updatedAt: new Date().toISOString(),
 }
 
+let bootSyncPromise: Promise<void> | null = null
+
 export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
   try {
     const candidates = [
@@ -39,14 +42,109 @@ export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
   return null
 }
 
+export async function dispatchAppUpdateNotifications(release: {
+  versionName: string
+  versionCode: number
+  releaseNotes?: string | null
+}) {
+  const versionLink = `/api/app-release/download?v=${release.versionCode}`
+  try {
+    const alreadyDispatched = await db.notification.findFirst({
+      where: {
+        type: "APP_UPDATE",
+        link: versionLink,
+      },
+      select: { id: true },
+    })
+    if (alreadyDispatched) {
+      return { dispatched: false, notifiedCount: 0 }
+    }
+
+    const summary = await broadcastSystemNotification({
+      title: `TailorHub Android v${release.versionName} Available`,
+      message:
+        release.releaseNotes?.trim() ||
+        "A new TailorHub Android update is deployed. Open the app to auto-update.",
+      type: "APP_UPDATE",
+      link: versionLink,
+    })
+
+    return { dispatched: true, notifiedCount: summary.sent, ...summary }
+  } catch (err) {
+    console.error("[app-release/dispatch-notify]", err)
+    return { dispatched: false, notifiedCount: 0 }
+  }
+}
+
+export async function syncReleaseManifestAndNotify(): Promise<void> {
+  if (bootSyncPromise) return bootSyncPromise
+
+  bootSyncPromise = (async () => {
+    try {
+      const fileFallback = readJsonReleaseFallback()
+      const fileCode = Number(fileFallback?.versionCode || 0)
+      const fileName = String(fileFallback?.versionName || "").trim()
+
+      let activeRelease = await db.appRelease.findFirst({
+        where: { platform: "android", isActive: true },
+        orderBy: [{ versionCode: "desc" }, { createdAt: "desc" }],
+      })
+
+      if (fileCode > 0 && fileName && (!activeRelease || fileCode > activeRelease.versionCode)) {
+        const existingCode = await db.appRelease.findFirst({
+          where: { platform: "android", versionCode: fileCode },
+        })
+        if (existingCode) {
+          activeRelease = await db.appRelease.update({
+            where: { id: existingCode.id },
+            data: {
+              versionName: fileName,
+              apkUrl: String(fileFallback?.apkUrl || "/api/app-release/download"),
+              releaseNotes: String(fileFallback?.releaseNotes || ""),
+              isMandatory: Boolean(fileFallback?.isMandatory),
+              isActive: true,
+            },
+          })
+        } else {
+          activeRelease = await db.appRelease.create({
+            data: {
+              platform: "android",
+              versionName: fileName,
+              versionCode: fileCode,
+              apkUrl: String(fileFallback?.apkUrl || "/api/app-release/download"),
+              releaseNotes: String(fileFallback?.releaseNotes || ""),
+              isMandatory: Boolean(fileFallback?.isMandatory),
+              isActive: true,
+            },
+          })
+        }
+      }
+
+      if (activeRelease) {
+        await dispatchAppUpdateNotifications(activeRelease)
+      }
+    } catch (err) {
+      console.error("[app-release/sync]", err)
+    }
+  })()
+
+  return bootSyncPromise
+}
+
 export async function getLatestAppRelease(platform = "android"): Promise<AppReleaseInfo> {
   const fileFallback = readJsonReleaseFallback()
+  const fileCode = Number(fileFallback?.versionCode || 0)
+
+  if (platform === "android") {
+    void syncReleaseManifestAndNotify()
+  }
+
   try {
     const row = await db.appRelease.findFirst({
       where: { platform, isActive: true },
       orderBy: [{ versionCode: "desc" }, { createdAt: "desc" }],
     })
-    if (row) {
+    if (row && (!fileFallback || platform !== "android" || row.versionCode >= fileCode)) {
       return {
         platform: row.platform,
         versionName: row.versionName,

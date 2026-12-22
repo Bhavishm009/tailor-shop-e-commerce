@@ -5,7 +5,7 @@ import { verifyAndConsumeLoginOtp } from "@/lib/otp-store"
 import { getAuthSecret } from "@/lib/auth-secret"
 import { signMobileToken } from "@/lib/mobile-auth"
 import { getEffectivePermissionsForUser } from "@/lib/permissions"
-import { ALL_ROLES, getDashboardByRole, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, formatRolesLabel, getDashboardByRole, normalizeUserRoles, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 
 export async function POST(request: Request) {
   try {
@@ -31,6 +31,7 @@ export async function POST(request: Request) {
         name: true,
         password: true,
         role: true,
+        roles: true,
         phone: true,
         profileImage: true,
         tenantId: true,
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
     }
 
     const role = user.role as AppRole
+    const userRoles = normalizeUserRoles(user.role, user.roles)
     if (!ALL_ROLES.includes(role)) {
       return NextResponse.json({ error: "Account role is not active." }, { status: 403 })
     }
@@ -79,12 +81,13 @@ export async function POST(request: Request) {
           email: user.email,
           name: user.name,
           role,
+          roles: userRoles,
           tenantId: user.tenantId || null,
           image: user.profileImage || null,
         },
         secret,
       ),
-      getEffectivePermissionsForUser(user.id, role),
+      getEffectivePermissionsForUser(user.id, userRoles),
     ])
 
     return NextResponse.json({
@@ -94,7 +97,9 @@ export async function POST(request: Request) {
         email: user.email,
         name: user.name,
         role,
-        roleLabel: ROLE_LABELS[role] ?? role,
+        roles: userRoles,
+        roleLabel: formatRolesLabel(role, userRoles),
+        roleLabels: userRoles.map((r) => ROLE_LABELS[r] ?? r),
         dashboardRoute: getDashboardByRole(role),
         phone: user.phone,
         profileImage: user.profileImage,

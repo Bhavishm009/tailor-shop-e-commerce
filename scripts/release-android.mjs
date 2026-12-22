@@ -24,7 +24,7 @@ const builtApkPath = path.join(
 )
 
 const shouldBump = process.argv.includes("--bump")
-const shouldNotify = process.argv.includes("--notify") || shouldBump
+const shouldNotify = !process.argv.includes("--no-notify")
 const shouldPush = process.argv.includes("--push")
 const skipBuild = process.argv.includes("--skip-build")
 const targetArgIdx = process.argv.indexOf("--target")
@@ -120,14 +120,22 @@ async function publishReleaseToDatabase(meta) {
            VALUES ($1, 'android', $2, $3, $4, $5, $6, true, NOW(), NOW())`,
           [id, meta.versionName, meta.versionCode, meta.apkUrl, meta.releaseNotes, meta.isMandatory],
         )
-        if (shouldNotify) {
+      }
+      if (shouldNotify) {
+        const versionLink = `/api/app-release/download?v=${meta.versionCode}`
+        const alreadyNotified = await client.query(
+          `SELECT "id" FROM "Notification" WHERE "type" = 'APP_UPDATE' AND "link" = $1 LIMIT 1`,
+          [versionLink],
+        )
+        if (alreadyNotified.rows.length === 0) {
           await client.query(
             `INSERT INTO "Notification" ("id", "userId", "title", "message", "type", "link", "isRead", "createdAt")
-             SELECT concat('upd_', md5(random()::text || "id")), "id", $1, $2, 'APP_UPDATE', '/api/app-release/download', false, NOW()
+             SELECT concat('upd_', md5(random()::text || "id")), "id", $1, $2, 'APP_UPDATE', $3, false, NOW()
              FROM "User"`,
             [
               `TailorHub Android v${meta.versionName} Available`,
               meta.releaseNotes || "Open TailorHub Android to install the latest update.",
+              versionLink,
             ],
           )
         }

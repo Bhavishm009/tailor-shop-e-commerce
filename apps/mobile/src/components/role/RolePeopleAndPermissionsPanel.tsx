@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Check, CheckSquare, ChevronRight, Lock, Pencil, RotateCcw, Square, Trash2, X } from "lucide-react-native"
-import { ALL_ROLES_LIST, type AppRole, MODULE_LABELS, type PermissionFlags } from "../../config/roles"
+import { Check, CheckSquare, ChevronRight, Lock, MessageCircle, Pencil, RotateCcw, Scissors, Square, Trash2, X } from "lucide-react-native"
+import { ALL_ROLES_LIST, type AppRole, MODULE_LABELS, normalizeMobileRoles, type PermissionFlags, ROLE_LABELS } from "../../config/roles"
 import { useMobileTheme } from "../../context/ThemeContext"
+import { openWhatsAppUrl, promptWhatsAppShare } from "../../utils/whatsapp"
 import { AnimatedPressable } from "../Motion"
 import { ContactPickerButton } from "../ContactPickerButton"
 import { UnderlineInput } from "../UnderlineInput"
@@ -21,8 +22,25 @@ type StaffOrCustomer = {
   email: string
   phone?: string | null
   role: AppRole
+  roles?: AppRole[]
   status?: string
   createdAt?: string
+}
+
+type StitchingServiceField = {
+  key: string
+  label: string
+  unit?: string
+}
+
+type StitchingServiceChoice = {
+  id: string
+  key: string
+  name: string
+  category: string
+  customerPrice: number
+  measurementType?: string
+  measurementFields?: StitchingServiceField[]
 }
 
 type UserDetailPayload = StaffOrCustomer & {
@@ -89,9 +107,22 @@ export function RolePeopleAndPermissionsPanel({
   const [fEmail, setFEmail] = useState("")
   const [fPhone, setFPhone] = useState("")
   const [fPass, setFPass] = useState("")
-  const [fRole, setFRole] = useState<AppRole>("TAILOR")
+  const [fRoles, setFRoles] = useState<AppRole[]>(["TAILOR"])
   const [fActive, setFActive] = useState(true)
   const [savingForm, setSavingForm] = useState(false)
+
+  // Customer address & measurement options during Add Customer
+  const [fAddAddress, setFAddAddress] = useState(false)
+  const [fStreet, setFStreet] = useState("")
+  const [fCity, setFCity] = useState("")
+  const [fState, setFState] = useState("")
+  const [fPostal, setFPostal] = useState("")
+  const [fAddMeasurement, setFAddMeasurement] = useState(false)
+  const [services, setServices] = useState<StitchingServiceChoice[]>([])
+  const [fMeasServiceKey, setFMeasServiceKey] = useState("")
+  const [fMeasName, setFMeasName] = useState("")
+  const [fMeasNotes, setFMeasNotes] = useState("")
+  const [fMeasValues, setFMeasValues] = useState<Record<string, string>>({})
 
   // Permissions matrix
   const [permMatrix, setPermMatrix] = useState<Record<AppRole, Record<string, PermissionFlags>> | null>(null)
@@ -100,6 +131,8 @@ export function RolePeopleAndPermissionsPanel({
   const [savingPerms, setSavingPerms] = useState(false)
 
   const canAddStaff = section === "roles" && ctx.can("roles_permissions", "add")
+  const canAddCustomer = section === "users" && ctx.can("users", "add")
+  const canAddPerson = canAddStaff || canAddCustomer
   const canEditPerson = section === "roles" ? ctx.can("roles_permissions", "edit") : ctx.can("users", "edit")
   const canDeletePerson = ctx.can("users", "delete") || (section === "roles" && ctx.can("roles_permissions", "delete"))
   const canEditMatrix = ctx.can("roles_permissions", "edit")
@@ -142,7 +175,7 @@ export function RolePeopleAndPermissionsPanel({
         setPermMatrix(payload.matrix)
         return
       }
-      const endpoint = section === "users" ? "/api/admin/users" : "/api/admin/roles"
+      const endpoint = section === "users" ? "/api/admin/users?role=CUSTOMER" : "/api/admin/roles"
       const res = await ctx.authFetch(endpoint)
       if (!res.ok) {
         setRows([])
@@ -169,6 +202,50 @@ export function RolePeopleAndPermissionsPanel({
     void loadPeopleOrPerms(false)
   }, [loadPeopleOrPerms, section])
 
+  useEffect(() => {
+    if (section !== "users" || services.length > 0) return
+    void (async () => {
+      try {
+        const res = await ctx.authFetch("/api/stitching-services")
+        if (res.ok) {
+          const list = (await res.json()) as StitchingServiceChoice[]
+          if (Array.isArray(list)) setServices(list)
+        }
+      } catch {
+        // ignore service prefetch failure
+      }
+    })()
+  }, [ctx, section, services.length])
+
+  const openCreatePage = useCallback(() => {
+    if (!canAddPerson) return
+    setEditingId(null)
+    setFName("")
+    setFEmail("")
+    setFPhone("")
+    setFPass("")
+    setFRoles([section === "users" ? "CUSTOMER" : "TAILOR"])
+    setFActive(true)
+    setFAddAddress(false)
+    setFStreet("")
+    setFCity("")
+    setFState("")
+    setFPostal("")
+    setFAddMeasurement(false)
+    setFMeasServiceKey("")
+    setFMeasName("")
+    setFMeasNotes("")
+    setFMeasValues({})
+    setSubView("form")
+  }, [canAddPerson, section])
+
+  useEffect(() => {
+    if (section === "users" && ctx.pendingAction === "add_customer" && canAddCustomer) {
+      ctx.clearPendingAction?.()
+      openCreatePage()
+    }
+  }, [canAddCustomer, ctx, openCreatePage, section])
+
   const openPersonDetail = async (person: StaffOrCustomer) => {
     setSelected(person)
     setSubView("detail")
@@ -180,7 +257,8 @@ export function RolePeopleAndPermissionsPanel({
         const detail = (await res.json()) as UserDetailPayload
         setSelected(detail)
       }
-      if (person.role === "TAILOR" || person.role === "CUTTER") {
+      const pRoles = normalizeMobileRoles(person.role, person.roles)
+      if (pRoles.includes("TAILOR") || pRoles.includes("CUTTER")) {
         const sRes = await ctx.authFetch(`/api/admin/tailors/${person.id}/specializations`)
         if (sRes.ok) {
           const sData = (await sRes.json()) as { specializations?: string }
@@ -192,18 +270,6 @@ export function RolePeopleAndPermissionsPanel({
     }
   }
 
-  const openCreatePage = () => {
-    if (!canAddStaff) return
-    setEditingId(null)
-    setFName("")
-    setFEmail("")
-    setFPhone("")
-    setFPass("")
-    setFRole("TAILOR")
-    setFActive(true)
-    setSubView("form")
-  }
-
   const openEditPage = (person: UserDetailPayload) => {
     if (!canEditPerson) return
     setSelected(person)
@@ -212,18 +278,140 @@ export function RolePeopleAndPermissionsPanel({
     setFEmail(person.email || "")
     setFPhone(person.phone || "")
     setFPass("")
-    setFRole(person.role)
+    setFRoles(normalizeMobileRoles(person.role, person.roles))
     setFActive(person.tailorProfile?.isActive ?? person.status !== "inactive")
     setSubView("form")
   }
 
-  const handleSaveForm = async () => {
-    if (section === "roles" && (!fName.trim() || !fEmail.trim())) {
+  const toggleFormRole = (role: AppRole) => {
+    setFRoles((prev) => {
+      const exists = prev.includes(role)
+      if (exists && prev.length === 1) {
+        ctx.showToast?.("Select at least one role.", "error")
+        return prev
+      }
+      return exists ? prev.filter((r) => r !== role) : [...prev, role]
+    })
+  }
+
+  const handleSaveForm = async (afterCreateBookOrder = false) => {
+    if (fRoles.length === 0) {
+      Alert.alert("Required", "Select at least one role.")
+      return
+    }
+    if (!editingId && (!fName.trim() || !fEmail.trim())) {
       Alert.alert("Required", "Name and email are required.")
+      return
+    }
+    if (!editingId && section === "users" && !fPhone.trim()) {
+      Alert.alert("Required", "Valid 10-digit Indian mobile number is required for customers.")
+      return
+    }
+    if (section === "roles" && !fRoles.some((r) => BUSINESS_ROLE_CHOICES.includes(r))) {
+      Alert.alert("Required", "Select at least one business role.")
       return
     }
     setSavingForm(true)
     try {
+      if (!editingId && section === "users") {
+        const measurementData = Object.entries(fMeasValues).reduce<Record<string, number | string | null>>(
+          (acc, [k, v]) => {
+            if (!v.trim()) return acc
+            const num = Number(v)
+            acc[k] = Number.isFinite(num) ? num : v.trim()
+            return acc
+          },
+          {},
+        )
+        const selectedSvc = services.find((s) => s.key === fMeasServiceKey)
+        const primaryRole: AppRole = fRoles.includes("CUSTOMER") ? "CUSTOMER" : fRoles[0]
+        const res = await ctx.authFetch("/api/admin/users", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: fName.trim(),
+            email: fEmail.trim(),
+            phone: fPhone.trim(),
+            role: primaryRole,
+            roles: fRoles,
+            address:
+              fAddAddress && fStreet.trim() && fCity.trim() && fState.trim() && fPostal.trim()
+                ? {
+                    street: fStreet.trim(),
+                    city: fCity.trim(),
+                    state: fState.trim(),
+                    postalCode: fPostal.trim(),
+                    country: "India",
+                  }
+                : undefined,
+            measurement:
+              fAddMeasurement && fMeasName.trim()
+                ? {
+                    name: fMeasName.trim(),
+                    notes: fMeasNotes.trim() || undefined,
+                    serviceKey: fMeasServiceKey || undefined,
+                    measurementType: selectedSvc?.measurementType || undefined,
+                    measurementData,
+                  }
+                : undefined,
+          }),
+        })
+        const json = (await res.json().catch(() => ({}))) as {
+          id?: string
+          name?: string
+          email?: string
+          phone?: string | null
+          createdMeasurementId?: string | null
+          defaultPassword?: string
+          whatsappUrl?: string
+          whatsappMobileUrl?: string
+          whatsappSent?: boolean
+          error?: string
+        }
+        if (!res.ok || !json.id) {
+          const msg = json.error || "Could not create customer."
+          ctx.showToast?.(msg, "error")
+          Alert.alert("Create Failed", msg)
+          return
+        }
+        setEditingId(null)
+        setSelected(null)
+        setSubView("list")
+        await loadPeopleOrPerms(true)
+        const customerOrderTarget = {
+          id: json.id,
+          name: json.name || fName.trim(),
+          email: json.email || fEmail.trim(),
+          phone: json.phone || fPhone.trim(),
+          measurementId: json.createdMeasurementId || undefined,
+        }
+        if (afterCreateBookOrder && ctx.onBookOrderForCustomer) {
+          ctx.showToast?.("Customer created! Send login on WhatsApp or continue booking.", "success")
+          promptWhatsAppShare({
+            title: "Customer Created",
+            message: `${customerOrderTarget.name} is ready.${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\nSend login credentials on WhatsApp before booking?`,
+            whatsappMobileUrl: json.whatsappMobileUrl,
+            whatsappUrl: json.whatsappUrl,
+            primaryLabel: "Send WhatsApp & Book",
+            secondaryLabel: "Book Order Now",
+            onAfter: () => ctx.onBookOrderForCustomer?.(customerOrderTarget),
+            onError: (msg) => ctx.showToast?.(msg, "error"),
+          })
+        } else {
+          ctx.showToast?.(`Customer ${customerOrderTarget.name} created.`, "success")
+          promptWhatsAppShare({
+            title: "Customer Created — Share on WhatsApp",
+            message: `Name: ${customerOrderTarget.name}\nEmail: ${customerOrderTarget.email}${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\n\nSend login details via WhatsApp?`,
+            whatsappMobileUrl: json.whatsappMobileUrl,
+            whatsappUrl: json.whatsappUrl,
+            primaryLabel: "Send on WhatsApp",
+            secondaryLabel: "Done",
+            onError: (msg) => ctx.showToast?.(msg, "error"),
+          })
+        }
+        return
+      }
+
       if (!editingId) {
         const res = await ctx.authFetch("/api/admin/roles", {
           method: "POST",
@@ -232,16 +420,41 @@ export function RolePeopleAndPermissionsPanel({
             name: fName.trim(),
             email: fEmail.trim(),
             phone: fPhone.trim() || undefined,
-            role: fRole,
+            role: fRoles.find((r) => BUSINESS_ROLE_CHOICES.includes(r)) || fRoles[0],
+            roles: fRoles,
             password: fPass.trim() || undefined,
           }),
         })
-        const json = (await res.json().catch(() => ({}))) as { error?: string }
+        const json = (await res.json().catch(() => ({}))) as {
+          name?: string
+          email?: string
+          phone?: string | null
+          defaultPassword?: string
+          whatsappUrl?: string
+          whatsappMobileUrl?: string
+          error?: string
+        }
         if (!res.ok) {
-          Alert.alert("Create Failed", json.error || "Could not create business user.")
+          const msg = json.error || "Could not create business user."
+          ctx.showToast?.(msg, "error")
+          Alert.alert("Create Failed", msg)
           return
         }
-      } else if (section === "roles" || BUSINESS_ROLE_CHOICES.includes(selected?.role || fRole)) {
+        ctx.showToast?.("Staff / Tailor user created.", "success")
+        promptWhatsAppShare({
+          title: "Staff / Tailor Account Ready",
+          message: `Account created for ${json.name || fName.trim()} (${fRoles.join(", ")}).${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}${json.whatsappMobileUrl || json.whatsappUrl ? "\n\nSend login credentials via WhatsApp?" : "\n(Add a phone number to share via WhatsApp.)"}`,
+          whatsappMobileUrl: json.whatsappMobileUrl,
+          whatsappUrl: json.whatsappUrl,
+          primaryLabel: "Send on WhatsApp",
+          secondaryLabel: "Done",
+          onError: (msg) => ctx.showToast?.(msg, "error"),
+        })
+      } else if (section === "roles" || fRoles.some((r) => BUSINESS_ROLE_CHOICES.includes(r))) {
+        const primary =
+          section === "roles"
+            ? fRoles.find((r) => BUSINESS_ROLE_CHOICES.includes(r)) || fRoles[0]
+            : fRoles[0]
         const res = await ctx.authFetch(`/api/admin/roles/${editingId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
@@ -249,35 +462,60 @@ export function RolePeopleAndPermissionsPanel({
             name: fName.trim(),
             email: fEmail.trim(),
             phone: fPhone.trim(),
-            role: fRole,
+            role: primary,
+            roles: fRoles,
             ...(fPass.trim() ? { password: fPass.trim() } : {}),
           }),
         })
-        const json = (await res.json().catch(() => ({}))) as { error?: string }
+        const json = (await res.json().catch(() => ({}))) as {
+          name?: string
+          defaultPassword?: string
+          whatsappUrl?: string
+          whatsappMobileUrl?: string
+          error?: string
+        }
         if (!res.ok) {
-          Alert.alert("Update Failed", json.error || "Could not update business user.")
+          const msg = json.error || "Could not update user roles."
+          ctx.showToast?.(msg, "error")
+          Alert.alert("Update Failed", msg)
           return
+        }
+        ctx.showToast?.("User & roles updated.", "success")
+        if (json.whatsappMobileUrl || json.whatsappUrl) {
+          promptWhatsAppShare({
+            title: "Updated Credentials Ready",
+            message: `Send updated login details for ${json.name || fName.trim()} on WhatsApp?`,
+            whatsappMobileUrl: json.whatsappMobileUrl,
+            whatsappUrl: json.whatsappUrl,
+            primaryLabel: "Send on WhatsApp",
+            secondaryLabel: "Done",
+            onError: (msg) => ctx.showToast?.(msg, "error"),
+          })
         }
       } else {
         const res = await ctx.authFetch(`/api/admin/users/${editingId}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            role: fRole === "ADMIN" || fRole === "TAILOR" ? fRole : "CUSTOMER",
+            role: fRoles[0] || "CUSTOMER",
+            roles: fRoles,
             isActive: fActive,
           }),
         })
         const json = (await res.json().catch(() => ({}))) as { error?: string }
         if (!res.ok) {
-          Alert.alert("Update Failed", json.error || "Could not update user.")
+          const msg = json.error || "Could not update user."
+          ctx.showToast?.(msg, "error")
+          Alert.alert("Update Failed", msg)
           return
         }
+        ctx.showToast?.("User updated.", "success")
       }
 
       setEditingId(null)
       setSelected(null)
       setSubView("list")
-      await loadPeopleOrPerms()
+      await loadPeopleOrPerms(true)
     } finally {
       setSavingForm(false)
     }
@@ -423,9 +661,10 @@ export function RolePeopleAndPermissionsPanel({
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
     return rows.filter((r) => {
-      if (section === "roles" && roleFilter !== "ALL" && r.role !== roleFilter) return false
+      const rRoles = normalizeMobileRoles(r.role, r.roles)
+      if (section === "roles" && roleFilter !== "ALL" && !rRoles.includes(roleFilter as AppRole)) return false
       if (!q) return true
-      return `${r.name} ${r.email} ${r.phone || ""} ${r.role}`.toLowerCase().includes(q)
+      return `${r.name} ${r.email} ${r.phone || ""} ${rRoles.join(" ")}`.toLowerCase().includes(q)
     })
   }, [roleFilter, rows, search, section])
 
@@ -547,28 +786,30 @@ export function RolePeopleAndPermissionsPanel({
 
   // Separate Create / Edit Sub-Page
   if (subView === "form") {
-    const isBusiness = section === "roles" || BUSINESS_ROLE_CHOICES.includes(selected?.role || fRole)
-    const roleOptions = isBusiness ? BUSINESS_ROLE_CHOICES : (["CUSTOMER", "TAILOR", "ADMIN"] as AppRole[])
+    const isCustomerCreate = section === "users" && !editingId
+    const isBusinessEdit = section === "roles" || fRoles.some((r) => BUSINESS_ROLE_CHOICES.includes(r))
+    const selectedMeasSvc = services.find((s) => s.key === fMeasServiceKey)
+    const measFields = selectedMeasSvc?.measurementFields || []
 
     return (
       <View style={{ gap: 14 }}>
         <RoleSubPageHeader
-          title={editingId ? "Edit User Account" : "New Business Staff / Tailor"}
+          title={editingId ? "Edit User Account & Roles" : isCustomerCreate ? "Add Customer" : "New Business Staff / Tailor"}
           subtitle={section === "roles" ? "Business Users & Tailors" : "Customers"}
           onBack={() => setSubView(selected && editingId ? "detail" : "list")}
         />
 
         <View style={[styles.detailBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
-          {isBusiness ? (
+          {!editingId || isBusinessEdit ? (
             <>
-              <UnderlineInput label="Full Name" value={fName} onChangeText={setFName} placeholder="Master Tailor Name" />
-              <UnderlineInput label="Email" value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder="staff@tailorhub.com" />
+              <UnderlineInput label="Full Name *" value={fName} onChangeText={setFName} placeholder={isCustomerCreate ? "Customer Full Name" : "Master Tailor Name"} />
+              <UnderlineInput label="Email *" value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder={isCustomerCreate ? "customer@example.com" : "staff@tailorhub.com"} />
               <UnderlineInput
-                label="Phone"
+                label={isCustomerCreate ? "Phone *" : "Phone"}
                 value={fPhone}
                 onChangeText={setFPhone}
                 keyboardType="phone-pad"
-                placeholder="+91..."
+                placeholder="10-digit mobile number"
                 rightElement={
                   <ContactPickerButton
                     onSelectContact={(picked) => {
@@ -578,13 +819,15 @@ export function RolePeopleAndPermissionsPanel({
                   />
                 }
               />
-              <UnderlineInput
-                label={editingId ? "New Password (optional)" : "Password (optional)"}
-                value={fPass}
-                onChangeText={setFPass}
-                secureTextEntry
-                placeholder={editingId ? "Leave blank to keep existing" : "Leave empty for auto-password"}
-              />
+              {!isCustomerCreate ? (
+                <UnderlineInput
+                  label={editingId ? "New Password (optional)" : "Password (optional)"}
+                  value={fPass}
+                  onChangeText={setFPass}
+                  secureTextEntry
+                  placeholder={editingId ? "Leave blank to keep existing" : "Leave empty for auto-password"}
+                />
+              ) : null}
             </>
           ) : (
             <View style={{ gap: 4 }}>
@@ -593,29 +836,107 @@ export function RolePeopleAndPermissionsPanel({
           )}
 
           <View style={{ gap: 6 }}>
-            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>ROLE</Text>
+            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+              ASSIGNED ROLES (MULTI-SELECT)
+            </Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-              {roleOptions.map((r) => (
-                <Pressable
-                  key={r}
-                  onPress={() => setFRole(r)}
-                  style={[
-                    styles.chip,
-                    {
-                      backgroundColor: fRole === r ? tokens.primary : tokens.secondary,
-                      borderColor: fRole === r ? tokens.primary : tokens.border,
-                    },
-                  ]}
-                >
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: fRole === r ? tokens.primaryForeground : tokens.foreground }}>
-                    {r}
-                  </Text>
-                </Pressable>
-              ))}
+              {ALL_ROLES_LIST.map((r) => {
+                const active = fRoles.includes(r)
+                return (
+                  <Pressable
+                    key={r}
+                    onPress={() => toggleFormRole(r)}
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: active ? tokens.primary : tokens.secondary,
+                        borderColor: active ? tokens.primary : tokens.border,
+                      },
+                    ]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                      {ROLE_LABELS[r] || r}
+                    </Text>
+                  </Pressable>
+                )
+              })}
             </View>
           </View>
 
-          {!isBusiness ? (
+          {isCustomerCreate ? (
+            <>
+              <Pressable
+                onPress={() => setFAddAddress((p) => !p)}
+                style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Add Address (Optional)</Text>
+                <StatusPill status={fAddAddress ? "ACTIVE" : "INACTIVE"} />
+              </Pressable>
+
+              {fAddAddress ? (
+                <View style={{ gap: 8, paddingTop: 2 }}>
+                  <UnderlineInput label="Street *" value={fStreet} onChangeText={setFStreet} placeholder="House no, street, area" />
+                  <UnderlineInput label="City *" value={fCity} onChangeText={setFCity} placeholder="City" />
+                  <UnderlineInput label="State *" value={fState} onChangeText={setFState} placeholder="State" />
+                  <UnderlineInput label="PIN Code *" value={fPostal} onChangeText={(v) => setFPostal(v.replace(/\D/g, "").slice(0, 6))} keyboardType="number-pad" placeholder="6-digit PIN" />
+                </View>
+              ) : null}
+
+              <Pressable
+                onPress={() => setFAddMeasurement((p) => !p)}
+                style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Add Verified Measurement</Text>
+                <StatusPill status={fAddMeasurement ? "ACTIVE" : "INACTIVE"} />
+              </Pressable>
+
+              {fAddMeasurement ? (
+                <View style={{ gap: 10 }}>
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>STITCHING SERVICE</Text>
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+                    {services.map((svc) => {
+                      const active = fMeasServiceKey === svc.key
+                      return (
+                        <Pressable
+                          key={svc.id}
+                          onPress={() => {
+                            setFMeasServiceKey(svc.key)
+                            setFMeasValues({})
+                            if (!fMeasName.trim()) setFMeasName(`${svc.name} - Verified`)
+                          }}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active ? tokens.primary : tokens.secondary,
+                              borderColor: active ? tokens.primary : tokens.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                            {svc.name}
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </ScrollView>
+                  <UnderlineInput label="Measurement Profile Name *" value={fMeasName} onChangeText={setFMeasName} placeholder="e.g. Formal Shirt Fit" />
+                  {measFields.map((field) => (
+                    <UnderlineInput
+                      key={field.key}
+                      label={`${field.label}${field.unit ? ` (${field.unit})` : ""}`}
+                      value={fMeasValues[field.key] || ""}
+                      onChangeText={(val) => setFMeasValues((prev) => ({ ...prev, [field.key]: val }))}
+                      keyboardType="decimal-pad"
+                      placeholder={`Enter ${field.label}`}
+                    />
+                  ))}
+                  <UnderlineInput label="Measurement Notes" value={fMeasNotes} onChangeText={setFMeasNotes} placeholder="Optional fit notes" />
+                </View>
+              ) : null}
+            </>
+          ) : null}
+
+          {!isBusinessEdit ? (
             <Pressable
               onPress={() => setFActive((p) => !p)}
               style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
@@ -625,8 +946,9 @@ export function RolePeopleAndPermissionsPanel({
             </Pressable>
           ) : null}
 
-          <View style={{ flexDirection: "row", gap: 10, marginTop: 4 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 }}>
             <AnimatedPressable
+              disabled={savingForm}
               onPress={() => setSubView(selected && editingId ? "detail" : "list")}
               style={[styles.outlineBtn, { borderColor: tokens.border, borderRadius: tokens.radius }]}
             >
@@ -634,13 +956,38 @@ export function RolePeopleAndPermissionsPanel({
             </AnimatedPressable>
             <AnimatedPressable
               disabled={savingForm}
-              onPress={() => void handleSaveForm()}
-              style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingForm ? 0.65 : 1 }]}
+              onPress={() => void handleSaveForm(false)}
+              style={[
+                styles.saveBtn,
+                {
+                  flex: 1,
+                  backgroundColor: isCustomerCreate ? tokens.secondary : tokens.primary,
+                  borderColor: tokens.border,
+                  borderWidth: isCustomerCreate ? 1 : 0,
+                  borderRadius: tokens.radius,
+                  opacity: savingForm ? 0.65 : 1,
+                  flexDirection: "row",
+                  gap: 6,
+                },
+              ]}
             >
-              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
-                {savingForm ? "Saving..." : editingId ? "Save Changes" : "Create Account"}
+              {savingForm ? <ActivityIndicator size="small" color={isCustomerCreate ? tokens.foreground : tokens.primaryForeground} /> : null}
+              <Text style={{ fontSize: 13, fontWeight: "700", color: isCustomerCreate ? tokens.foreground : tokens.primaryForeground }}>
+                {savingForm ? "Saving..." : editingId ? "Save Changes" : isCustomerCreate ? "Save Customer" : "Create Account"}
               </Text>
             </AnimatedPressable>
+            {isCustomerCreate && ctx.can("custom_orders", "add") && ctx.onBookOrderForCustomer ? (
+              <AnimatedPressable
+                disabled={savingForm}
+                onPress={() => void handleSaveForm(true)}
+                style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingForm ? 0.65 : 1, flexDirection: "row", gap: 6 }]}
+              >
+                {savingForm ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : <Scissors size={14} color={tokens.primaryForeground} />}
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                  Save &amp; Book Order
+                </Text>
+              </AnimatedPressable>
+            ) : null}
           </View>
         </View>
       </View>
@@ -649,11 +996,12 @@ export function RolePeopleAndPermissionsPanel({
 
   // Separate User / Tailor Detail Sub-Page
   if (subView === "detail" && selected) {
+    const selectedRoles = normalizeMobileRoles(selected.role, selected.roles)
     return (
       <View style={{ gap: 14 }}>
         <RoleSubPageHeader
           title={selected.name}
-          subtitle={`${selected.role} • ${selected.email}`}
+          subtitle={`${selectedRoles.map((r) => ROLE_LABELS[r] || r).join(" • ")} • ${selected.email}`}
           onBack={() => {
             setSelected(null)
             setSubView("list")
@@ -674,7 +1022,14 @@ export function RolePeopleAndPermissionsPanel({
         {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
 
         <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
-          <DetailField label="Role" value={selected.role} />
+          <View style={{ gap: 4 }}>
+            <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.mutedForeground, letterSpacing: 0.6 }}>ROLES</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+              {selectedRoles.map((r) => (
+                <StatusPill key={r} status={r} />
+              ))}
+            </View>
+          </View>
           <DetailField label="Email" value={selected.email} />
           <DetailField label="Phone" value={selected.phone || "N/A"} />
           {selected.summary ? (
@@ -685,7 +1040,46 @@ export function RolePeopleAndPermissionsPanel({
           ) : null}
         </View>
 
-        {selected.role === "TAILOR" || selected.role === "CUTTER" ? (
+        {selected.phone ? (
+          <AnimatedPressable
+            onPress={() => {
+              const digits = (selected.phone || "").replace(/\D+/g, "")
+              const normalized = digits.length === 10 ? `91${digits}` : digits
+              const msg = encodeURIComponent(`Hello ${selected.name}, TailorHub atelier update regarding your account.`)
+              void openWhatsAppUrl(`https://wa.me/${normalized}?text=${msg}`, undefined, () => {
+                ctx.showToast?.("Could not open WhatsApp.", "error")
+              })
+            }}
+            style={[styles.saveBtn, { backgroundColor: "#25D366", borderRadius: tokens.radius, flexDirection: "row", gap: 8 }]}
+          >
+            <MessageCircle size={15} color="#FFFFFF" />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: "#FFFFFF" }}>
+              Message {selected.name} on WhatsApp
+            </Text>
+          </AnimatedPressable>
+        ) : null}
+
+        {ctx.can("custom_orders", "add") && ctx.onBookOrderForCustomer ? (
+          <AnimatedPressable
+            onPress={() =>
+              ctx.onBookOrderForCustomer?.({
+                id: selected.id,
+                name: selected.name,
+                email: selected.email,
+                phone: selected.phone,
+                measurementId: selected.measurements?.[0]?.id,
+              })
+            }
+            style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, flexDirection: "row", gap: 8 }]}
+          >
+            <Scissors size={15} color={tokens.primaryForeground} />
+            <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+              Book Custom Order for {selected.name}
+            </Text>
+          </AnimatedPressable>
+        ) : null}
+
+        {selectedRoles.includes("TAILOR") || selectedRoles.includes("CUTTER") ? (
           <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
             <UnderlineInput
               label="Tailor Specializations (comma separated)"
@@ -761,8 +1155,8 @@ export function RolePeopleAndPermissionsPanel({
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search by name, email, phone..."
-        canAdd={canAddStaff}
-        addLabel="Add Staff"
+        canAdd={canAddPerson}
+        addLabel={section === "users" ? "Add Customer" : "Add Staff"}
         onAdd={openCreatePage}
         filters={section === "roles" ? ["ALL", "ADMIN", "MANAGER", "TAILOR", "CUTTER", "ACCOUNTANT", "CUSTOMER_CARE"] : undefined}
         activeFilter={roleFilter}
@@ -877,12 +1271,14 @@ export function RolePeopleAndPermissionsPanel({
                     <Square size={18} color={tokens.mutedForeground} />
                   )
                 ) : null}
-                <View style={{ flex: 1, gap: 3 }}>
-                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <View style={{ flex: 1, gap: 4 }}>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 }}>
                     <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
                       {person.name}
                     </Text>
-                    <StatusPill status={person.role} />
+                    {normalizeMobileRoles(person.role, person.roles).map((r) => (
+                      <StatusPill key={r} status={r} />
+                    ))}
                   </View>
                   <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
                     {[person.email, person.phone].filter(Boolean).join(" • ")}

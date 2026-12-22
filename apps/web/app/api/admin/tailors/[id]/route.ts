@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
+import { normalizeUserRoles } from "@/lib/role-routes"
 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -14,9 +15,10 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const user = await db.user.findUnique({
       where: { id },
-      select: { id: true, role: true },
+      select: { id: true, role: true, roles: true },
     })
-    if (!user || user.role !== "TAILOR") {
+    const roles = user ? normalizeUserRoles(user.role, user.roles) : []
+    if (!user || (!roles.includes("TAILOR") && !roles.includes("CUTTER"))) {
       return NextResponse.json({ error: "Tailor not found" }, { status: 404 })
     }
 
@@ -47,10 +49,11 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
 
     const existing = await db.user.findUnique({
       where: { id },
-      select: { id: true, role: true },
+      select: { id: true, role: true, roles: true },
     })
 
-    if (!existing || existing.role !== "TAILOR") {
+    const roles = existing ? normalizeUserRoles(existing.role, existing.roles) : []
+    if (!existing || (!roles.includes("TAILOR") && !roles.includes("CUTTER"))) {
       return NextResponse.json({ error: "Tailor not found" }, { status: 404 })
     }
 

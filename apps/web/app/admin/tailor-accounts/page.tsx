@@ -6,7 +6,6 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
@@ -20,7 +19,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { History, IndianRupee, Receipt } from "lucide-react"
+import { History, IndianRupee, MessageCircle, Receipt } from "lucide-react"
+import { openWhatsAppUrl, type WhatsAppLinkItem } from "@/lib/client-whatsapp"
+import { toast } from "sonner"
+import { Spinner } from "@/components/ui/spinner"
 import { formatDisplayDate, formatDisplayDateTime, formatDisplayTime } from "@/lib/date-format"
 
 type PaymentEntry = {
@@ -132,8 +134,6 @@ export default function AdminTailorAccountsPage() {
   const [amountInputs, setAmountInputs] = useState<Record<string, string>>({})
   const [actionLoadingId, setActionLoadingId] = useState<string | null>(null)
   const [advanceInputs, setAdvanceInputs] = useState<Record<string, string>>({})
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
 
   // Pay Details Modal
   const [payDialogTarget, setPayDialogTarget] = useState<PayDialogTarget | null>(null)
@@ -152,11 +152,11 @@ export default function AdminTailorAccountsPage() {
 
   const load = async () => {
     setLoading(true)
-    setError("")
     try {
       const response = await fetch("/api/admin/tailor-accounts", { cache: "no-store" })
       if (!response.ok) {
         setData(null)
+        toast.error("Failed to load tailor accounts.")
         return
       }
       const payload = (await response.json()) as TailorAccountsResponse
@@ -305,10 +305,8 @@ export default function AdminTailorAccountsPage() {
     successLabel: string
     resetInputKey?: { type: "order" | "advance"; id: string }
   }) => {
-    setError("")
-    setSuccess("")
     if (!Number.isFinite(opts.amount) || opts.amount <= 0 || !Number.isInteger(opts.amount)) {
-      setError("Enter a valid whole number payout amount.")
+      toast.error("Enter a valid whole number payout amount.")
       return false
     }
 
@@ -330,12 +328,22 @@ export default function AdminTailorAccountsPage() {
       const payload = (await response.json().catch(() => ({ error: "Failed to record payout." }))) as {
         error?: string
         paidAmount?: number
+        whatsappLinks?: WhatsAppLinkItem[]
       }
       if (!response.ok) {
-        setError(payload.error || "Failed to record payout.")
+        toast.error(payload.error || "Failed to record payout.")
         return false
       }
-      setSuccess(`Paid Rs. ${(payload.paidAmount || opts.amount).toFixed(2)} — ${opts.successLabel}.`)
+      const waItem = Array.isArray(payload.whatsappLinks) ? payload.whatsappLinks[0] : undefined
+      toast.success(`Paid Rs. ${(payload.paidAmount || opts.amount).toFixed(2)} — ${opts.successLabel}.`, {
+        duration: 10000,
+        action: waItem
+          ? {
+              label: "Send Receipt on WhatsApp",
+              onClick: () => openWhatsAppUrl(waItem.whatsappUrl, waItem.whatsappMobileUrl),
+            }
+          : undefined,
+      })
       if (opts.resetInputKey?.type === "advance") {
         setAdvanceInputs((prev) => ({ ...prev, [opts.resetInputKey!.id]: "" }))
       }
@@ -352,7 +360,7 @@ export default function AdminTailorAccountsPage() {
   const payAmount = async (row: AssignmentRow) => {
     const amount = Math.round(Number(amountInputs[row.id] || 0))
     if (amount > row.pendingAmount) {
-      setError("Pay amount cannot be more than pending amount.")
+      toast.error("Pay amount cannot be more than pending amount.")
       return
     }
     await executePayment({
@@ -394,7 +402,7 @@ export default function AdminTailorAccountsPage() {
     if (payDialogTarget.kind === "ORDER") {
       const row = payDialogTarget.row
       if (amount > row.pendingAmount) {
-        setError("Pay amount cannot be more than pending amount.")
+        toast.error("Pay amount cannot be more than pending amount.")
         return
       }
       const ok = await executePayment({
@@ -456,8 +464,6 @@ export default function AdminTailorAccountsPage() {
           </Button>
         </div>
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       {loading ? (
         <Card className="space-y-3 p-4">

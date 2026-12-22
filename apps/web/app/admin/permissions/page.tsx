@@ -10,9 +10,10 @@ import { Label } from "@/components/ui/label"
 import { Switch } from "@/components/ui/switch"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { ALL_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, formatRolesLabel, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import type { PermissionFlags, PermissionModuleRecord } from "@/lib/permissions"
 import { invalidatePermissionsCache } from "@/hooks/use-permissions"
+import { Spinner } from "@/components/ui/spinner"
 import { toast } from "sonner"
 import { KeyRound, Plus, RotateCcw, Save, Search, ShieldCheck, Trash2, UserCheck } from "lucide-react"
 import {
@@ -35,6 +36,7 @@ type UserSummary = {
   name: string
   email: string
   role: AppRole
+  roles?: AppRole[]
 }
 
 type UserPermissionsResponse = {
@@ -59,6 +61,7 @@ function AdminPermissionsInner() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [adding, setAdding] = useState(false)
+  const [deletingKey, setDeletingKey] = useState<string | null>(null)
   const [addModalOpen, setAddModalOpen] = useState(false)
   const [query, setQuery] = useState("")
 
@@ -147,17 +150,22 @@ function AdminPermissionsInner() {
   }
 
   const handleDeleteModule = async (key: string) => {
-    const res = await fetch(`/api/admin/permissions?key=${encodeURIComponent(key)}`, {
-      method: "DELETE",
-    })
-    const payload = (await res.json()) as { error?: string }
-    if (!res.ok) {
-      toast.error(payload.error || "Failed to delete permission")
-      return
+    setDeletingKey(key)
+    try {
+      const res = await fetch(`/api/admin/permissions?key=${encodeURIComponent(key)}`, {
+        method: "DELETE",
+      })
+      const payload = (await res.json()) as { error?: string }
+      if (!res.ok) {
+        toast.error(payload.error || "Failed to delete permission")
+        return
+      }
+      toast.success("Custom permission deleted")
+      if (scopeMode === "role") await loadRoleMatrix()
+      else await loadUserMatrix(selectedUserId || undefined)
+    } finally {
+      setDeletingKey(null)
     }
-    toast.success("Custom permission deleted")
-    if (scopeMode === "role") await loadRoleMatrix()
-    else await loadUserMatrix(selectedUserId || undefined)
   }
 
   const toggleFlag = (moduleKey: string, field: keyof PermissionFlags, value: boolean) => {
@@ -416,7 +424,7 @@ function AdminPermissionsInner() {
           >
             {users.map((u) => (
               <option key={u.id} value={u.id}>
-                {u.name} ({u.email}) — {ROLE_LABELS[u.role]}
+                {u.name} ({u.email}) — {formatRolesLabel(u.role, u.roles)}
               </option>
             ))}
           </select>
@@ -454,7 +462,7 @@ function AdminPermissionsInner() {
               {scopeMode === "role"
                 ? `${ROLE_LABELS[selectedRole]} Permissions`
                 : selectedUser
-                  ? `${selectedUser.name} (${ROLE_LABELS[selectedUser.role]})`
+                  ? `${selectedUser.name} (${formatRolesLabel(selectedUser.role, selectedUser.roles)})`
                   : "User Permissions"}
             </h2>
             <Badge variant="outline">{modules.length} Modules</Badge>
@@ -562,11 +570,12 @@ function AdminPermissionsInner() {
                             <Button
                               variant="ghost"
                               size="icon"
+                              disabled={deletingKey === mod.key}
                               onClick={() => void handleDeleteModule(mod.key)}
                               aria-label={`Delete ${mod.label}`}
                               className="text-destructive hover:text-destructive"
                             >
-                              <Trash2 className="h-4 w-4" />
+                              {deletingKey === mod.key ? <Spinner className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
                             </Button>
                           )}
                         </div>

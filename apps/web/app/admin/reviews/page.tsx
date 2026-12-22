@@ -5,8 +5,8 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -72,8 +72,7 @@ export default function ReviewsPage() {
   const canBulk = canEdit || canDelete
   const [reviews, setReviews] = useState<ReviewRecord[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
@@ -94,14 +93,14 @@ export default function ReviewsPage() {
       const response = await fetch("/api/admin/reviews", { cache: "no-store" })
       if (!response.ok) {
         setReviews([])
-        setError("Failed to load reviews.")
+        toast.error("Failed to load reviews.")
         return
       }
       const data = (await response.json()) as ReviewRecord[]
       setReviews(data)
     } catch {
       setReviews([])
-      setError("Failed to load reviews.")
+      toast.error("Failed to load reviews.")
     } finally {
       setLoading(false)
     }
@@ -224,8 +223,6 @@ export default function ReviewsPage() {
   const runBulk = async (action: "approve" | "pending" | "delete") => {
     if (selectedRowIds.length === 0) return
 
-    setError("")
-    setSuccess("")
     setBulkActionLoading(action)
 
     try {
@@ -241,8 +238,8 @@ export default function ReviewsPage() {
       const successCount = results.filter((result) => result.status === "fulfilled" && result.value).length
       const failedCount = ids.length - successCount
 
-      if (successCount > 0) setSuccess(`${successCount} review(s) updated.`)
-      if (failedCount > 0) setError(`${failedCount} review(s) failed.`)
+      if (successCount > 0) toast.success(`${successCount} review(s) updated.`)
+      if (failedCount > 0) toast.error(`${failedCount} review(s) failed.`)
 
       setSelectedRowIds([])
       await loadReviews()
@@ -274,8 +271,6 @@ export default function ReviewsPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Reviews Listing</h1>
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -441,20 +436,24 @@ export default function ReviewsPage() {
                         <TableCell>
                           <div className="flex items-center justify-end">
                             <RowActionsMenu
+                            loading={actingId === review.id}
                             items={[
                               ...(canEdit
                                 ? [
                                     {
                                       label: review.isApproved ? "Mark Pending" : "Approve",
                                       onSelect: async () => {
-                                        setError("")
-                                        setSuccess("")
-                                        const ok = await setReviewStatus(review.id, !review.isApproved)
-                                        if (ok) {
-                                          setSuccess("Review status updated.")
-                                          await loadReviews()
-                                        } else {
-                                          setError("Failed to update review status.")
+                                        setActingId(review.id)
+                                        try {
+                                          const ok = await setReviewStatus(review.id, !review.isApproved)
+                                          if (ok) {
+                                            toast.success("Review status updated.")
+                                            await loadReviews()
+                                          } else {
+                                            toast.error("Failed to update review status.")
+                                          }
+                                        } finally {
+                                          setActingId(null)
                                         }
                                       },
                                     },
@@ -465,14 +464,17 @@ export default function ReviewsPage() {
                                     {
                                       label: "Delete",
                                       onSelect: async () => {
-                                        setError("")
-                                        setSuccess("")
-                                        const ok = await deleteReview(review.id)
-                                        if (ok) {
-                                          setSuccess("Review deleted.")
-                                          await loadReviews()
-                                        } else {
-                                          setError("Failed to delete review.")
+                                        setActingId(review.id)
+                                        try {
+                                          const ok = await deleteReview(review.id)
+                                          if (ok) {
+                                            toast.success("Review deleted.")
+                                            await loadReviews()
+                                          } else {
+                                            toast.error("Failed to delete review.")
+                                          }
+                                        } finally {
+                                          setActingId(null)
                                         }
                                       },
                                       destructive: true,

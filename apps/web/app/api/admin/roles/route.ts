@@ -4,7 +4,8 @@ import { requirePermission } from "@/lib/api-auth"
 import { generateDefaultUserPassword, hashPassword } from "@/lib/auth-utils"
 import { sendUserCredentialsEmail } from "@/lib/email"
 import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
-import { ALL_ROLES, BUSINESS_ROLES, type AppRole } from "@/lib/role-routes"
+import { ALL_ROLES, BUSINESS_ROLES, normalizeUserRoles, pickPrimaryRole, type AppRole } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 
 function resolveSiteUrl(request: Request) {
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim()
@@ -29,8 +30,8 @@ export async function GET(request: Request) {
     const users = await db.user.findMany({
       where: {
         ...(roleFilter && ALL_ROLES.includes(roleFilter as AppRole)
-          ? { role: roleFilter as AppRole }
-          : { role: { in: BUSINESS_ROLES } }),
+          ? roleWhere(roleFilter as AppRole)
+          : roleWhere(BUSINESS_ROLES)),
         ...(query
           ? {
               OR: [
@@ -48,12 +49,18 @@ export async function GET(request: Request) {
         email: true,
         phone: true,
         role: true,
+        roles: true,
         createdAt: true,
       },
       take: 250,
     })
 
-    return NextResponse.json(users)
+    return NextResponse.json(
+      users.map((u) => ({
+        ...u,
+        roles: normalizeUserRoles(u.role, u.roles),
+      })),
+    )
   } catch (error) {
     console.error("[admin/roles/get]", error)
     return NextResponse.json({ error: "Failed to load business users" }, { status: 500 })
@@ -70,6 +77,7 @@ export async function POST(request: Request) {
       email?: string
       phone?: string
       role?: AppRole
+      roles?: AppRole[]
       password?: string
     }
 
@@ -77,11 +85,18 @@ export async function POST(request: Request) {
     const email = body.email?.trim().toLowerCase()
     const rawPassword = body.password?.trim()
     const defaultPassword = rawPassword || generateDefaultUserPassword()
-    const role = body.role
+    const incomingRoles = Array.isArray(body.roles)
+      ? body.roles.filter((r) => ALL_ROLES.includes(r))
+      : body.role && ALL_ROLES.includes(body.role)
+        ? [body.role]
+        : []
+    const roles = normalizeUserRoles(body.role || incomingRoles[0], incomingRoles)
+    const hasBusinessRole = roles.some((r) => BUSINESS_ROLES.includes(r))
+    const role = pickPrimaryRole(roles, body.role)
 
-    if (!name || !email || defaultPassword.length < 6 || !role || !BUSINESS_ROLES.includes(role)) {
+    if (!name || !email || defaultPassword.length < 6 || incomingRoles.length === 0 || !hasBusinessRole) {
       return NextResponse.json(
-        { error: "Name, valid email, and business role are required (password min 6 chars if provided)." },
+        { error: "Name, valid email, and at least one business role are required (password min 6 chars if provided)." },
         { status: 400 },
       )
     }
@@ -92,20 +107,22 @@ export async function POST(request: Request) {
     }
 
     const passwordHash = await hashPassword(defaultPassword)
+    const hasCraftRole = roles.includes("TAILOR") || roles.includes("CUTTER")
     const created = await db.user.create({
       data: {
         name,
         email,
         phone: body.phone?.trim() || null,
         role,
+        roles,
         password: passwordHash,
         mustChangePassword: !rawPassword,
-        ...(role === "TAILOR" || role === "CUTTER"
+        ...(hasCraftRole
           ? {
               tailorProfile: {
                 create: {
-                  bio: role === "CUTTER" ? "Master cutter" : "Atelier specialist tailor",
-                  specializations: role === "CUTTER" ? "Pattern & Cutting" : "Custom Stitching",
+                  bio: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "Master cutter" : "Atelier specialist tailor",
+                  specializations: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "Pattern & Cutting" : "Custom Stitching",
                   isActive: true,
                 },
               },
@@ -118,14 +135,17 @@ export async function POST(request: Request) {
         email: true,
         phone: true,
         role: true,
+        roles: true,
         createdAt: true,
       },
     })
 
     const siteUrl = resolveSiteUrl(request)
     const loginUrl = `${siteUrl}/login`
+    const appDownloadUrl = `${siteUrl}/api/app-release/download`
     const encodedCreds = Buffer.from(JSON.stringify({ e: created.email, p: defaultPassword }), "utf8").toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
+    const normalizedCreatedRoles = normalizeUserRoles(created.role, created.roles)
 
     const [whatsappResult, emailSent] = await Promise.all([
       created.phone
@@ -136,6 +156,8 @@ export async function POST(request: Request) {
             defaultPassword,
             loginUrl,
             embeddedLoginUrl,
+            roles: normalizedCreatedRoles,
+            appDownloadUrl,
           })
         : Promise.resolve({
             sent: false,
@@ -160,6 +182,7 @@ export async function POST(request: Request) {
     return NextResponse.json(
       {
         ...created,
+        roles: normalizeUserRoles(created.role, created.roles),
         defaultPassword,
         loginUrl,
         embeddedLoginUrl,

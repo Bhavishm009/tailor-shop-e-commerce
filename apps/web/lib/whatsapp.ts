@@ -1,3 +1,5 @@
+import { formatRolesLabel, type AppRole } from "@/lib/role-routes"
+
 export const BUSINESS_WHATSAPP_NUMBER =
   process.env.WHATSAPP_SENDER_NUMBER?.trim() || "9970538195"
 
@@ -15,27 +17,36 @@ export function buildUserCredentialsMessage(params: {
   defaultPassword: string
   loginUrl: string
   embeddedLoginUrl: string
+  roles?: string[]
+  roleLabel?: string
+  appDownloadUrl?: string
   senderNumber?: string
 }) {
   const sender = params.senderNumber || BUSINESS_WHATSAPP_NUMBER
+  const rolesText =
+    params.roleLabel ||
+    (params.roles && params.roles.length > 0 ? formatRolesLabel(undefined, params.roles as AppRole[]) : "")
   return [
     `Hello ${params.name},`,
     ``,
-    `Your TailorHub account has been created.`,
+    `Welcome to TailorHub! Your account is ready.${rolesText ? `\nRole(s): ${rolesText}` : ""}`,
     ``,
-    `Quick Auto-Fill Login:`,
+    `Quick One-Tap Login:`,
     `${params.embeddedLoginUrl}`,
     ``,
-    `Normal Login URL:`,
+    `Web Login URL:`,
     `${params.loginUrl}`,
     ``,
     `Username / Email: ${params.email}`,
     `Default Password: ${params.defaultPassword}`,
+    params.appDownloadUrl ? `\nAndroid App Download:\n${params.appDownloadUrl}` : "",
     ``,
-    `Please log in and change your default password on your first login (or skip for later).`,
+    `Please log in and change your password whenever convenient.`,
     ``,
     `- TailorHub Support (${sender})`,
-  ].join("\n")
+  ]
+    .filter((line, idx, arr) => !(line === "" && arr[idx - 1] === ""))
+    .join("\n")
 }
 
 export function buildWhatsAppDeepLink(toPhone: string, message: string): string {
@@ -79,6 +90,78 @@ export function buildOrderWhatsAppLinks(params: {
   }
 }
 
+export function buildCustomOrderWhatsAppLinks(params: {
+  toPhone?: string | null
+  customerName?: string | null
+  orderCodes: string[]
+  services: string[]
+  totalAmount: number
+  orderUrl?: string
+}) {
+  const normalized = normalizeWhatsAppNumber(params.toPhone)
+  if (!normalized) return null
+  const text = [
+    params.customerName ? `Hello ${params.customerName},` : "Hello,",
+    "",
+    `Your custom stitching order has been booked with TailorHub.`,
+    `Order Code(s): ${params.orderCodes.join(", ")}`,
+    `Garment Service(s): ${params.services.join(", ")}`,
+    `Total Amount: Rs. ${params.totalAmount.toFixed(2)}`,
+    params.orderUrl ? `Track Order: ${params.orderUrl}` : "",
+    "",
+    `- TailorHub (${BUSINESS_WHATSAPP_NUMBER})`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  return {
+    phone: params.toPhone || "",
+    recipientName: params.customerName || "Customer",
+    role: "CUSTOMER",
+    whatsappUrl: buildWhatsAppDeepLink(normalized, text),
+    whatsappMobileUrl: buildWhatsAppMobileLink(normalized, text),
+    message: text,
+  }
+}
+
+export function buildPayoutWhatsAppLinks(params: {
+  toPhone?: string | null
+  recipientName?: string | null
+  staffRole: string
+  amountPaid: number
+  method?: string
+  service?: string
+  orderCode?: string
+  pendingAfter: number
+  accountUrl?: string
+}) {
+  const normalized = normalizeWhatsAppNumber(params.toPhone)
+  if (!normalized) return null
+  const text = [
+    params.recipientName ? `Hello ${params.recipientName},` : "Hello,",
+    "",
+    `Your TailorHub ${params.staffRole.toLowerCase()} payout has been processed.`,
+    `Amount Paid: Rs. ${params.amountPaid.toFixed(2)}${params.method ? ` (${params.method})` : ""}`,
+    params.orderCode ? `Order Code: ${params.orderCode}` : "",
+    params.service ? `Garment / Work: ${params.service}` : "",
+    `Remaining Pending Balance: Rs. ${params.pendingAfter.toFixed(2)}`,
+    params.accountUrl ? `View Account Ledger: ${params.accountUrl}` : "",
+    "",
+    `- TailorHub Accounts (${BUSINESS_WHATSAPP_NUMBER})`,
+  ]
+    .filter(Boolean)
+    .join("\n")
+
+  return {
+    phone: params.toPhone || "",
+    recipientName: params.recipientName || params.staffRole,
+    role: params.staffRole,
+    whatsappUrl: buildWhatsAppDeepLink(normalized, text),
+    whatsappMobileUrl: buildWhatsAppMobileLink(normalized, text),
+    message: text,
+  }
+}
+
 export async function sendWhatsAppCredentialsMessage(params: {
   toPhone: string
   name: string
@@ -86,6 +169,9 @@ export async function sendWhatsAppCredentialsMessage(params: {
   defaultPassword: string
   loginUrl: string
   embeddedLoginUrl: string
+  roles?: string[]
+  roleLabel?: string
+  appDownloadUrl?: string
 }): Promise<{
   sent: boolean
   provider: "webhook" | "wa_web"

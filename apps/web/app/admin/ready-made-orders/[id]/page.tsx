@@ -5,6 +5,8 @@ import Link from "next/link"
 import Image from "next/image"
 import { useParams } from "next/navigation"
 import { ChevronLeft, MapPin, Package, ShoppingBag, User } from "lucide-react"
+import { toast } from "sonner"
+import { Spinner } from "@/components/ui/spinner"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -114,7 +116,6 @@ export default function AdminReadyMadeOrderDetailPage() {
   const handleStatusUpdate = async (nextStatus: ReadyMadeOrderDetail["status"]) => {
     if (!order) return
     setError("")
-    setSuccess("")
     setUpdatingStatus(nextStatus)
     try {
       const response = await fetch(`/api/admin/orders/${order.id}`, {
@@ -126,13 +127,16 @@ export default function AdminReadyMadeOrderDetailPage() {
         const payload = (await response.json().catch(() => ({ error: "Failed to update order status." }))) as {
           error?: string
         }
-        setError(payload.error || "Failed to update order status.")
+        const msg = payload.error || "Failed to update order status."
+        setError(msg)
+        toast.error(msg)
         return
       }
-      setSuccess(`Order status updated to ${nextStatus}.`)
+      toast.success(`Order status updated to ${nextStatus}.`)
       await loadOrder()
     } catch {
       setError("Failed to update order status.")
+      toast.error("Failed to update order status.")
     } finally {
       setUpdatingStatus("")
     }
@@ -201,7 +205,7 @@ export default function AdminReadyMadeOrderDetailPage() {
                 disabled={Boolean(updatingStatus)}
                 onClick={() => void handleStatusUpdate(status)}
               >
-                {updatingStatus === status ? "Updating..." : `Mark ${status}`}
+                {updatingStatus === status ? <><Spinner className="mr-1.5 h-3.5 w-3.5" />Updating...</> : `Mark ${status}`}
               </Button>
             ))}
           </div>

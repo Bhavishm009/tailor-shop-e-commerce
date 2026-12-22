@@ -5,7 +5,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
+import { toast } from "sonner"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -106,8 +106,7 @@ export default function AdminStitchingServicesPage() {
   const canDelete = can("stitching_services", "delete")
   const [services, setServices] = useState<StitchingService[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL")
@@ -126,14 +125,14 @@ export default function AdminStitchingServicesPage() {
       const response = await fetch("/api/admin/stitching-services", { cache: "no-store" })
       if (!response.ok) {
         setServices([])
-        setError("Failed to load stitching services.")
+        toast.error("Failed to load stitching services.")
         return
       }
       const data = (await response.json()) as StitchingService[]
       setServices(data)
     } catch {
       setServices([])
-      setError("Failed to load stitching services.")
+      toast.error("Failed to load stitching services.")
     } finally {
       setLoading(false)
     }
@@ -234,16 +233,16 @@ export default function AdminStitchingServicesPage() {
 
   const handleServiceImageUpload = async (file: File) => {
     if (!isValidImageFile(file)) {
-      setError("Service cover image must be JPG/PNG/WebP/GIF and less than 10MB.")
+      toast.error("Service cover image must be JPG/PNG/WebP/GIF and less than 10MB.")
       return
     }
     setUploadingServiceImage(true)
-    setError("")
     try {
       const uploaded = await uploadFile(file, "/tailorhub/stitching-services/covers")
       setForm((prev) => ({ ...prev, image: uploaded.url }))
+      toast.success("Service cover image uploaded.")
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Failed to upload service image.")
+      toast.error(uploadError instanceof Error ? uploadError.message : "Failed to upload service image.")
     } finally {
       setUploadingServiceImage(false)
     }
@@ -251,16 +250,16 @@ export default function AdminStitchingServicesPage() {
 
   const handleGuideImageUpload = async (file: File) => {
     if (!isValidImageFile(file)) {
-      setError("Guide image must be JPG/PNG/WebP/GIF and less than 10MB.")
+      toast.error("Guide image must be JPG/PNG/WebP/GIF and less than 10MB.")
       return
     }
     setUploadingImage(true)
-    setError("")
     try {
       const uploaded = await uploadFile(file, "/tailorhub/stitching-services/guides")
       setForm((prev) => ({ ...prev, measurementGuideImage: uploaded.url }))
+      toast.success("Guide image uploaded.")
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Failed to upload guide image.")
+      toast.error(uploadError instanceof Error ? uploadError.message : "Failed to upload guide image.")
     } finally {
       setUploadingImage(false)
     }
@@ -268,11 +267,10 @@ export default function AdminStitchingServicesPage() {
 
   const handleFieldImageUpload = async (index: number, file: File) => {
     if (!isValidImageFile(file)) {
-      setError("Field image must be JPG/PNG/WebP/GIF and less than 10MB.")
+      toast.error("Field image must be JPG/PNG/WebP/GIF and less than 10MB.")
       return
     }
     setUploadingFieldIndex(index)
-    setError("")
     try {
       const uploaded = await uploadFile(file, "/tailorhub/stitching-services/field-guides")
       setForm((prev) => ({
@@ -281,8 +279,9 @@ export default function AdminStitchingServicesPage() {
           fieldIndex === index ? { ...field, image: uploaded.url } : field,
         ),
       }))
+      toast.success("Field image uploaded.")
     } catch (uploadError) {
-      setError(uploadError instanceof Error ? uploadError.message : "Failed to upload field image.")
+      toast.error(uploadError instanceof Error ? uploadError.message : "Failed to upload field image.")
     } finally {
       setUploadingFieldIndex(null)
     }
@@ -290,8 +289,6 @@ export default function AdminStitchingServicesPage() {
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    setError("")
-    setSuccess("")
 
     const measurementFields = form.measurementFields
       .map((field) => ({
@@ -303,7 +300,7 @@ export default function AdminStitchingServicesPage() {
       .filter((field) => field.label.length > 0 && field.key.length > 0)
 
     if (measurementFields.length === 0) {
-      setError("Add at least one measurement input field.")
+      toast.error("Add at least one measurement input field.")
       return
     }
 
@@ -331,11 +328,11 @@ export default function AdminStitchingServicesPage() {
 
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to save stitching service." }))
-        setError(data.error || "Failed to save stitching service.")
+        toast.error(data.error || "Failed to save stitching service.")
         return
       }
 
-      setSuccess(isEdit ? "Service updated." : "Service created.")
+      toast.success(isEdit ? "Service updated." : "Service created.")
       setPanelOpen(false)
       setForm(initialForm)
       await loadServices()
@@ -345,16 +342,19 @@ export default function AdminStitchingServicesPage() {
   }
 
   const onDelete = async (id: string) => {
-    setError("")
-    setSuccess("")
-    const response = await fetch(`/api/admin/stitching-services/${id}`, { method: "DELETE" })
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({ error: "Failed to delete service." }))
-      setError(data.error || "Failed to delete service.")
-      return
+    setActingId(id)
+    try {
+      const response = await fetch(`/api/admin/stitching-services/${id}`, { method: "DELETE" })
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({ error: "Failed to delete service." }))
+        toast.error(data.error || "Failed to delete service.")
+        return
+      }
+      toast.success("Service deleted.")
+      await loadServices()
+    } finally {
+      setActingId(null)
     }
-    setSuccess("Service deleted.")
-    await loadServices()
   }
 
   return (
@@ -363,8 +363,6 @@ export default function AdminStitchingServicesPage() {
         <h1 className="text-2xl md:text-3xl font-bold">Stitching Services</h1>
         {canAdd ? <Button type="button" onClick={openCreate}>Add Service</Button> : null}
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -440,6 +438,7 @@ export default function AdminStitchingServicesPage() {
                     <TableCell>
                       <div className="flex items-center justify-end">
                         <RowActionsMenu
+                          loading={actingId === service.id}
                           items={[
                             ...(canEdit ? [{ label: "Edit", onSelect: () => openEdit(service) }] : []),
                             ...(canDelete

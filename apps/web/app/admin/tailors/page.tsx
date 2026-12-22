@@ -5,8 +5,8 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
+import { toast } from "sonner"
 import { DatePicker } from "@/components/ui/date-picker"
-import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -79,8 +79,7 @@ export default function TailorsPage() {
   const canBulk = canEdit || canDelete
   const [tailors, setTailors] = useState<TailorRecord[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState("")
-  const [success, setSuccess] = useState("")
+  const [actingId, setActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [selectedCategories, setSelectedCategories] = useState<string[]>([])
@@ -106,14 +105,14 @@ export default function TailorsPage() {
       const response = await fetch("/api/admin/tailors", { cache: "no-store" })
       if (!response.ok) {
         setTailors([])
-        setError("Failed to load tailors.")
+        toast.error("Failed to load tailors.")
         return
       }
       const data = (await response.json()) as TailorRecord[]
       setTailors(data)
     } catch {
       setTailors([])
-      setError("Failed to load tailors.")
+      toast.error("Failed to load tailors.")
     } finally {
       setLoading(false)
     }
@@ -256,8 +255,6 @@ export default function TailorsPage() {
   const runBulk = async (action: "activate" | "deactivate" | "delete") => {
     if (selectedRowIds.length === 0) return
 
-    setError("")
-    setSuccess("")
     setBulkActionLoading(action)
 
     try {
@@ -273,8 +270,8 @@ export default function TailorsPage() {
       const successCount = results.filter((result) => result.status === "fulfilled" && result.value).length
       const failedCount = ids.length - successCount
 
-      if (successCount > 0) setSuccess(`${successCount} tailor(s) updated.`)
-      if (failedCount > 0) setError(`${failedCount} tailor(s) failed.`)
+      if (successCount > 0) toast.success(`${successCount} tailor(s) updated.`)
+      if (failedCount > 0) toast.error(`${failedCount} tailor(s) failed.`)
 
       setSelectedRowIds([])
       await loadTailors()
@@ -284,22 +281,25 @@ export default function TailorsPage() {
   }
 
   const runSingle = async (tailorId: string, action: "activate" | "deactivate" | "delete") => {
-    setError("")
-    setSuccess("")
-    const ok =
-      action === "activate"
-        ? await setTailorActive(tailorId, true)
-        : action === "deactivate"
-          ? await setTailorActive(tailorId, false)
-          : await deleteTailor(tailorId)
+    setActingId(tailorId)
+    try {
+      const ok =
+        action === "activate"
+          ? await setTailorActive(tailorId, true)
+          : action === "deactivate"
+            ? await setTailorActive(tailorId, false)
+            : await deleteTailor(tailorId)
 
-    if (!ok) {
-      setError("Failed to update tailor.")
-      return
+      if (!ok) {
+        toast.error("Failed to update tailor.")
+        return
+      }
+
+      toast.success(action === "delete" ? "Tailor deleted." : "Tailor status updated.")
+      await loadTailors()
+    } finally {
+      setActingId(null)
     }
-
-    setSuccess("Tailor updated.")
-    await loadTailors()
   }
 
   const openSpecsDialog = (tailor: TailorRecord) => {
@@ -322,8 +322,6 @@ export default function TailorsPage() {
   const saveSpecs = async () => {
     if (!activeTailor) return
     setSavingSpecs(true)
-    setError("")
-    setSuccess("")
     try {
       const response = await fetch(`/api/admin/tailors/${activeTailor.id}/specializations`, {
         method: "PATCH",
@@ -332,10 +330,10 @@ export default function TailorsPage() {
       })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to update specializations." }))
-        setError(data.error || "Failed to update specializations.")
+        toast.error(data.error || "Failed to update specializations.")
         return
       }
-      setSuccess("Specializations updated.")
+      toast.success("Specializations updated.")
       setSpecDialogOpen(false)
       await loadTailors()
     } finally {
@@ -366,8 +364,6 @@ export default function TailorsPage() {
       <div className="flex items-center justify-between gap-3">
         <h1 className="text-2xl md:text-3xl font-bold">Tailors Listing</h1>
       </div>
-
-      <FeedbackToasts error={error} success={success} />
 
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
@@ -558,6 +554,7 @@ export default function TailorsPage() {
                         <TableCell>
                           <div className="flex items-center justify-end">
                             <RowActionsMenu
+                            loading={actingId === tailor.id}
                             items={[
                               ...(canEdit
                                 ? [

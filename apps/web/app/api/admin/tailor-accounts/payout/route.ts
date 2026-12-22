@@ -3,6 +3,9 @@ import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { loadUnifiedStaffPayoutLedger, serializePayoutMeta } from "@/lib/staff-payouts"
+import { normalizeUserRoles } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
+import { buildPayoutWhatsAppLinks } from "@/lib/whatsapp"
 
 export async function POST(request: Request) {
   try {
@@ -44,14 +47,16 @@ export async function POST(request: Request) {
     // 1. Advance Payout (Tailor or Cutter)
     if (body.tailorId && !resolvedAssignmentId && !resolvedCutterOrderId) {
       const staff = await db.user.findFirst({
-        where: { id: body.tailorId, role: { in: ["TAILOR", "CUTTER"] } },
-        select: { id: true, name: true, role: true },
+        where: { id: body.tailorId, ...roleWhere(["TAILOR", "CUTTER"]) },
+        select: { id: true, name: true, phone: true, role: true, roles: true },
       })
       if (!staff) {
         return NextResponse.json({ error: "Tailor or Cutter not found" }, { status: 404 })
       }
 
-      const advancePrefix = staff.role === "CUTTER" ? "CUTTER_ADVANCE" : "TAILOR_ADVANCE"
+      const staffRoles = normalizeUserRoles(staff.role, staff.roles)
+      const isCutterOnly = staffRoles.includes("CUTTER") && !staffRoles.includes("TAILOR")
+      const advancePrefix = isCutterOnly ? "CUTTER_ADVANCE" : "TAILOR_ADVANCE"
 
       await db.payment.create({
         data: {
@@ -75,11 +80,24 @@ export async function POST(request: Request) {
         console.error("[admin/tailor-accounts/payout/post][advance-notification]", notificationError)
       }
 
+      const origin = new URL(request.url).origin
+      const wa = buildPayoutWhatsAppLinks({
+        toPhone: staff.phone,
+        recipientName: staff.name,
+        staffRole: isCutterOnly ? "Cutter" : "Tailor",
+        amountPaid: amount,
+        method: body.method || "CASH",
+        service: "Advance Payout",
+        pendingAfter: 0,
+        accountUrl: `${origin}/tailor/account`,
+      })
+
       return NextResponse.json({
         ok: true,
         paidAmount: amount,
         pendingAfter: null,
         mode: "ADVANCE",
+        whatsappLinks: wa ? [wa] : [],
       })
     }
 
@@ -100,7 +118,7 @@ export async function POST(request: Request) {
         return NextResponse.json({ error: "Cutter job not found on this order" }, { status: 404 })
       }
 
-      const [service, existingPayments] = await Promise.all([
+      const [service, existingPayments, cutterUser] = await Promise.all([
         db.stitchingService.findFirst({
           where: {
             OR: [{ key: order.serviceKey || "" }, { name: order.stitchingService }],
@@ -114,6 +132,10 @@ export async function POST(request: Request) {
             notes: { startsWith: `CUTTER_PAYOUT:${order.id}` },
           },
           select: { amount: true },
+        }),
+        db.user.findUnique({
+          where: { id: order.cutterId },
+          select: { id: true, name: true, phone: true },
         }),
       ])
 
@@ -151,11 +173,25 @@ export async function POST(request: Request) {
         console.error("[admin/tailor-accounts/payout/post][cutter-notification]", notificationError)
       }
 
+      const origin = new URL(request.url).origin
+      const wa = buildPayoutWhatsAppLinks({
+        toPhone: cutterUser?.phone,
+        recipientName: cutterUser?.name || order.cutterName,
+        staffRole: "Cutter",
+        amountPaid: payableAmount,
+        method: body.method || "CASH",
+        orderCode: `ST-${order.id.slice(-6).toUpperCase()}`,
+        service: order.stitchingService,
+        pendingAfter,
+        accountUrl: `${origin}/tailor/account`,
+      })
+
       return NextResponse.json({
         ok: true,
         paidAmount: payableAmount,
         pendingAfter,
         mode: "CUTTER_ORDER",
+        whatsappLinks: wa ? [wa] : [],
       })
     }
 
@@ -173,6 +209,7 @@ export async function POST(request: Request) {
           select: {
             id: true,
             name: true,
+            phone: true,
           },
         },
       },
@@ -239,10 +276,24 @@ export async function POST(request: Request) {
       console.error("[admin/tailor-accounts/payout/post][order-notification]", notificationError)
     }
 
+    const origin = new URL(request.url).origin
+    const wa = buildPayoutWhatsAppLinks({
+      toPhone: assignment.tailor.phone,
+      recipientName: assignment.tailor.name,
+      staffRole: "Tailor",
+      amountPaid: payableAmount,
+      method: body.method || "CASH",
+      orderCode: `ST-${assignment.stitchingOrder.id.slice(-6).toUpperCase()}`,
+      service: assignment.stitchingOrder.stitchingService,
+      pendingAfter,
+      accountUrl: `${origin}/tailor/account`,
+    })
+
     return NextResponse.json({
       ok: true,
       paidAmount: payableAmount,
       pendingAfter,
+      whatsappLinks: wa ? [wa] : [],
     })
   } catch (error) {
     console.error("[admin/tailor-accounts/payout/post]", error)
