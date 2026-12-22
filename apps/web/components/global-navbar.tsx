@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
@@ -23,8 +23,33 @@ export function GlobalNavbar() {
   const { count, wishlistCount } = useCart()
   const [mobileOpen, setMobileOpen] = useState(false)
   const [query, setQuery] = useState("")
+  const headerRef = useRef<HTMLElement | null>(null)
   const { dictionary } = useI18n()
   const appearance = useSiteAppearance()
+
+  useEffect(() => {
+    setMobileOpen(false)
+  }, [pathname])
+
+  useEffect(() => {
+    if (!mobileOpen) return
+    const handlePointerDown = (event: PointerEvent) => {
+      if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
+        setMobileOpen(false)
+      }
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setMobileOpen(false)
+      }
+    }
+    document.addEventListener("pointerdown", handlePointerDown)
+    document.addEventListener("keydown", handleKeyDown)
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown)
+      document.removeEventListener("keydown", handleKeyDown)
+    }
+  }, [mobileOpen])
 
   const navLinks = [
     { href: "/features", label: dictionary.navbar.features },
@@ -46,7 +71,17 @@ export function GlobalNavbar() {
 
   return (
     <>
-      <header className="fixed inset-x-0 top-0 z-[70] border-b border-border/75 bg-background/88 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78">
+      {mobileOpen ? (
+        <div
+          aria-hidden
+          onClick={() => setMobileOpen(false)}
+          className="fixed inset-0 top-[57px] z-[65] bg-black/25 backdrop-blur-[1px] lg:hidden"
+        />
+      ) : null}
+      <header
+        ref={headerRef}
+        className="fixed inset-x-0 top-0 z-[70] border-b border-border/75 bg-background/88 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78"
+      >
         <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 lg:gap-4">
             <Link href="/" className="flex shrink-0 items-center gap-2.5">

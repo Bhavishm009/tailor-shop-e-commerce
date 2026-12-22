@@ -467,11 +467,15 @@ export default function CustomStitchingPage() {
   // Auto-finalize draft when returning from login/signup with ?complete=1
   useEffect(() => {
     if (typeof window === "undefined") return
-    if (status !== "authenticated" || !isCustomer) return
-    if (loadingCatalog || autoSubmitTriggeredRef.current) return
+    if (status !== "authenticated" || loadingCatalog || autoSubmitTriggeredRef.current) return
 
     const params = new URLSearchParams(window.location.search)
     if (params.get("complete") !== "1") return
+
+    if (!isCustomer) {
+      setError("Please sign in with a customer account to finalize your custom order.")
+      return
+    }
 
     const raw = window.localStorage.getItem(GUEST_CUSTOM_DRAFT_KEY)
     if (!raw) return
@@ -514,6 +518,12 @@ export default function CustomStitchingPage() {
         }
       } else if (!clothType) {
         setError("Please select a cloth type.")
+        return false
+      }
+    }
+    if (targetStep >= 4 && !selectedMeasurementId) {
+      if (!(Number(chest) > 0) || !(Number(waist) > 0) || !(Number(shoulder) > 0) || !(Number(garmentLength) > 0)) {
+        setError("Please enter valid measurements (chest, waist, shoulder, and length).")
         return false
       }
     }
@@ -646,12 +656,12 @@ export default function CustomStitchingPage() {
         </div>
 
         {/* 4-Step Studio Progress Bar */}
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
           {[
-            { id: 1 as const, label: "1. Garment" },
-            { id: 2 as const, label: "2. Fabric" },
-            { id: 3 as const, label: "3. Measurements" },
-            { id: 4 as const, label: "4. Book" },
+            { id: 1 as const, shortLabel: "1. Garment", label: "1. Garment" },
+            { id: 2 as const, shortLabel: "2. Fabric", label: "2. Fabric" },
+            { id: 3 as const, shortLabel: "3. Fit", label: "3. Measurements" },
+            { id: 4 as const, shortLabel: "4. Book", label: "4. Book" },
           ].map((item) => {
             const active = step === item.id
             const done = step > item.id
@@ -665,7 +675,7 @@ export default function CustomStitchingPage() {
                   }
                 }}
                 className={cn(
-                  "flex items-center justify-center gap-1.5 rounded-full border px-3 py-2 text-xs font-semibold transition-all sm:text-sm",
+                  "flex min-w-0 items-center justify-center gap-1 rounded-full border px-2 py-2 text-[11px] font-semibold transition-all sm:gap-1.5 sm:px-3 sm:text-sm",
                   active
                     ? "border-primary bg-primary text-primary-foreground shadow-xs"
                     : done
@@ -673,8 +683,9 @@ export default function CustomStitchingPage() {
                       : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
               >
-                {done ? <Check className="h-3.5 w-3.5 shrink-0" /> : null}
-                <span className="truncate">{item.label}</span>
+                {done ? <Check className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" /> : null}
+                <span className="truncate sm:hidden">{item.shortLabel}</span>
+                <span className="hidden truncate sm:inline">{item.label}</span>
               </button>
             )
           })}
@@ -774,10 +785,10 @@ export default function CustomStitchingPage() {
                     </div>
                   )}
 
-                  <div className="flex justify-end pt-2">
+                  <div className="flex flex-col pt-2 sm:flex-row sm:justify-end">
                     <Button
                       type="button"
-                      size="lg"
+                      className="w-full sm:w-auto"
                       onClick={() => {
                         if (validateBeforeStep(2)) setStep(2)
                       }}
@@ -807,7 +818,13 @@ export default function CustomStitchingPage() {
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => setFabricMode(opt.id)}
+                          onClick={() => {
+                            setFabricMode(opt.id)
+                            if (opt.id === "WITH_SHOP_FABRIC" && !fabricOptionId) {
+                              const firstAvailable = fabrics.find((f) => f.stockMeters > 0) || fabrics[0]
+                              if (firstAvailable) setFabricOptionId(firstAvailable.id)
+                            }
+                          }}
                           className={cn(
                             "rounded-xl border p-3 text-left transition-all",
                             active
@@ -963,14 +980,14 @@ export default function CustomStitchingPage() {
                     </div>
                   )}
 
-                  <div className="flex items-center justify-between pt-2">
-                    <Button type="button" variant="outline" onClick={() => setStep(1)}>
+                  <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(1)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
                     <Button
                       type="button"
-                      size="lg"
+                      className="w-full sm:w-auto"
                       onClick={() => {
                         if (validateBeforeStep(3)) setStep(3)
                       }}
@@ -1144,14 +1161,14 @@ export default function CustomStitchingPage() {
                     />
                   </div>
 
-                  <div className="flex items-center justify-between pt-2">
-                    <Button type="button" variant="outline" onClick={() => setStep(2)}>
+                  <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(2)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
                     <Button
                       type="button"
-                      size="lg"
+                      className="w-full sm:w-auto"
                       onClick={() => {
                         if (validateBeforeStep(4)) setStep(4)
                       }}
@@ -1321,29 +1338,34 @@ export default function CustomStitchingPage() {
                     </div>
                   ) : null}
 
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-4">
-                    <Button type="button" variant="outline" onClick={() => setStep(3)}>
+                  <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
+                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(3)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
 
                     {!session?.user ? (
-                      <div className="flex flex-wrap items-center gap-2.5">
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                         <Button
                           type="button"
                           variant="outline"
+                          className="w-full sm:w-auto"
                           onClick={() => void handleFinalSubmit("signup")}
                         >
                           Create Account &amp; Book
                         </Button>
-                        <Button type="button" size="lg" onClick={() => void handleFinalSubmit("login")}>
+                        <Button
+                          type="button"
+                          className="w-full sm:w-auto"
+                          onClick={() => void handleFinalSubmit("login")}
+                        >
                           Sign In &amp; Confirm Order
                         </Button>
                       </div>
                     ) : (
                       <Button
                         type="button"
-                        size="lg"
+                        className="w-full sm:w-auto"
                         disabled={submitting || !isCustomer}
                         onClick={() => void handleFinalSubmit("submit")}
                       >
