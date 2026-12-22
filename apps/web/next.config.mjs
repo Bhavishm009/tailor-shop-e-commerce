@@ -31,6 +31,18 @@ const nextConfig = {
     unoptimized: true,
     remotePatterns: imageRemotePatterns,
   },
+  async headers() {
+    return [
+      {
+        source: "/downloads/:file(.*\\.apk)",
+        headers: [
+          { key: "Content-Type", value: "application/vnd.android.package-archive" },
+          { key: "Content-Disposition", value: "attachment" },
+          { key: "Cache-Control", value: "no-store, must-revalidate" },
+        ],
+      },
+    ]
+  },
 }
 
 export default nextConfig

@@ -38,7 +38,6 @@ export function CustomerMobileBottomBar() {
       label: "Custom",
       icon: Scissors,
       active: pathname.startsWith("/custom-stitching") || pathname.startsWith("/customer/orders/custom"),
-      featured: true,
     },
     {
       key: "bag",
@@ -63,57 +62,58 @@ export function CustomerMobileBottomBar() {
     },
   ]
 
+  const activeIndex = tabs.findIndex((tab) => tab.active)
+
   return (
     <>
-      <div aria-hidden className="h-24" />
+      <div aria-hidden className="h-24 md:hidden" />
       <nav
-        aria-label="Customer bottom navigation"
-        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[80]"
+        aria-label="Customer mobile navigation"
+        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[80] md:hidden"
       >
-        <div className="pointer-events-auto mx-auto flex max-w-md items-center justify-between gap-1 rounded-3xl border border-white/50 bg-card/75 px-2 py-1.5 shadow-2xl backdrop-blur-2xl supports-[backdrop-filter]:bg-card/68 dark:border-white/15 dark:bg-card/72">
-          {tabs.map((tab) => {
-            const Icon = tab.icon
-            if (tab.featured) {
+        <div className="pointer-events-auto mx-auto max-w-md rounded-3xl border border-white/50 bg-card/75 p-1.5 shadow-2xl backdrop-blur-2xl supports-[backdrop-filter]:bg-card/68 dark:border-white/15 dark:bg-card/72">
+          <div className="relative grid grid-cols-5 items-center">
+            <span
+              aria-hidden
+              style={{
+                transform: activeIndex >= 0 ? `translateX(${activeIndex * 100}%)` : "translateX(0%)",
+              }}
+              className={cn(
+                "pointer-events-none absolute inset-y-0 left-0 w-1/5 rounded-2xl bg-sidebar-accent shadow-xs transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                activeIndex >= 0 ? "opacity-100" : "opacity-0",
+              )}
+            />
+            {tabs.map((tab) => {
+              const Icon = tab.icon
               return (
                 <Link
                   key={tab.key}
                   href={tab.href}
                   className={cn(
-                    "flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-semibold transition-transform active:scale-95",
+                    "relative z-10 flex flex-col items-center justify-center gap-0.5 rounded-2xl py-1.5 text-[11px] transition-colors duration-200 active:scale-95",
                     tab.active
-                      ? "bg-accent text-accent-foreground shadow-sm"
-                      : "bg-primary text-primary-foreground shadow-sm",
+                      ? "font-semibold text-sidebar-accent-foreground"
+                      : "font-medium text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <Icon className="h-4 w-4" />
+                  <div className="relative">
+                    <Icon
+                      className={cn(
+                        "h-4 w-4 transition-transform duration-200 ease-out",
+                        tab.active ? "-translate-y-0.5 scale-110" : "scale-100",
+                      )}
+                    />
+                    {typeof tab.badge === "number" && tab.badge > 0 ? (
+                      <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-accent-foreground">
+                        {tab.badge > 99 ? "99+" : tab.badge}
+                      </span>
+                    ) : null}
+                  </div>
                   <span>{tab.label}</span>
                 </Link>
               )
-            }
-
-            return (
-              <Link
-                key={tab.key}
-                href={tab.href}
-                className={cn(
-                  "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[11px] font-medium transition-colors",
-                  tab.active
-                    ? "bg-sidebar-accent font-semibold text-sidebar-accent-foreground"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <div className="relative">
-                  <Icon className="h-4 w-4" />
-                  {typeof tab.badge === "number" && tab.badge > 0 ? (
-                    <span className="absolute -right-2 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-accent px-1 text-[9px] font-bold text-accent-foreground">
-                      {tab.badge > 99 ? "99+" : tab.badge}
-                    </span>
-                  ) : null}
-                </div>
-                <span>{tab.label}</span>
-              </Link>
-            )
-          })}
+            })}
+          </div>
         </div>
       </nav>
     </>

@@ -6,8 +6,16 @@ const THEME_PREF_KEY = "tailorhub_mobile_theme"
 const API_URL_KEY = "tailorhub_mobile_api_url"
 const APPEARANCE_CACHE_KEY = "tailorhub_mobile_appearance"
 
-export const PRODUCTION_API_URL = "https://tailor-shop-e-commerce.forkrail.app"
-export const DEFAULT_API_URLS = [PRODUCTION_API_URL]
+export const FORKRAIL_API_URL = "https://tailor-shop-e-commerce.forkrail.app"
+export const VERCEL_API_URL = "https://tailor-shop-seven.vercel.app"
+
+function normalizeApiUrl(raw?: string | null): string {
+  const trimmed = (raw || "").trim().replace(/\/+$/, "")
+  return trimmed || FORKRAIL_API_URL
+}
+
+export const PRODUCTION_API_URL = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL)
+export const DEFAULT_API_URLS = Array.from(new Set([PRODUCTION_API_URL, FORKRAIL_API_URL, VERCEL_API_URL]))
 
 export type AppearancePayload = {
   brandName: string

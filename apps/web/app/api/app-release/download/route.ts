@@ -1,13 +1,28 @@
 import fs from "fs"
 import { NextResponse } from "next/server"
-import { getLatestAppRelease, readJsonReleaseFallback, resolveLatestApkFilePath } from "@/lib/app-release"
+import {
+  detectDeploymentTarget,
+  getApkFilenameForTarget,
+  getLatestAppRelease,
+  readJsonReleaseFallback,
+  resolveLatestApkFilePath,
+} from "@/lib/app-release"
 
 export async function GET(request: Request) {
   try {
+    const parsedUrl = new URL(request.url)
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim()
+    const host = forwardedHost || request.headers.get("host") || parsedUrl.host
+    const proto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || parsedUrl.protocol.replace(":", "")
+    const origin = `${proto}://${host}`
+
+    const target = detectDeploymentTarget(request.url, host)
+    const apkFilename = getApkFilenameForTarget(target)
+
     const release = await getLatestAppRelease("android")
     const bundledMeta = readJsonReleaseFallback()
     const bundledVersionCode = Number(bundledMeta?.versionCode || 0)
-    const apkFile = resolveLatestApkFilePath()
+    const apkFile = resolveLatestApkFilePath(target)
 
     // Prefer an external HTTPS APK URL if no bundled APK exists OR DB points to a newer versionCode
     if (
@@ -21,11 +36,12 @@ export async function GET(request: Request) {
     if (apkFile) {
       const buffer = fs.readFileSync(apkFile)
       const safeVer = release.versionName.replace(/[^a-zA-Z0-9._-]/g, "") || "latest"
+      const downloadName = target === "vercel" ? `TailorHub-vercel-v${safeVer}.apk` : `TailorHub-v${safeVer}.apk`
       return new NextResponse(buffer, {
         status: 200,
         headers: {
           "Content-Type": "application/vnd.android.package-archive",
-          "Content-Disposition": `attachment; filename="TailorHub-v${safeVer}.apk"`,
+          "Content-Disposition": `attachment; filename="${downloadName}"`,
           "Content-Length": String(buffer.byteLength),
           "Cache-Control": "no-store",
         },
@@ -36,16 +52,24 @@ export async function GET(request: Request) {
       return NextResponse.redirect(release.apkUrl, 302)
     }
 
-    const envApkUrl = process.env.APK_DOWNLOAD_URL?.trim()
+    const targetEnvApkUrl =
+      target === "vercel"
+        ? process.env.APK_DOWNLOAD_URL_VERCEL?.trim()
+        : process.env.APK_DOWNLOAD_URL_FORKRAIL?.trim()
+    const envApkUrl = targetEnvApkUrl || process.env.APK_DOWNLOAD_URL?.trim()
     if (envApkUrl && /^https?:\/\//i.test(envApkUrl)) {
       return NextResponse.redirect(envApkUrl, 302)
     }
 
-    const origin = new URL(request.url).origin
+    // On Vercel serverless, public/ static assets are served by Edge CDN rather than bundled into the function.
+    if (process.env.VERCEL === "1" || Boolean(process.env.VERCEL_URL)) {
+      return NextResponse.redirect(`${origin}/downloads/${apkFilename}`, 302)
+    }
+
     return NextResponse.json(
       {
         error: "Android APK file not uploaded yet on this host.",
-        expectedPath: `${origin}/downloads/TailorHub-latest.apk`,
+        expectedPath: `${origin}/downloads/${apkFilename}`,
       },
       { status: 404 },
     )

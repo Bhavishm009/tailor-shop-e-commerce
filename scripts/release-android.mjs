@@ -27,11 +27,33 @@ const shouldBump = process.argv.includes("--bump")
 const shouldNotify = process.argv.includes("--notify") || shouldBump
 const shouldPush = process.argv.includes("--push")
 const skipBuild = process.argv.includes("--skip-build")
+const targetArgIdx = process.argv.indexOf("--target")
+const rawTarget = targetArgIdx >= 0 ? (process.argv[targetArgIdx + 1] || "").trim().toLowerCase() : "all"
 const notesArgIdx = process.argv.indexOf("--notes")
 const customNotes =
   notesArgIdx >= 0 && process.argv[notesArgIdx + 1]
     ? process.argv[notesArgIdx + 1]
     : "New TailorHub Android release with storefront updates, notifications & auto-update."
+
+const APK_TARGETS = {
+  forkrail: {
+    name: "forkrail",
+    apiUrl: "https://tailor-shop-e-commerce.forkrail.app",
+    outputs: [
+      path.join(rootDir, "TailorHub-release.apk"),
+      path.join(rootDir, "apps", "mobile", "TailorHub-release.apk"),
+      path.join(downloadsDir, "TailorHub-latest.apk"),
+    ],
+  },
+  vercel: {
+    name: "vercel",
+    apiUrl: "https://tailor-shop-seven.vercel.app",
+    outputs: [path.join(downloadsDir, "TailorHub-vercel-latest.apk")],
+  },
+}
+
+const selectedTargetNames =
+  rawTarget === "forkrail" || rawTarget === "vercel" ? [rawTarget] : ["forkrail", "vercel"]
 
 function bumpPatch(versionStr) {
   const parts = String(versionStr || "1.0.0")
@@ -138,26 +160,45 @@ gradleText = gradleText.replace(/versionName\s+"[^"]+"/, `versionName "${version
 fs.writeFileSync(buildGradlePath, gradleText, "utf8")
 
 if (!skipBuild) {
-  console.log(`Building TailorHub Android v${versionName} (versionCode ${versionCode})...`)
   const gradlew = process.platform === "win32" ? "gradlew.bat" : "./gradlew"
-  execSync(`${gradlew} assembleRelease`, {
-    cwd: path.join(rootDir, "apps", "mobile", "android"),
-    stdio: "inherit",
-  })
-
-  if (!fs.existsSync(builtApkPath)) {
-    throw new Error(`Release APK not found at ${builtApkPath}`)
-  }
+  const androidDir = path.join(rootDir, "apps", "mobile", "android")
+  const bundleDirsToClear = [
+    path.join(androidDir, "app", "build", "generated", "assets"),
+    path.join(androidDir, "app", "build", "intermediates", "assets"),
+    path.join(androidDir, "app", "build", "intermediates", "compressed_assets"),
+    path.join(androidDir, "app", "build", "outputs", "apk", "release"),
+  ]
 
   fs.mkdirSync(downloadsDir, { recursive: true })
-  const targets = [
-    path.join(rootDir, "TailorHub-release.apk"),
-    path.join(rootDir, "apps", "mobile", "TailorHub-release.apk"),
-    path.join(downloadsDir, "TailorHub-latest.apk"),
-  ]
-  for (const dest of targets) {
-    fs.copyFileSync(builtApkPath, dest)
-    console.log(`Copied APK -> ${path.relative(rootDir, dest)}`)
+
+  for (const targetName of selectedTargetNames) {
+    const target = APK_TARGETS[targetName]
+    console.log(
+      `Building TailorHub Android v${versionName} (versionCode ${versionCode}) for ${target.name} (${target.apiUrl})...`,
+    )
+
+    // Ensure Gradle always re-bundles JS when switching EXPO_PUBLIC_API_URL between targets
+    for (const dir of bundleDirsToClear) {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+
+    execSync(`${gradlew} assembleRelease`, {
+      cwd: androidDir,
+      stdio: "inherit",
+      env: {
+        ...process.env,
+        EXPO_PUBLIC_API_URL: target.apiUrl,
+      },
+    })
+
+    if (!fs.existsSync(builtApkPath)) {
+      throw new Error(`Release APK not found at ${builtApkPath}`)
+    }
+
+    for (const dest of target.outputs) {
+      fs.copyFileSync(builtApkPath, dest)
+      console.log(`Copied ${target.name} APK -> ${path.relative(rootDir, dest)}`)
+    }
   }
 } else {
   console.log(`Skipping Gradle build; syncing TailorHub Android v${versionName} (versionCode ${versionCode})...`)
@@ -180,7 +221,7 @@ await publishReleaseToDatabase(releaseMeta)
 if (shouldPush) {
   console.log("Publishing updated APK & release metadata to git remote...")
   execSync(
-    "git add TailorHub-release.apk apps/mobile/TailorHub-release.apk apps/mobile/app.json apps/web/public/downloads/TailorHub-latest.apk apps/web/public/downloads/android-release.json",
+    "git add TailorHub-release.apk apps/mobile/TailorHub-release.apk apps/mobile/app.json apps/web/public/downloads/TailorHub-latest.apk apps/web/public/downloads/TailorHub-vercel-latest.apk apps/web/public/downloads/android-release.json",
     { cwd: rootDir, stdio: "inherit" },
   )
   execSync(

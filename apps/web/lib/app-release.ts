@@ -74,13 +74,47 @@ export async function getLatestAppRelease(platform = "android"): Promise<AppRele
   }
 }
 
-export function resolveLatestApkFilePath(): string | null {
-  const candidates = [
-    path.join(process.cwd(), "public", "downloads", "TailorHub-latest.apk"),
-    path.join(process.cwd(), "apps", "web", "public", "downloads", "TailorHub-latest.apk"),
-    path.join(process.cwd(), "TailorHub-release.apk"),
-    path.join(process.cwd(), "..", "..", "TailorHub-release.apk"),
-  ]
+export type DeploymentTarget = "vercel" | "forkrail"
+
+export function detectDeploymentTarget(requestUrl?: string, hostHeader?: string | null): DeploymentTarget {
+  let host = (hostHeader || "").trim().toLowerCase()
+  if (!host && requestUrl) {
+    try {
+      host = new URL(requestUrl).host.toLowerCase()
+    } catch {
+      host = ""
+    }
+  }
+  if (host.includes("vercel.app") || host.includes("tailor-shop-seven")) {
+    return "vercel"
+  }
+  if (host.includes("forkrail.app")) {
+    return "forkrail"
+  }
+  if (process.env.VERCEL === "1" || Boolean(process.env.VERCEL_URL)) {
+    return "vercel"
+  }
+  return "forkrail"
+}
+
+export function getApkFilenameForTarget(target: DeploymentTarget): string {
+  return target === "vercel" ? "TailorHub-vercel-latest.apk" : "TailorHub-latest.apk"
+}
+
+export function resolveLatestApkFilePath(target: DeploymentTarget = "forkrail"): string | null {
+  const filename = getApkFilenameForTarget(target)
+  const candidates =
+    target === "vercel"
+      ? [
+          path.join(process.cwd(), "public", "downloads", filename),
+          path.join(process.cwd(), "apps", "web", "public", "downloads", filename),
+        ]
+      : [
+          path.join(process.cwd(), "public", "downloads", filename),
+          path.join(process.cwd(), "apps", "web", "public", "downloads", filename),
+          path.join(process.cwd(), "TailorHub-release.apk"),
+          path.join(process.cwd(), "..", "..", "TailorHub-release.apk"),
+        ]
   for (const file of candidates) {
     if (fs.existsSync(/*turbopackIgnore: true*/ file)) return file
   }

@@ -33,8 +33,10 @@ jobs:
       - name: Build Android Release APK
         run: node scripts/release-android.mjs
 
-      - name: Upload TailorHub Release APK
+      - name: Upload TailorHub Release APKs
         uses: actions/upload-artifact@v4
         with:
-          name: TailorHub-release-apk
-          path: TailorHub-release.apk
+          name: TailorHub-release-apks
+          path: |
+            TailorHub-release.apk
+            apps/web/public/downloads/TailorHub-vercel-latest.apk
