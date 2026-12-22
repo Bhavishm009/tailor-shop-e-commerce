@@ -2,27 +2,28 @@
   "name": "tailorhub-monorepo",
   "version": "1.0.0",
   "private": true,
+  "packageManager": "yarn@1.22.22",
   "description": "TailorHub Monorepo (Next.js Web + React Native Expo Mobile)",
   "workspaces": [
     "apps/*"
   ],
   "scripts": {
-    "dev": "npm --workspace=@tailorhub/web run dev",
-    "dev:web": "npm --workspace=@tailorhub/web run dev",
-    "dev:mobile": "npm --workspace=@tailorhub/mobile run start",
-    "android": "npm --workspace=@tailorhub/mobile run android",
-    "ios": "npm --workspace=@tailorhub/mobile run ios",
-    "build": "npm --workspace=@tailorhub/web run build",
-    "build:web": "npm --workspace=@tailorhub/web run build",
+    "dev": "yarn workspace @tailorhub/web dev",
+    "dev:web": "yarn workspace @tailorhub/web dev",
+    "dev:mobile": "yarn workspace @tailorhub/mobile start",
+    "android": "yarn workspace @tailorhub/mobile android",
+    "ios": "yarn workspace @tailorhub/mobile ios",
+    "build": "yarn workspace @tailorhub/web build",
+    "build:web": "yarn workspace @tailorhub/web build",
     "build:mobile:android": "node scripts/release-android.mjs",
     "release:mobile:android": "node scripts/release-android.mjs --bump",
-    "start": "npm --workspace=@tailorhub/web run start",
-    "lint": "npm --workspace=@tailorhub/web run lint",
-    "migrate": "npm --workspace=@tailorhub/web run migrate",
-    "seed": "npm --workspace=@tailorhub/web run seed",
-    "postinstall": "npm --workspace=@tailorhub/web run postinstall"
+    "start": "yarn workspace @tailorhub/web start",
+    "lint": "yarn workspace @tailorhub/web lint",
+    "migrate": "yarn workspace @tailorhub/web migrate",
+    "seed": "yarn workspace @tailorhub/web seed",
+    "postinstall": "yarn workspace @tailorhub/web prisma:generate"
   },
-  "overrides": {
+  "resolutions": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0"
   }

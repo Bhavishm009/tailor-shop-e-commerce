@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npx prisma migrate deploy && npm run build",
-  "devCommand": "next dev",
-  "installCommand": "npm install && npx prisma generate"
+  "buildCommand": "yarn prisma migrate deploy && yarn build",
+  "devCommand": "yarn dev",
+  "installCommand": "yarn install && yarn prisma generate"
 }

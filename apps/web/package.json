@@ -13,7 +13,7 @@
     "dev": "next dev",
     "lint": "eslint .",
     "migrate": "prisma migrate deploy",
-    "postinstall": "prisma generate",
+    "prisma:generate": "prisma generate",
     "preview:cf": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "seed": "tsx scripts/seed.ts",
     "start": "next start"

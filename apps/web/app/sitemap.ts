@@ -31,6 +31,8 @@ function getLanguageAlternates(path: string) {
   }
 }
 
+export const revalidate = 300
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date()
   const staticRoutes: MetadataRoute.Sitemap = [
@@ -86,16 +88,31 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ]
 
-  const blogRoutes: MetadataRoute.Sitemap = (
-    await db.blogPost.findMany({
-      where: { isPublished: true },
-      select: {
-        slug: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: "desc" },
-    })
-  ).map((post) => ({
+  const [blogs, products] = await Promise.all([
+    db.blogPost
+      .findMany({
+        where: { isPublished: true },
+        select: {
+          slug: true,
+          updatedAt: true,
+        },
+        orderBy: { updatedAt: "desc" },
+      })
+      .catch(() => []),
+    db.product
+      .findMany({
+        where: { isActive: true },
+        select: {
+          id: true,
+          slug: true,
+          updatedAt: true,
+        },
+        orderBy: { updatedAt: "desc" },
+      })
+      .catch(() => []),
+  ])
+
+  const blogRoutes: MetadataRoute.Sitemap = blogs.map((post) => ({
     url: `${baseUrl}/blog/${post.slug}`,
     lastModified: post.updatedAt,
     changeFrequency: "weekly",
@@ -103,17 +120,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     alternates: { languages: getLanguageAlternates(`/blog/${post.slug}`) },
   }))
 
-  const productRoutes: MetadataRoute.Sitemap = (
-    await db.product.findMany({
-      where: { isActive: true },
-      select: {
-        id: true,
-        slug: true,
-        updatedAt: true,
-      },
-      orderBy: { updatedAt: "desc" },
-    })
-  ).map((product) => {
+  const productRoutes: MetadataRoute.Sitemap = products.map((product) => {
     const productPath = getProductPath(product)
     return {
       url: `${baseUrl}${productPath}`,
