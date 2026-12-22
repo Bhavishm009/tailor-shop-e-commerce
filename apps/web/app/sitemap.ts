@@ -2,8 +2,9 @@ import type { MetadataRoute } from "next"
 import { db } from "@/lib/db"
 import { supportedLanguages } from "@/lib/i18n"
 import { getProductPath } from "@/lib/slug"
+import { getSiteUrl } from "@/lib/site-url"
 
-const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+const baseUrl = getSiteUrl()
 const localeRegionMap: Record<string, string> = {
   en: "en-IN",
   hi: "hi-IN",
@@ -71,20 +72,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: "weekly",
       priority: 0.6,
       alternates: { languages: getLanguageAlternates("/search") },
-    },
-    {
-      url: `${baseUrl}/login`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.5,
-      alternates: { languages: getLanguageAlternates("/login") },
-    },
-    {
-      url: `${baseUrl}/signup`,
-      lastModified: now,
-      changeFrequency: "monthly",
-      priority: 0.5,
-      alternates: { languages: getLanguageAlternates("/signup") },
     },
   ]
 

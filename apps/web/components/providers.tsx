@@ -3,7 +3,7 @@
 import type React from "react"
 import { createContext, useContext, useEffect, useState } from "react"
 import { SessionProvider } from "next-auth/react"
-import { ThemeProvider, useTheme } from "next-themes"
+import { ThemeProvider, useTheme } from "@/components/theme-provider"
 import { CartProvider } from "@/components/cart-provider"
 import { I18nProvider } from "@/components/i18n-provider"
 import { Toaster } from "@/components/ui/sonner"

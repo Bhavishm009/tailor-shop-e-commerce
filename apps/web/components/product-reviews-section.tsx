@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { FeedbackToasts } from "@/components/feedback-toasts"
+import { formatDisplayDate, formatTimeAgoOrDate } from "@/lib/date-format"
 
 type ReviewItem = {
   id: string
@@ -195,7 +196,9 @@ export function ProductReviewsSection({
             <Card key={review.id} className="p-4 space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <p className="font-medium">{review.customer.name}</p>
-                <p className="text-xs text-muted-foreground">{new Date(review.createdAt).toLocaleDateString()}</p>
+                <p className="text-xs text-muted-foreground" title={formatDisplayDate(review.createdAt)}>
+                  {formatDisplayDate(review.createdAt)} • {formatTimeAgoOrDate(review.createdAt)}
+                </p>
               </div>
               <div className="flex items-center gap-1">
                 {[1, 2, 3, 4, 5].map((value) => (

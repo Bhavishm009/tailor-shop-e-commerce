@@ -17,6 +17,7 @@ import {
   DrawerTrigger,
 } from "@/components/ui/drawer"
 import { useI18n } from "@/components/i18n-provider"
+import { SmartSearchInput } from "@/components/smart-search-input"
 import { localizeCatalogLabel } from "@/lib/localize"
 import { cn } from "@/lib/utils"
 
@@ -411,6 +412,14 @@ export function ProductsTopToolbar(props: FilterProps & { total: number }) {
 
   return (
     <div className="space-y-2.5">
+      <div className="md:hidden">
+        <SmartSearchInput
+          defaultValue={props.q}
+          targetPath="/products"
+          placeholder="Search blue shirt, kurta under 500..."
+          buttonLabel="Go"
+        />
+      </div>
       <div className="sticky top-[57px] z-30 -mx-4 flex flex-wrap items-center justify-between gap-2 border-b border-border/75 bg-background/95 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:border-b-0 lg:bg-transparent lg:px-0 lg:py-0 lg:backdrop-blur-none">
         <div className="flex items-center gap-2">
           <div className="lg:hidden">

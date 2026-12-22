@@ -31,17 +31,23 @@ export function LoginScreen({
     loginWithPassword,
     requestLoginOtp,
     loginWithOtp,
+    requestPasswordResetOtp,
+    resetPasswordWithOtp,
     loginWithBiometrics,
     biometricSupported,
     biometricEnabled,
     biometricEmail,
   } = useAuth()
 
-  const [mode, setMode] = useState<"password" | "otp">("password")
+  const [mode, setMode] = useState<"password" | "otp" | "forgot">("password")
   const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState("")
   const [otp, setOtp] = useState("")
   const [otpSent, setOtpSent] = useState(false)
+  const [resetOtp, setResetOtp] = useState("")
+  const [newPassword, setNewPassword] = useState("")
+  const [confirmNewPassword, setConfirmNewPassword] = useState("")
+  const [resetOtpSent, setResetOtpSent] = useState(false)
   const [busy, setBusy] = useState(false)
   const [bioBusy, setBioBusy] = useState(false)
   const [submitted, setSubmitted] = useState(false)
@@ -119,6 +125,63 @@ export function LoginScreen({
       setError(err instanceof Error ? err.message : "Biometric sign-in failed.")
     } finally {
       setBioBusy(false)
+    }
+  }
+
+  const handleRequestResetOtp = async () => {
+    setSubmitted(true)
+    setError("")
+    setInfo("")
+    if (!isEmailValid) {
+      setError("Enter a valid registered email address.")
+      return
+    }
+    setBusy(true)
+    try {
+      const msg = await requestPasswordResetOtp(email)
+      setResetOtpSent(true)
+      setInfo(msg)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to send reset OTP.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleResetPassword = async () => {
+    setSubmitted(true)
+    setError("")
+    setInfo("")
+    if (!isEmailValid) {
+      setError("Enter a valid registered email address.")
+      return
+    }
+    if (!/^\d{6}$/.test(resetOtp.trim())) {
+      setError("Enter the 6-digit OTP sent to your email.")
+      return
+    }
+    if (newPassword.trim().length < 6) {
+      setError("New password must be at least 6 characters.")
+      return
+    }
+    if (newPassword !== confirmNewPassword) {
+      setError("Passwords do not match.")
+      return
+    }
+    setBusy(true)
+    try {
+      const msg = await resetPasswordWithOtp(email, resetOtp, newPassword)
+      setResetOtpSent(false)
+      setResetOtp("")
+      setNewPassword("")
+      setConfirmNewPassword("")
+      setPassword("")
+      setMode("password")
+      setInfo(msg)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to reset password.")
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -247,6 +310,17 @@ export function LoginScreen({
               errorText={submitted && !password ? "Password is required." : ""}
             />
             <Pressable
+              onPress={() => {
+                setMode("forgot")
+                setResetOtpSent(false)
+                setError("")
+                setInfo("")
+              }}
+              style={{ alignSelf: "flex-end", marginTop: -4 }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Forgot Password?</Text>
+            </Pressable>
+            <Pressable
               onPress={() => void submitPassword()}
               disabled={busy || bioBusy}
               style={[
@@ -263,6 +337,92 @@ export function LoginScreen({
               ) : (
                 <Text style={[styles.submitText, { color: tokens.primaryForeground }]}>Sign In</Text>
               )}
+            </Pressable>
+          </>
+        ) : mode === "forgot" ? (
+          <>
+            <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
+              {resetOtpSent
+                ? "Enter the 6-digit OTP sent to your email and set a new password."
+                : "Enter your registered email to receive a 6-digit password reset OTP."}
+            </Text>
+            {resetOtpSent ? (
+              <>
+                <UnderlineInput
+                  label="6-Digit Reset OTP"
+                  required
+                  value={resetOtp}
+                  onChangeText={(txt) => setResetOtp(txt.replace(/\D/g, "").slice(0, 6))}
+                  placeholder="123456"
+                  keyboardType="number-pad"
+                  maxLength={6}
+                />
+                <UnderlineInput
+                  label="New Password"
+                  required
+                  value={newPassword}
+                  onChangeText={setNewPassword}
+                  placeholder="At least 6 characters"
+                  isPassword
+                />
+                <UnderlineInput
+                  label="Confirm Password"
+                  required
+                  value={confirmNewPassword}
+                  onChangeText={setConfirmNewPassword}
+                  placeholder="Re-enter new password"
+                  isPassword
+                />
+              </>
+            ) : null}
+            <View style={{ flexDirection: "row", gap: 10 }}>
+              <Pressable
+                onPress={() => void handleRequestResetOtp()}
+                disabled={busy || bioBusy}
+                style={[
+                  styles.outlineBtn,
+                  {
+                    borderColor: tokens.border,
+                    borderRadius: tokens.radius,
+                    flex: resetOtpSent ? 1 : undefined,
+                  },
+                ]}
+              >
+                <Mail size={15} color={tokens.foreground} />
+                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>
+                  {resetOtpSent ? "Resend OTP" : "Send Reset OTP"}
+                </Text>
+              </Pressable>
+              {resetOtpSent ? (
+                <Pressable
+                  onPress={() => void handleResetPassword()}
+                  disabled={busy || bioBusy}
+                  style={[
+                    styles.submitBtn,
+                    {
+                      flex: 1,
+                      backgroundColor: tokens.primary,
+                      borderRadius: tokens.radius,
+                    },
+                  ]}
+                >
+                  {busy ? (
+                    <ActivityIndicator color={tokens.primaryForeground} />
+                  ) : (
+                    <Text style={[styles.submitText, { color: tokens.primaryForeground }]}>Reset Password</Text>
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={() => {
+                setMode("password")
+                setError("")
+                setInfo("")
+              }}
+              style={{ alignSelf: "center", paddingTop: 2 }}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>Back to Password Sign In</Text>
             </Pressable>
           </>
         ) : (

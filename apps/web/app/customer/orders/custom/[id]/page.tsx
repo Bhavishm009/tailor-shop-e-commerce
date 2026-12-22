@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { OrderChatPanel } from "@/components/order-chat-panel"
 import { ChevronLeft, Download } from "lucide-react"
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/date-format"
 
 type CustomOrderDetail = {
   id: string
@@ -176,7 +177,7 @@ export default function CustomerCustomOrderDetailPage() {
       doc.setFontSize(18)
       doc.text("TailorHub Invoice", 38, 20)
       doc.setFontSize(10)
-      doc.text(`Invoice Date: ${new Date().toLocaleDateString()}`, 14, 34)
+      doc.text(`Invoice Date: ${formatDisplayDate(new Date())}`, 14, 34)
       doc.text(`Order ID: ST-${order.id.slice(-6).toUpperCase()}`, 14, 40)
       doc.text(`Status: ${statusLabel[order.status]}`, 14, 46)
 
@@ -267,7 +268,7 @@ export default function CustomerCustomOrderDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold">Order ST-{order.id.slice(-6).toUpperCase()}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Created {new Date(order.createdAt).toLocaleString()}</p>
+            <p className="text-sm text-muted-foreground mt-1">Created {formatDisplayDateTime(order.createdAt)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Badge className={statusTone[order.status]}>{statusLabel[order.status]}</Badge>

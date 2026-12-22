@@ -10,6 +10,7 @@ import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { isValidImageFile, uploadFile } from "@/lib/file-upload"
 import { validateIndianMobile } from "@/lib/validation"
+import { formatDisplayDateTime } from "@/lib/date-format"
 
 type AccountProfile = {
   id: string
@@ -545,8 +546,8 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
                 <div className="text-sm">
                   <p className="font-medium">Passkey</p>
                   <p className="text-muted-foreground">
-                    Added: {new Date(passkey.createdAt).toLocaleString()}
-                    {passkey.lastUsedAt ? ` | Last used: ${new Date(passkey.lastUsedAt).toLocaleString()}` : ""}
+                    Added: {formatDisplayDateTime(passkey.createdAt)}
+                    {passkey.lastUsedAt ? ` | Last used: ${formatDisplayDateTime(passkey.lastUsedAt)}` : ""}
                   </p>
                 </div>
                 <Button type="button" size="sm" variant="destructive" onClick={() => removePasskey(passkey.id)} disabled={passkeyBusy}>

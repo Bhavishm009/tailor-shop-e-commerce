@@ -13,6 +13,7 @@ import { Spinner } from "@/components/ui/spinner"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import {
   Table,
@@ -1111,14 +1112,14 @@ export default function UsersPage() {
                       <TableCell className="font-medium">{user.name}</TableCell>
                       <TableCell>{user.email}</TableCell>
                       <TableCell>{user.phone || "-"}</TableCell>
-                      <TableCell>{user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : "-"}</TableCell>
+                      <TableCell className="whitespace-nowrap">{user.dateOfBirth ? formatDisplayDate(user.dateOfBirth) : "-"}</TableCell>
                       <TableCell>
                         <Badge variant="outline">{user.role}</Badge>
                       </TableCell>
                       <TableCell>
                         <Badge variant={user.status === "active" ? "default" : "secondary"}>{user.status}</Badge>
                       </TableCell>
-                      <TableCell>{new Date(user.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(user.createdAt)}</TableCell>
                       {canBulk ? (
                         <TableCell>
                           <div className="flex items-center justify-end">

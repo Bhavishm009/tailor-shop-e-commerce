@@ -71,6 +71,22 @@ export async function sendLoginOtpEmail(email: string, otp: string) {
   })
 }
 
+export async function sendPasswordResetOtpEmail(email: string, otp: string) {
+  const smtpConfig = getSmtpConfig()
+
+  if (!smtpConfig) {
+    console.info(`[auth/forgot-password] SMTP not configured. Reset OTP for ${email}: ${otp}`)
+    return process.env.NODE_ENV !== "production"
+  }
+
+  return sendEmail({
+    to: email,
+    subject: "Reset your TailorHub password",
+    text: `Your TailorHub password reset OTP is ${otp}. It expires in 5 minutes. If you did not request this, please ignore this email.`,
+    html: `<p>Your TailorHub password reset OTP is <strong>${otp}</strong>.</p><p>It expires in 5 minutes. If you did not request a password reset, you can safely ignore this email.</p>`,
+  })
+}
+
 export async function sendBirthdayWishEmail(email: string, name: string) {
   return sendEmail({
     to: email,

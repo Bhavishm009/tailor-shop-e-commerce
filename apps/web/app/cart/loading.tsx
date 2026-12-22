@@ -1,5 +1,5 @@
-import { StorefrontRouteSkeleton } from "@/components/ui/page-loading-skeleton"
+import { StorefrontCartSkeleton } from "@/components/ui/page-loading-skeleton"
 
 export default function Loading() {
-  return <StorefrontRouteSkeleton variant="cart" />
+  return <StorefrontCartSkeleton />
 }

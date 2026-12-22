@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react"
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native"
-import { Bell, ChevronRight, DollarSign, MessageSquare, Palette, Send } from "lucide-react-native"
+import { Bell, ChevronRight, DollarSign, History, MessageSquare, Palette, Send } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
 import { UnderlineInput } from "../UnderlineInput"
+import { formatDisplayDateTime } from "../../utils/dateFormat"
 import {
   DetailField,
   RoleEmptyOrLoading,
@@ -59,8 +60,16 @@ export function RoleFinanceAndCarePanel({
   // Tailor Earnings / Accounts / Accountant Payouts
   const [earnings, setEarnings] = useState<Record<string, unknown> | null>(null)
   const [payoutRows, setPayoutRows] = useState<Array<Record<string, unknown> & { id: string }>>([])
+  const [staffAccounts, setStaffAccounts] = useState<Array<Record<string, unknown> & { id: string }>>([])
+  const [paymentHistory, setPaymentHistory] = useState<Array<Record<string, unknown> & { id: string }>>([])
+  const [payoutTotals, setPayoutTotals] = useState<Record<string, unknown> | null>(null)
+  const [payoutView, setPayoutView] = useState<"STAFF" | "ORDERS" | "HISTORY">("STAFF")
+  const [roleFilter, setRoleFilter] = useState<"ALL" | "TAILOR" | "CUTTER">("ALL")
   const [activePayout, setActivePayout] = useState<(Record<string, unknown> & { id: string }) | null>(null)
   const [payAmount, setPayAmount] = useState("")
+  const [payMethod, setPayMethod] = useState<"CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE">("CASH")
+  const [payRef, setPayRef] = useState("")
+  const [payNote, setPayNote] = useState("")
   const [specText, setSpecText] = useState("")
 
   // Notifications & Broadcast
@@ -124,9 +133,15 @@ export function RoleFinanceAndCarePanel({
           setComplaints(cached.complaints as Array<Record<string, unknown> & { id: string }>)
         } else if (section === "earnings" && cached.earnings) {
           setEarnings(cached.earnings as Record<string, unknown>)
+          if (Array.isArray(cached.paymentHistory)) {
+            setPaymentHistory(cached.paymentHistory as Array<Record<string, unknown> & { id: string }>)
+          }
         } else if (section === "tailor_accounts") {
           if (cached.earnings) setEarnings(cached.earnings as Record<string, unknown>)
           if (Array.isArray(cached.payoutRows)) setPayoutRows(cached.payoutRows as Array<Record<string, unknown> & { id: string }>)
+          if (Array.isArray(cached.staffAccounts)) setStaffAccounts(cached.staffAccounts as Array<Record<string, unknown> & { id: string }>)
+          if (Array.isArray(cached.paymentHistory)) setPaymentHistory(cached.paymentHistory as Array<Record<string, unknown> & { id: string }>)
+          if (cached.payoutTotals) setPayoutTotals(cached.payoutTotals as Record<string, unknown>)
           if (typeof cached.specText === "string") setSpecText(cached.specText)
         } else if (section === "notifications" && Array.isArray(cached.notifs)) {
           setNotifs(cached.notifs as typeof notifs)
@@ -167,18 +182,21 @@ export function RoleFinanceAndCarePanel({
         const res = await ctx.authFetch("/api/tailor/earnings")
         if (res.ok) {
           const data = (await res.json()) as Record<string, unknown>
-          ctx.setCache(cacheKey, { earnings: data })
+          const hist = Array.isArray(data.paymentHistory)
+            ? (data.paymentHistory as Array<Record<string, unknown> & { id: string }>)
+            : []
+          ctx.setCache(cacheKey, { earnings: data, paymentHistory: hist })
           setEarnings(data)
+          setPaymentHistory(hist)
         }
       } else if (section === "tailor_accounts") {
         const isTailor = ctx.role === "TAILOR" || ctx.role === "CUTTER"
-        const endpoint = isTailor
-          ? "/api/tailor/account"
-          : ctx.role === "ACCOUNTANT"
-            ? "/api/accountant/payouts"
-            : "/api/admin/tailor-accounts"
+        const endpoint = isTailor ? "/api/tailor/account" : "/api/admin/tailor-accounts"
         let nextEarnings: Record<string, unknown> | null = null
         let nextRows: Array<Record<string, unknown> & { id: string }> = []
+        let nextStaff: Array<Record<string, unknown> & { id: string }> = []
+        let nextHistory: Array<Record<string, unknown> & { id: string }> = []
+        let nextTotals: Record<string, unknown> | null = null
         let nextSpec = ""
         const res = await ctx.authFetch(endpoint)
         if (res.ok) {
@@ -189,13 +207,17 @@ export function RoleFinanceAndCarePanel({
           } else {
             nextEarnings = data
             setEarnings(data)
-            const list =
-              (data.assignments as Array<Record<string, unknown> & { id: string }> | undefined) ||
-              (data.accounts as Array<Record<string, unknown> & { id: string }> | undefined) ||
-              (data.tailors as Array<Record<string, unknown> & { id: string }> | undefined) ||
-              []
-            nextRows = Array.isArray(list) ? list : []
+            const assignmentsList = (data.assignments as Array<Record<string, unknown> & { id: string }> | undefined) || []
+            const tailorsList = (data.tailors as Array<Record<string, unknown> & { id: string }> | undefined) || []
+            const histList = (data.paymentHistory as Array<Record<string, unknown> & { id: string }> | undefined) || []
+            nextRows = Array.isArray(assignmentsList) ? assignmentsList : []
+            nextStaff = Array.isArray(tailorsList) ? tailorsList : []
+            nextHistory = Array.isArray(histList) ? histList : []
+            nextTotals = (data.totals as Record<string, unknown> | undefined) || null
             setPayoutRows(nextRows)
+            setStaffAccounts(nextStaff)
+            setPaymentHistory(nextHistory)
+            setPayoutTotals(nextTotals)
           }
         }
         if (isTailor) {
@@ -206,7 +228,14 @@ export function RoleFinanceAndCarePanel({
             setSpecText(nextSpec)
           }
         }
-        ctx.setCache(cacheKey, { earnings: nextEarnings, payoutRows: nextRows, specText: nextSpec })
+        ctx.setCache(cacheKey, {
+          earnings: nextEarnings,
+          payoutRows: nextRows,
+          staffAccounts: nextStaff,
+          paymentHistory: nextHistory,
+          payoutTotals: nextTotals,
+          specText: nextSpec,
+        })
       } else if (section === "notifications") {
         const res = await ctx.authFetch("/api/notifications")
         if (res.ok) {
@@ -295,9 +324,31 @@ export function RoleFinanceAndCarePanel({
       Alert.alert("Invalid Amount", "Enter a valid whole number payout amount.")
       return
     }
-    const payload = activePayout.tailorId
-      ? { assignmentId: activePayout.id, amount: amt }
-      : { tailorId: activePayout.id, amount: amt }
+    const isOrderRow = Boolean(activePayout.orderId || activePayout.rowType)
+    const isCutterOrder = activePayout.rowType === "CUTTER_ORDER"
+    const payload = isOrderRow
+      ? isCutterOrder
+        ? {
+            cutterOrderId: String(activePayout.targetId || activePayout.orderId || ""),
+            amount: amt,
+            method: payMethod,
+            reference: payRef.trim() || undefined,
+            note: payNote.trim() || undefined,
+          }
+        : {
+            assignmentId: String(activePayout.targetId || activePayout.id),
+            amount: amt,
+            method: payMethod,
+            reference: payRef.trim() || undefined,
+            note: payNote.trim() || undefined,
+          }
+      : {
+          tailorId: String(activePayout.id),
+          amount: amt,
+          method: payMethod,
+          reference: payRef.trim() || undefined,
+          note: payNote.trim() || undefined,
+        }
     const res = await ctx.authFetch("/api/admin/tailor-accounts/payout", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -308,7 +359,9 @@ export function RoleFinanceAndCarePanel({
       Alert.alert("Payout Failed", json.error || "Could not record payout.")
       return
     }
-    Alert.alert("Paid", `Rs. ${amt} payout recorded.`)
+    Alert.alert("Paid", `Rs. ${amt} (${payMethod}) payout recorded.`)
+    setPayRef("")
+    setPayNote("")
     setActivePayout(null)
     await load()
   }
@@ -558,88 +611,266 @@ export function RoleFinanceAndCarePanel({
 
   if (section === "earnings" || section === "tailor_accounts") {
     const isTailor = ctx.role === "TAILOR" || ctx.role === "CUTTER"
-    const canManagePayout = ctx.can("tailor_payouts", "edit") || ctx.can("tailor_payouts", "add")
+    const canManagePayout = !isTailor && (ctx.can("tailor_payouts", "edit") || ctx.can("tailor_payouts", "add"))
     const trend = Array.isArray(earnings?.monthlyTrend)
       ? (earnings.monthlyTrend as Array<{ month: string; earnings: number; orders: number }>)
       : []
     const maxTrend = Math.max(1, ...trend.map((t) => t.earnings))
 
-    if (activePayout && canManagePayout) {
-      const tailorObj = activePayout.tailor as { name?: string } | undefined
-      const orderObj = activePayout.stitchingOrder as { stitchingService?: string } | undefined
+    if (activePayout) {
+      const isOrderRow = Boolean(activePayout.orderId || activePayout.rowType || activePayout.stitchingOrder)
+      const orderObj = activePayout.stitchingOrder as { id?: string; stitchingService?: string; status?: string } | undefined
+      const rowPayments = Array.isArray(activePayout.payments)
+        ? (activePayout.payments as Array<Record<string, unknown> & { id: string }>)
+        : []
+      const scopedHistory = isOrderRow
+        ? rowPayments.length > 0
+          ? rowPayments
+          : paymentHistory.filter((tx) =>
+              activePayout.rowType === "CUTTER_ORDER"
+                ? tx.targetType === "CUTTER_ORDER" && tx.targetId === activePayout.targetId
+                : tx.targetType === "ASSIGNMENT" && tx.targetId === (activePayout.targetId || activePayout.id),
+            )
+        : paymentHistory.filter((tx) => tx.staffId === activePayout.id)
+
+      const staffRoleLabel = String(activePayout.staffRole || activePayout.role || "TAILOR")
+      const headerTitle = isOrderRow
+        ? String(activePayout.orderCode || (orderObj?.id ? `ST-${orderObj.id.slice(-6).toUpperCase()}` : "Order Payout"))
+        : String(activePayout.name || "Staff Payout")
+      const headerSub = isOrderRow
+        ? `${String(activePayout.tailorName || ctx.role)} (${staffRoleLabel}) • ${String(activePayout.service || orderObj?.stitchingService || "")}`
+        : `${staffRoleLabel} • ${String(activePayout.email || "")}`
+
       return (
         <View style={{ gap: 14 }}>
           <RoleSubPageHeader
-            title="Manage Payout"
-            subtitle={String(activePayout.name ?? tailorObj?.name ?? orderObj?.stitchingService ?? "Tailor Payout")}
+            title={headerTitle}
+            subtitle={headerSub}
             onBack={() => setActivePayout(null)}
-            rightAction={activePayout.payoutStatus ? <StatusPill status={String(activePayout.payoutStatus)} /> : undefined}
+            rightAction={
+              activePayout.payoutStatus ? (
+                <StatusPill status={String(activePayout.payoutStatus)} />
+              ) : (
+                <StatusPill status={staffRoleLabel} />
+              )
+            }
           />
 
           <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
-            {ctx.role === "ACCOUNTANT" ? (
-              <View style={{ flexDirection: "row", gap: 8 }}>
-                {(["PENDING", "APPROVED", "PAID"] as const).map((st) => (
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 12 }}>
+              <DetailField label={isOrderRow ? "Total Due" : "Total Earned"} value={`Rs. ${Number(activePayout.totalDue ?? activePayout.totalPayout ?? 0).toLocaleString("en-IN")}`} />
+              <DetailField label="Order Paid" value={`Rs. ${Number(activePayout.paidAmount ?? activePayout.paid ?? 0).toLocaleString("en-IN")}`} />
+              {!isOrderRow ? (
+                <DetailField label="Advance Paid" value={`Rs. ${Number(activePayout.advancePaid ?? 0).toLocaleString("en-IN")}`} />
+              ) : null}
+              <DetailField label="Pending" value={`Rs. ${Number(activePayout.pendingAmount ?? activePayout.pending ?? 0).toLocaleString("en-IN")}`} />
+              {activePayout.customerName ? <DetailField label="Client" value={String(activePayout.customerName)} /> : null}
+            </View>
+          </View>
+
+          {canManagePayout ? (
+            <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                {isOrderRow ? "Record Order Payout" : "Record Advance Payout"}
+              </Text>
+              <UnderlineInput
+                label="Payout Amount (Whole Rs.)"
+                value={payAmount}
+                onChangeText={setPayAmount}
+                keyboardType="numeric"
+                placeholder="500"
+              />
+              <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>PAYMENT METHOD</Text>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                {(["CASH", "UPI", "BANK_TRANSFER", "CHEQUE"] as const).map((m) => (
                   <AnimatedPressable
-                    key={st}
-                    onPress={() => void submitPayout("accountant_status", st)}
-                    style={[styles.chipBtn, { flex: 1, backgroundColor: st === "PAID" ? "#16A34A" : tokens.primary, borderRadius: tokens.radius }]}
+                    key={m}
+                    onPress={() => setPayMethod(m)}
+                    style={[
+                      styles.methodChip,
+                      {
+                        backgroundColor: payMethod === m ? tokens.primary : tokens.secondary,
+                        borderColor: payMethod === m ? tokens.primary : tokens.border,
+                        borderRadius: tokens.radius,
+                      },
+                    ]}
                   >
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF", textAlign: "center" }}>{st}</Text>
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: payMethod === m ? tokens.primaryForeground : tokens.foreground }}>
+                      {m.replace("_", " ")}
+                    </Text>
                   </AnimatedPressable>
                 ))}
               </View>
+              <UnderlineInput label="Reference / UTR (Optional)" value={payRef} onChangeText={setPayRef} placeholder="UPI / Transaction ID" />
+              <UnderlineInput label="Note / Remark (Optional)" value={payNote} onChangeText={setPayNote} placeholder="Settlement note..." />
+              <AnimatedPressable
+                onPress={() => void submitPayout("admin_pay")}
+                style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
+                  Record Payout Payment
+                </Text>
+              </AnimatedPressable>
+              {ctx.role === "ACCOUNTANT" && isOrderRow && activePayout.rowType !== "CUTTER_ORDER" ? (
+                <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
+                  {(["PENDING", "APPROVED", "PAID"] as const).map((st) => (
+                    <AnimatedPressable
+                      key={st}
+                      onPress={() => void submitPayout("accountant_status", st)}
+                      style={[styles.chipBtn, { flex: 1, backgroundColor: st === "PAID" ? "#16A34A" : tokens.secondary, borderRadius: tokens.radius }]}
+                    >
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: st === "PAID" ? "#FFFFFF" : tokens.foreground, textAlign: "center" }}>
+                        Mark {st}
+                      </Text>
+                    </AnimatedPressable>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          ) : null}
+
+          <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              <History size={15} color={tokens.accent} />
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                Full Payment History ({scopedHistory.length})
+              </Text>
+            </View>
+            {scopedHistory.length === 0 ? (
+              <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>No payments recorded yet.</Text>
             ) : (
-              <>
-                <UnderlineInput label="Payout Amount (Whole Rs.)" value={payAmount} onChangeText={setPayAmount} keyboardType="numeric" placeholder="500" />
-                <AnimatedPressable
-                  onPress={() => void submitPayout("admin_pay")}
-                  style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-                >
-                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
-                    Record Payout Payment
+              scopedHistory.map((tx) => (
+                <View key={tx.id} style={[styles.historyRow, { borderTopColor: tokens.border }]}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: "#16A34A" }}>
+                      + Rs. {Number(tx.amount || 0).toLocaleString("en-IN")}
+                    </Text>
+                    <StatusPill status={String(tx.method || "CASH")} />
+                  </View>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    {tx.createdAt ? formatDisplayDateTime(String(tx.createdAt)) : "-"}
+                    {tx.paymentType === "ADVANCE" ? " • Advance" : tx.orderCode ? ` • ${String(tx.orderCode)}` : ""}
                   </Text>
-                </AnimatedPressable>
-              </>
+                  {tx.orderTotalDue != null ? (
+                    <Text style={{ fontSize: 11, color: tokens.foreground }}>
+                      Order Paid: Rs. {Number(tx.orderPaidAfter || 0).toLocaleString("en-IN")} / Rs. {Number(tx.orderTotalDue).toLocaleString("en-IN")} • Pending: Rs. {Number(tx.orderPendingAfter || 0).toLocaleString("en-IN")}
+                    </Text>
+                  ) : null}
+                  {tx.reference || tx.note || tx.paidByName ? (
+                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                      {[tx.reference ? `Ref: ${String(tx.reference)}` : "", tx.note ? String(tx.note) : "", tx.paidByName ? `By ${String(tx.paidByName)}` : ""]
+                        .filter(Boolean)
+                        .join(" • ")}
+                    </Text>
+                  ) : null}
+                </View>
+              ))
             )}
           </View>
         </View>
       )
     }
 
+    const filteredStaff = staffAccounts.filter((s) => roleFilter === "ALL" || String(s.role || "TAILOR") === roleFilter)
+    const filteredOrders = payoutRows.filter((r) => roleFilter === "ALL" || String(r.staffRole || "TAILOR") === roleFilter)
+    const filteredHistory = paymentHistory.filter((h) => roleFilter === "ALL" || String(h.staffRole || "TAILOR") === roleFilter)
+
+    const kpis = isTailor
+      ? [
+          ["Total Earned", earnings?.totalEarnings ?? earnings?.totalPayout],
+          ["Order Paid", earnings?.paidEarnings ?? earnings?.paid],
+          ["Advance Received", earnings?.advancePaid],
+          ["Net Pending", earnings?.approvedPending ?? earnings?.pending],
+          ["This Month", earnings?.thisMonthEarnings],
+        ]
+      : [
+          ["Pending To Pay", payoutTotals?.pendingPayout],
+          ["Total Paid", payoutTotals?.paidPayout],
+          ["Advance Paid", payoutTotals?.totalAdvancePaid],
+          ["Transactions", payoutTotals?.paymentCount],
+        ]
+
     return (
       <View style={{ gap: 12 }}>
         <RoleSectionToolbar
-          title={section === "earnings" ? "My Earnings" : ctx.role === "ACCOUNTANT" ? "Tailor Payouts" : "Tailor Accounts"}
-          count={payoutRows.length}
+          title={
+            section === "earnings"
+              ? ctx.role === "CUTTER"
+                ? "My Cutter Earnings"
+                : "My Earnings"
+              : isTailor
+                ? "Account & Payout History"
+                : "Tailor & Cutter Payouts"
+          }
+          count={isTailor ? payoutRows.length : payoutView === "STAFF" ? filteredStaff.length : payoutView === "ORDERS" ? filteredOrders.length : filteredHistory.length}
         />
+
+        {!isTailor && section === "tailor_accounts" ? (
+          <View style={{ gap: 8 }}>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {(["STAFF", "ORDERS", "HISTORY"] as const).map((viewKey) => (
+                <AnimatedPressable
+                  key={viewKey}
+                  onPress={() => setPayoutView(viewKey)}
+                  style={[
+                    styles.methodChip,
+                    {
+                      flex: 1,
+                      alignItems: "center",
+                      backgroundColor: payoutView === viewKey ? tokens.primary : tokens.card,
+                      borderColor: payoutView === viewKey ? tokens.primary : tokens.border,
+                      borderRadius: tokens.radius,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: payoutView === viewKey ? tokens.primaryForeground : tokens.foreground }}>
+                    {viewKey === "STAFF" ? "Staff" : viewKey === "ORDERS" ? "Order Jobs" : "Full History"}
+                  </Text>
+                </AnimatedPressable>
+              ))}
+            </View>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {(["ALL", "TAILOR", "CUTTER"] as const).map((rf) => (
+                <AnimatedPressable
+                  key={rf}
+                  onPress={() => setRoleFilter(rf)}
+                  style={[
+                    styles.methodChip,
+                    {
+                      backgroundColor: roleFilter === rf ? tokens.sidebarAccent : tokens.card,
+                      borderColor: roleFilter === rf ? tokens.accent : tokens.border,
+                      borderRadius: 999,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: roleFilter === rf ? tokens.sidebarAccentForeground : tokens.mutedForeground }}>
+                    {rf === "ALL" ? "All Staff" : rf === "TAILOR" ? "Tailors" : "Cutters"}
+                  </Text>
+                </AnimatedPressable>
+              ))}
+            </View>
+          </View>
+        ) : null}
 
         {loading ? (
           <ActivityIndicator color={tokens.accent} style={{ marginVertical: 20 }} />
         ) : (
           <>
-            {earnings ? (
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-                {[
-                  ["Total Earned", earnings.totalEarnings ?? earnings.totalEarned],
-                  ["Paid", earnings.paidEarnings ?? earnings.totalPaid],
-                  ["Pending", earnings.approvedPending ?? earnings.totalPending],
-                  ["This Month", earnings.thisMonthEarnings],
-                ]
-                  .filter(([, val]) => typeof val === "number")
-                  .map(([lbl, val]) => (
-                    <View
-                      key={String(lbl)}
-                      style={[styles.kpiBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.mutedForeground }}>{String(lbl)}</Text>
-                      <Text style={{ fontSize: 18, fontWeight: "700", color: tokens.accent, marginTop: 4 }}>
-                        Rs. {Number(val).toLocaleString("en-IN")}
-                      </Text>
-                    </View>
-                  ))}
-              </View>
-            ) : null}
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+              {kpis
+                .filter(([, val]) => typeof val === "number")
+                .map(([lbl, val]) => (
+                  <View
+                    key={String(lbl)}
+                    style={[styles.kpiBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.mutedForeground }}>{String(lbl)}</Text>
+                    <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.accent, marginTop: 4 }}>
+                      {String(lbl) === "Transactions" ? String(val) : `Rs. ${Number(val).toLocaleString("en-IN")}`}
+                    </Text>
+                  </View>
+                ))}
+            </View>
 
             {trend.length > 0 ? (
               <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
@@ -661,7 +892,7 @@ export function RoleFinanceAndCarePanel({
             {isTailor && section === "tailor_accounts" ? (
               <View style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
                 <UnderlineInput
-                  label="My Stitching Specializations"
+                  label={ctx.role === "CUTTER" ? "My Cutting Specializations" : "My Stitching Specializations"}
                   value={specText}
                   onChangeText={setSpecText}
                   placeholder="shirt, kurta, blazer"
@@ -675,41 +906,172 @@ export function RoleFinanceAndCarePanel({
               </View>
             ) : null}
 
-            {payoutRows.map((row) => {
-              const tailorObj = row.tailor as { name?: string } | undefined
-              const orderObj = row.stitchingOrder as { stitchingService?: string; status?: string } | undefined
-              const title = String(row.name ?? tailorObj?.name ?? orderObj?.stitchingService ?? `Payout #${row.id.slice(-5)}`)
-              const amt = Number(row.payoutAmount ?? row.pendingAmount ?? row.totalEarned ?? 0)
-              return (
-                <AnimatedPressable
-                  key={row.id}
-                  scaleTo={0.98}
-                  onPress={() => {
-                    if (!isTailor && canManagePayout) {
-                      setActivePayout(row)
-                      setPayAmount(String(amt > 0 ? Math.round(amt) : ""))
-                    }
-                  }}
-                  style={[styles.cardRow, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
-                >
-                  <View style={[styles.iconBadge, { backgroundColor: tokens.secondary }]}>
-                    <DollarSign size={16} color={tokens.accent} />
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                      {title}
-                    </Text>
-                    <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
-                      {orderObj?.stitchingService || String(row.email || "Assignment payout")}
-                    </Text>
-                    {Boolean(row.payoutStatus) ? <StatusPill status={String(row.payoutStatus)} /> : null}
-                  </View>
-                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
-                    Rs. {amt.toLocaleString("en-IN")}
-                  </Text>
-                </AnimatedPressable>
+            {!isTailor && payoutView === "STAFF" ? (
+              filteredStaff.length === 0 ? (
+                <RoleEmptyOrLoading loading={false} emptyText="No tailor or cutter accounts found." />
+              ) : (
+                filteredStaff.map((staff) => (
+                  <AnimatedPressable
+                    key={staff.id}
+                    scaleTo={0.98}
+                    onPress={() => {
+                      setActivePayout(staff)
+                      setPayAmount(Number(staff.pending || 0) > 0 ? String(Math.round(Number(staff.pending))) : "")
+                    }}
+                    style={[styles.cardRow, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                  >
+                    <View style={[styles.iconBadge, { backgroundColor: tokens.secondary }]}>
+                      <DollarSign size={16} color={tokens.accent} />
+                    </View>
+                    <View style={{ flex: 1, gap: 2 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                          {String(staff.name || "Staff")}
+                        </Text>
+                        <StatusPill status={String(staff.role || "TAILOR")} />
+                      </View>
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }} numberOfLines={1}>
+                        Earned Rs. {Number(staff.totalPayout || 0).toLocaleString("en-IN")} • Paid Rs. {Number(staff.totalPaidWithAdvance || 0).toLocaleString("en-IN")} • {Number(staff.paymentCount || 0)} tx
+                      </Text>
+                    </View>
+                    <View style={{ alignItems: "flex-end" }}>
+                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
+                        Rs. {Number(staff.pending || 0).toLocaleString("en-IN")}
+                      </Text>
+                      <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>Pending</Text>
+                    </View>
+                  </AnimatedPressable>
+                ))
               )
-            })}
+            ) : !isTailor && payoutView === "HISTORY" ? (
+              filteredHistory.length === 0 ? (
+                <RoleEmptyOrLoading loading={false} emptyText="No payment transactions recorded yet." />
+              ) : (
+                filteredHistory.map((tx) => (
+                  <View
+                    key={tx.id}
+                    style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                          {String(tx.staffName || "Staff")}
+                        </Text>
+                        <StatusPill status={String(tx.staffRole || "TAILOR")} />
+                      </View>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: "#16A34A" }}>
+                        + Rs. {Number(tx.amount || 0).toLocaleString("en-IN")}
+                      </Text>
+                    </View>
+                    <Text style={{ fontSize: 12, color: tokens.foreground }}>
+                      {tx.paymentType === "ADVANCE"
+                        ? "Advance Payout"
+                        : `${String(tx.orderCode || "")} • ${String(tx.service || "")}`}
+                    </Text>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", gap: 6 }}>
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        {tx.createdAt ? formatDisplayDateTime(String(tx.createdAt)) : "-"}
+                      </Text>
+                      <StatusPill status={String(tx.method || "CASH")} />
+                    </View>
+                    {tx.orderTotalDue != null ? (
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        Paid Rs. {Number(tx.orderPaidAfter || 0).toLocaleString("en-IN")} / Rs. {Number(tx.orderTotalDue).toLocaleString("en-IN")} • Remaining Rs. {Number(tx.orderPendingAfter || 0).toLocaleString("en-IN")}
+                      </Text>
+                    ) : null}
+                    {tx.reference || tx.note || tx.paidByName ? (
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        {[tx.reference ? `Ref: ${String(tx.reference)}` : "", tx.note ? String(tx.note) : "", tx.paidByName ? `By ${String(tx.paidByName)}` : ""]
+                          .filter(Boolean)
+                          .join(" • ")}
+                      </Text>
+                    ) : null}
+                  </View>
+                ))
+              )
+            ) : (
+              <>
+                {(isTailor ? payoutRows : filteredOrders).map((row) => {
+                  const tailorObj = row.tailor as { name?: string } | undefined
+                  const orderObj = row.stitchingOrder as { id?: string; stitchingService?: string; status?: string } | undefined
+                  const orderCode = String(row.orderCode || (orderObj?.id ? `ST-${orderObj.id.slice(-6).toUpperCase()}` : `#${row.id.slice(-5)}`))
+                  const title = isTailor
+                    ? `${orderCode} • ${String(row.service || orderObj?.stitchingService || "Order")}`
+                    : `${String(row.tailorName || tailorObj?.name || "Staff")} • ${orderCode}`
+                  const pendingAmt = Number(row.pendingAmount ?? row.payoutAmount ?? row.totalDue ?? 0)
+                  const totalAmt = Number(row.totalDue ?? row.payoutAmount ?? 0)
+                  const paidAmt = Number(row.paidAmount ?? 0)
+                  return (
+                    <AnimatedPressable
+                      key={row.id}
+                      scaleTo={0.98}
+                      onPress={() => {
+                        setActivePayout(row)
+                        setPayAmount(pendingAmt > 0 ? String(Math.round(pendingAmt)) : "")
+                      }}
+                      style={[styles.cardRow, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                    >
+                      <View style={[styles.iconBadge, { backgroundColor: tokens.secondary }]}>
+                        <DollarSign size={16} color={tokens.accent} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground, flex: 1 }} numberOfLines={1}>
+                            {title}
+                          </Text>
+                          {row.staffRole ? <StatusPill status={String(row.staffRole)} /> : null}
+                        </View>
+                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }} numberOfLines={1}>
+                          {String(row.service || orderObj?.stitchingService || "")} • Due Rs. {totalAmt.toLocaleString("en-IN")} • Paid Rs. {paidAmt.toLocaleString("en-IN")}
+                        </Text>
+                        {Boolean(row.payoutStatus) ? <StatusPill status={String(row.payoutStatus)} /> : null}
+                      </View>
+                      <View style={{ alignItems: "flex-end" }}>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
+                          Rs. {pendingAmt.toLocaleString("en-IN")}
+                        </Text>
+                        <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>Pending</Text>
+                      </View>
+                    </AnimatedPressable>
+                  )
+                })}
+
+                {isTailor && paymentHistory.length > 0 ? (
+                  <View style={{ gap: 8, marginTop: 6 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <History size={15} color={tokens.accent} />
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                        Full Payment &amp; Advance History ({paymentHistory.length})
+                      </Text>
+                    </View>
+                    {paymentHistory.map((tx) => (
+                      <View
+                        key={tx.id}
+                        style={[styles.panelBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                      >
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: "#16A34A" }}>
+                            + Rs. {Number(tx.amount || 0).toLocaleString("en-IN")}
+                          </Text>
+                          <StatusPill status={String(tx.method || "CASH")} />
+                        </View>
+                        <Text style={{ fontSize: 12, color: tokens.foreground }}>
+                          {tx.paymentType === "ADVANCE"
+                            ? "Advance Payout Credit"
+                            : `${String(tx.orderCode || "")} • ${String(tx.service || "")}`}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                          {tx.createdAt ? formatDisplayDateTime(String(tx.createdAt)) : "-"}
+                          {tx.reference ? ` • Ref: ${String(tx.reference)}` : ""}
+                          {tx.note ? ` • ${String(tx.note)}` : ""}
+                          {tx.paidByName ? ` • By ${String(tx.paidByName)}` : ""}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            )}
           </>
         )}
       </View>
@@ -835,5 +1197,15 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     alignItems: "center",
     justifyContent: "center",
+  },
+  methodChip: {
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+  },
+  historyRow: {
+    borderTopWidth: 1,
+    paddingTop: 8,
+    gap: 3,
   },
 })

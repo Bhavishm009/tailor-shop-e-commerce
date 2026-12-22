@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowRight, Package, Ruler, Scissors, ShoppingBag, Sparkles, TrendingUp } from "lucide-react"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type ReadyMadeOrder = {
   id: string
@@ -222,7 +223,7 @@ export default function CustomerDashboard() {
                   <p className="font-medium">{order.title}</p>
                   <p className="text-xs text-muted-foreground">
                     {order.type === "custom" ? "Custom Stitching" : "Ready-Made"} •{" "}
-                    {new Date(order.createdAt).toLocaleDateString()}
+                    {formatDisplayDate(order.createdAt)}
                   </p>
                 </div>
                 <div className="flex items-center gap-3">

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server"
-import { revalidatePath } from "next/cache"
+import { revalidatePath, revalidateTag } from "next/cache"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import {
@@ -64,6 +64,7 @@ export async function PATCH(req: NextRequest) {
       },
     })
 
+    revalidateTag("site-appearance", { expire: 0 })
     revalidatePath("/", "layout")
     revalidatePath("/manifest.webmanifest")
     revalidatePath("/opengraph-image")

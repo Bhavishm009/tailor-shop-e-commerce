@@ -1,5 +1,5 @@
-import { StorefrontRouteSkeleton } from "@/components/ui/page-loading-skeleton"
+import { StorefrontListingSkeleton } from "@/components/ui/page-loading-skeleton"
 
 export default function Loading() {
-  return <StorefrontRouteSkeleton variant="grid" />
+  return <StorefrontListingSkeleton />
 }

@@ -1,14 +1,14 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { ArrowRight, Scissors } from "lucide-react"
+import { ArrowRight, Scissors, Sparkles } from "lucide-react"
 import { db } from "@/lib/db"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { ProductListingCard } from "@/components/product-listing-card"
-import { scoreProductSearch } from "@/lib/search-ranking"
+import { SmartSearchInput } from "@/components/smart-search-input"
+import { filterAndRankProducts, parseSmartSearchQuery } from "@/lib/search-ranking"
 
 type SearchParams = {
   q?: string
@@ -26,87 +26,69 @@ function buildSearchQuery(q: string, type: string) {
   return query
 }
 
-function tokenizeQuery(input: string) {
-  return input.toLowerCase().trim().split(/\s+/).filter(Boolean)
-}
-
-function buildProductCandidateWhere(query: string) {
-  const tokens = Array.from(new Set(tokenizeQuery(query))).slice(0, 5)
-  const tokenClauses = tokens.flatMap((token) => [
-    { name: { contains: token, mode: "insensitive" as const } },
-    { description: { contains: token, mode: "insensitive" as const } },
-    { category: { contains: token, mode: "insensitive" as const } },
-    { material: { contains: token, mode: "insensitive" as const } },
-    { clothType: { contains: token, mode: "insensitive" as const } },
-  ])
-
-  return {
-    isActive: true,
-    OR: [
-      { name: { contains: query, mode: "insensitive" as const } },
-      { description: { contains: query, mode: "insensitive" as const } },
-      { category: { contains: query, mode: "insensitive" as const } },
-      { material: { contains: query, mode: "insensitive" as const } },
-      { clothType: { contains: query, mode: "insensitive" as const } },
-      ...tokenClauses,
-    ],
-  }
-}
-
 async function getRankedProducts(query: string) {
-  const candidates = await db.product.findMany({
-    where: buildProductCandidateWhere(query),
-    orderBy: { createdAt: "desc" },
-  })
+  const parsed = parseSmartSearchQuery(query)
+  const priceWhere =
+    parsed.minPrice !== undefined || parsed.maxPrice !== undefined
+      ? {
+          price: {
+            ...(parsed.minPrice !== undefined ? { gte: parsed.minPrice } : {}),
+            ...(parsed.maxPrice !== undefined ? { lte: parsed.maxPrice } : {}),
+          },
+        }
+      : {}
 
-  if (candidates.length < 20) {
-    const fallback = await db.product.findMany({
-      where: { isActive: true },
+  const candidates = await db.product
+    .findMany({
+      where: {
+        isActive: true,
+        ...priceWhere,
+      },
       orderBy: { createdAt: "desc" },
+      take: 300,
     })
-    const seen = new Set(candidates.map((product) => product.id))
-    for (const product of fallback) {
-      if (!seen.has(product.id)) candidates.push(product)
-    }
-  }
+    .catch(() => [])
 
-  return candidates
-    .map((product) => ({ product, score: scoreProductSearch(product, query) }))
-    .filter((item) => item.score > 0)
-    .sort((a, b) => {
-      if (b.score !== a.score) return b.score - a.score
-      return new Date(b.product.createdAt).getTime() - new Date(a.product.createdAt).getTime()
-    })
-    .map((item) => item.product)
+  return filterAndRankProducts(candidates, query)
 }
 
 async function getMatchingServices(query: string) {
-  const tokens = Array.from(new Set(tokenizeQuery(query))).slice(0, 5)
-  const tokenClauses = tokens.flatMap((token) => [
-    { name: { contains: token, mode: "insensitive" as const } },
-    { category: { contains: token, mode: "insensitive" as const } },
-    { key: { contains: token, mode: "insensitive" as const } },
-  ])
+  const parsed = parseSmartSearchQuery(query)
+  const services = await db.stitchingService
+    .findMany({
+      where: {
+        isActive: true,
+        ...(parsed.minPrice !== undefined || parsed.maxPrice !== undefined
+          ? {
+              customerPrice: {
+                ...(parsed.minPrice !== undefined ? { gte: parsed.minPrice } : {}),
+                ...(parsed.maxPrice !== undefined ? { lte: parsed.maxPrice } : {}),
+              },
+            }
+          : {}),
+      },
+      orderBy: { createdAt: "desc" },
+    })
+    .catch(() => [])
 
-  const services = await db.stitchingService.findMany({
-    where: {
-      isActive: true,
-      OR: [
-        { name: { contains: query, mode: "insensitive" as const } },
-        { category: { contains: query, mode: "insensitive" as const } },
-        { key: { contains: query, mode: "insensitive" as const } },
-        ...tokenClauses,
-      ],
-    },
-    orderBy: { createdAt: "desc" },
-  })
+  if (parsed.tokens.length === 0 && parsed.colors.length === 0) {
+    return parsed.minPrice !== undefined || parsed.maxPrice !== undefined ? services : []
+  }
 
-  const qLower = query.toLowerCase()
-  return services.sort((a, b) => {
-    const aExact = a.name.toLowerCase().includes(qLower) ? 1 : 0
-    const bExact = b.name.toLowerCase().includes(qLower) ? 1 : 0
-    return bExact - aExact
-  })
+  return services
+    .filter((service) => {
+      const haystack = `${service.name} ${service.category} ${service.key}`.toLowerCase()
+      return (
+        parsed.tokens.some((token) => haystack.includes(token)) ||
+        parsed.garments.some((garment) => haystack.includes(garment))
+      )
+    })
+    .sort((a, b) => {
+      const qLower = parsed.cleanedQuery || query.toLowerCase()
+      const aExact = a.name.toLowerCase().includes(qLower) ? 1 : 0
+      const bExact = b.name.toLowerCase().includes(qLower) ? 1 : 0
+      return bExact - aExact
+    })
 }
 
 export async function generateMetadata({ searchParams }: SearchPageProps): Promise<Metadata> {
@@ -155,43 +137,41 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   if (!q) {
     const [latestProducts, activeServices] = await Promise.all([
-      db.product.findMany({
-        where: { isActive: true },
-        orderBy: { createdAt: "desc" },
-        take: 12,
-      }),
-      db.stitchingService.findMany({
-        where: { isActive: true },
-        orderBy: { createdAt: "desc" },
-      }),
+      db.product
+        .findMany({
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+          take: 12,
+        })
+        .catch(() => []),
+      db.stitchingService
+        .findMany({
+          where: { isActive: true },
+          orderBy: { createdAt: "desc" },
+        })
+        .catch(() => []),
     ])
 
     return (
       <main className="min-h-screen bg-background">
-        <GlobalNavbar />
         <section className="mx-auto max-w-7xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
           <div className="space-y-3">
             <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Search TailorHub</h1>
             <p className="text-sm text-muted-foreground sm:text-base">
               Find ready-made products and bespoke stitching services.
             </p>
-            <form action="/search" className="flex max-w-2xl flex-col gap-2 sm:flex-row">
-              <input
-                name="q"
-                placeholder="Search products, stitching services, colors..."
-                className="h-10 flex-1 px-2 text-sm"
-              />
-              <Button type="submit" className="h-10 px-5">
-                Search
-              </Button>
-            </form>
+            <SmartSearchInput
+              defaultValue=""
+              placeholder="Try: blue shirt, kurta under 500 rupees, silk saree..."
+              className="max-w-2xl"
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
             <Card className="space-y-3 p-5">
-              <h2 className="font-semibold">Trending Searches</h2>
+              <h2 className="font-semibold">Trending Smart Searches</h2>
               <div className="flex flex-wrap gap-2">
-                {["shirt", "kurta", "blazer", "lehenga", "trouser", "sherwani"].map((term) => (
+                {["blue shirt", "shirt under 500 rupees", "kurta", "blazer", "lehenga", "trousers under 1500"].map((term) => (
                   <Link
                     key={term}
                     href={`/search?q=${encodeURIComponent(term)}`}
@@ -290,6 +270,7 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
     )
   }
 
+  const parsedSmart = parseSmartSearchQuery(q)
   const [rankedProducts, matchingServices] = await Promise.all([getRankedProducts(q), getMatchingServices(q)])
 
   const totalProducts = rankedProducts.length
@@ -299,16 +280,41 @@ export default async function SearchPage({ searchParams }: SearchPageProps) {
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-7xl space-y-8 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <div className="space-y-3">
           <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">Search Results for &quot;{q}&quot;</h1>
-          <form action="/search" className="flex max-w-2xl flex-col gap-2 sm:flex-row">
-            <input name="q" defaultValue={q} className="h-10 flex-1 px-2 text-sm" />
-            <Button type="submit" className="h-10 px-5">
-              Search
-            </Button>
-          </form>
+          <SmartSearchInput
+            defaultValue={q}
+            placeholder="Search blue shirt, kurta under 500 rupees, blazer..."
+            className="max-w-2xl"
+          />
+          {(parsedSmart.colors.length > 0 ||
+            parsedSmart.garments.length > 0 ||
+            parsedSmart.minPrice !== undefined ||
+            parsedSmart.maxPrice !== undefined) ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-accent">
+                <Sparkles className="h-3.5 w-3.5" />
+                Smart Filters:
+              </span>
+              {parsedSmart.colors.map((c) => (
+                <Badge key={c} variant="secondary" className="capitalize">
+                  Color: {c}
+                </Badge>
+              ))}
+              {parsedSmart.garments.map((g) => (
+                <Badge key={g} variant="secondary" className="capitalize">
+                  {g}
+                </Badge>
+              ))}
+              {parsedSmart.minPrice !== undefined ? (
+                <Badge variant="outline">Min Rs. {parsedSmart.minPrice}</Badge>
+              ) : null}
+              {parsedSmart.maxPrice !== undefined ? (
+                <Badge variant="outline">Under Rs. {parsedSmart.maxPrice}</Badge>
+              ) : null}
+            </div>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <Link
               href={buildHref({ type: "all" })}

@@ -5,7 +5,6 @@ import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { LogOut, Package, Ruler, Scissors, Settings, ShoppingBag, User } from "lucide-react"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -27,8 +26,6 @@ export default function CustomerLayout({ children }: { children: React.ReactNode
 
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <GlobalNavbar />
-
       <div className="mx-auto w-full max-w-7xl flex-1 px-4 pt-4 sm:px-6 lg:px-8">
         {isLoading ? (
           <div className="space-y-4 py-6">

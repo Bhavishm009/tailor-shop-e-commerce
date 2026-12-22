@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
 import { downloadSlipAsImage, downloadSlipAsPdf, type SlipExportConfig } from "@/lib/slip-export"
 import { ChevronLeft, Download, FileImage, Printer, Scissors } from "lucide-react"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type CustomerInvoiceOrder = {
   id: string
@@ -86,7 +87,7 @@ export default function CustomerCustomOrderInvoicePage() {
   }
 
   const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
-  const orderDate = new Date(order.createdAt).toLocaleDateString()
+  const orderDate = formatDisplayDate(order.createdAt)
   const advancePaid = order.payment?.amount || 0
   const balanceDue = Math.max(0, order.price - advancePaid)
   const fullAddress = [

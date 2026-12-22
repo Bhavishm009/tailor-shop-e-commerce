@@ -13,6 +13,7 @@ import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { ContactActions } from "@/components/contact-actions"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { ChevronLeft } from "lucide-react"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type UserDetail = {
   id: string
@@ -262,15 +263,15 @@ export default function AdminUserDetailPage() {
           </Card>
           <Card className="p-3">
             <p className="text-xs text-muted-foreground">DOB</p>
-            <p className="font-medium">{user.dateOfBirth ? new Date(user.dateOfBirth).toLocaleDateString() : "-"}</p>
+            <p className="font-medium">{formatDisplayDate(user.dateOfBirth)}</p>
           </Card>
           <Card className="p-3">
             <p className="text-xs text-muted-foreground">Joined</p>
-            <p className="font-medium">{new Date(user.createdAt).toLocaleDateString()}</p>
+            <p className="font-medium">{formatDisplayDate(user.createdAt)}</p>
           </Card>
           <Card className="p-3">
             <p className="text-xs text-muted-foreground">Updated</p>
-            <p className="font-medium">{new Date(user.updatedAt).toLocaleDateString()}</p>
+            <p className="font-medium">{formatDisplayDate(user.updatedAt)}</p>
           </Card>
         </div>
       </Card>

@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { usePermissions } from "@/hooks/use-permissions"
 import { getOptimizedImageUrl } from "@/lib/media-url"
+import { formatDisplayDateTime } from "@/lib/date-format"
 
 type ReadyMadeOrderDetail = {
   id: string
@@ -185,7 +186,7 @@ export default function AdminReadyMadeOrderDetailPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">Order #{order.orderNumber}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Placed on {new Date(order.createdAt).toLocaleString()}
+            Placed on {formatDisplayDateTime(order.createdAt)}
           </p>
         </div>
 

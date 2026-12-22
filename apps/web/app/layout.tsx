@@ -1,5 +1,6 @@
 import type React from "react"
 import type { Metadata, Viewport } from "next"
+import Script from "next/script"
 import { Cormorant_Garamond, Plus_Jakarta_Sans } from "next/font/google"
 import { Analytics } from "@vercel/analytics/next"
 import { Providers } from "@/components/providers"
@@ -7,10 +8,12 @@ import { NotificationPermissionPrompt } from "@/components/notification-permissi
 import { PWARegister } from "@/components/pwa-register"
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { CustomerMobileBottomBar } from "@/components/customer-mobile-bottom-bar"
+import { PersistentPublicNavbar } from "@/components/persistent-public-navbar"
 import { PushAutoSync } from "@/components/push-auto-sync"
 import { getServerLanguage } from "@/lib/i18n-server"
 import { buildAppearanceCss } from "@/lib/appearance"
 import { getSiteAppearance } from "@/lib/appearance-server"
+import { getSiteUrl } from "@/lib/site-url"
 import "./globals.css"
 
 const plusJakartaSans = Plus_Jakarta_Sans({
@@ -32,7 +35,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const tagline = appearance.tagline || "Custom Stitching & Premium Ready-Made Fashion"
 
   return {
-    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+    metadataBase: new URL(getSiteUrl()),
     title: {
       default: `${brand} | ${tagline}`,
       template: `%s | ${brand}`,
@@ -145,7 +148,6 @@ export async function generateViewport(): Promise<Viewport> {
   return {
     width: "device-width",
     initialScale: 1,
-    maximumScale: 1,
     viewportFit: "cover",
     themeColor: appearance.backgroundColor || "#F8F8FA",
     colorScheme: "light dark",
@@ -158,7 +160,7 @@ export default async function RootLayout({
   children: React.ReactNode
 }>) {
   const [lang, appearance] = await Promise.all([getServerLanguage(), getSiteAppearance()])
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const siteUrl = getSiteUrl()
   const appearanceCss = buildAppearanceCss(appearance)
   const organizationJsonLd = {
     "@context": "https://schema.org",
@@ -180,7 +182,7 @@ export default async function RootLayout({
       "query-input": "required name=search_term_string",
     },
   }
-  const pwaThemeSyncScript = `try{var t=localStorage.getItem("theme");var d=t==="dark"||((!t||t==="system")&&window.matchMedia("(prefers-color-scheme: dark)").matches);var c=d?"#0C0C0E":${JSON.stringify(appearance.backgroundColor || "#F8F8FA")};document.documentElement.style.backgroundColor=c;document.documentElement.style.colorScheme=d?"dark":"light";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});}catch(e){}`
+  const pwaThemeSyncScript = `try{var t=localStorage.getItem("theme");var d=t==="dark"||((!t||t==="system")&&window.matchMedia("(prefers-color-scheme: dark)").matches);var r=document.documentElement;r.classList.remove("light","dark");r.classList.add(d?"dark":"light");var c=d?"#0C0C0E":${JSON.stringify(appearance.backgroundColor || "#F8F8FA")};r.style.backgroundColor=c;r.style.colorScheme=d?"dark":"light";document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.setAttribute("content",c);});}catch(e){}`
   return (
     <html
       lang={lang}
@@ -194,13 +196,21 @@ export default async function RootLayout({
         <meta name="mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-capable" content="yes" />
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+        <link rel="preconnect" href="https://ik.imagekit.io" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://ik.imagekit.io" />
         <style id="site-appearance-vars" dangerouslySetInnerHTML={{ __html: appearanceCss }} />
-        <script dangerouslySetInnerHTML={{ __html: pwaThemeSyncScript }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd) }} />
-        <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }} />
       </head>
       <body className="font-sans antialiased">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(organizationJsonLd).replace(/</g, "\\u003c") }}
+        />
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd).replace(/</g, "\\u003c") }}
+        />
         <Providers initialLanguage={lang} initialAppearance={appearance}>
+          <PersistentPublicNavbar />
           {children}
           <CustomerMobileBottomBar />
           <PwaInstallPrompt />
@@ -209,6 +219,9 @@ export default async function RootLayout({
         </Providers>
         {process.env.VERCEL === "1" ? <Analytics /> : null}
         <PWARegister />
+        <Script id="pwa-theme-sync" strategy="afterInteractive">
+          {pwaThemeSyncScript}
+        </Script>
       </body>
     </html>
   )

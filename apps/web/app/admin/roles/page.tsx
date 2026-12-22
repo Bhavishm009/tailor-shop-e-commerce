@@ -15,6 +15,7 @@ import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { DatePicker } from "@/components/ui/date-picker"
 import { BUSINESS_ROLES, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import { toast } from "sonner"
 import { Check, Copy, KeyRound, MessageCircle, Plus } from "lucide-react"
 import {
@@ -564,7 +565,7 @@ export default function AdminRolesPage() {
                       <TableCell>
                         <Badge variant="secondary">{ROLE_LABELS[user.role]}</Badge>
                       </TableCell>
-                      <TableCell>{new Date(user.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(user.createdAt)}</TableCell>
                       {canEdit || canDelete ? (
                         <TableCell>
                           <div className="flex justify-end">

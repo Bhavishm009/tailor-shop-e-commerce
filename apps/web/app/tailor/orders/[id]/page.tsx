@@ -13,6 +13,7 @@ import { useSession } from "next-auth/react"
 import QRCode from "qrcode"
 import { downloadSlipAsImage, downloadSlipAsPdf, type SlipExportConfig } from "@/lib/slip-export"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/date-format"
 
 type TailorOrderDetail = {
   id: string
@@ -152,7 +153,7 @@ export default function TailorOrderDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold">{order.orderCode}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Assigned {new Date(order.assignedAt).toLocaleString()}</p>
+            <p className="text-sm text-muted-foreground mt-1">Assigned {formatDisplayDateTime(order.assignedAt)}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {canViewMySlip ? (
@@ -168,7 +169,7 @@ export default function TailorOrderDetailPage() {
                       orderCode: order.orderCode,
                       qrDataUrl,
                       metaLeft: `Slip No : ${order.orderCode}`,
-                      metaMid: `Date : ${new Date(order.createdAt).toLocaleDateString()}`,
+                      metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
                       metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
                       leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
                       leftBoxLines: [
@@ -204,7 +205,7 @@ export default function TailorOrderDetailPage() {
                       orderCode: order.orderCode,
                       qrDataUrl,
                       metaLeft: `Slip No : ${order.orderCode}`,
-                      metaMid: `Date : ${new Date(order.createdAt).toLocaleDateString()}`,
+                      metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
                       metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
                       leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
                       leftBoxLines: [

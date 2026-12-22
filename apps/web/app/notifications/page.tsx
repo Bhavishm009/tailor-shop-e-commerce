@@ -6,7 +6,6 @@ import { useSession } from "next-auth/react"
 import { format } from "date-fns"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -132,7 +131,6 @@ export default function NotificationsPage() {
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background via-background to-muted/20">
-      <GlobalNavbar />
       <div className="px-4 py-6 md:px-8 md:py-8">
         <div className="mx-auto max-w-5xl space-y-5">
           <Card className="border-border/70 bg-card/80 p-5 backdrop-blur-sm md:p-6">

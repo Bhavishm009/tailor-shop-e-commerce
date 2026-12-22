@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { MessageSquare, Search } from "lucide-react"
+import { formatDisplayDate, formatTimeAgoOrDate } from "@/lib/date-format"
 
 type OrdersPayload = {
   customOrders: Array<{
@@ -129,7 +130,9 @@ export default function CustomerCareOrdersPage() {
                     {order.customer.name} ({order.customer.email})
                   </p>
                 </div>
-                <span className="text-xs text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</span>
+                <span className="text-xs text-muted-foreground" title={formatDisplayDate(order.createdAt)}>
+                  {formatDisplayDate(order.createdAt)} • {formatTimeAgoOrDate(order.createdAt)}
+                </span>
               </Card>
             ))}
           </TabsContent>

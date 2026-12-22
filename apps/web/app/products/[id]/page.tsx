@@ -1,3 +1,4 @@
+import { cache } from "react"
 import type { Metadata } from "next"
 import Link from "next/link"
 import { notFound, permanentRedirect } from "next/navigation"
@@ -5,7 +6,6 @@ import { auth } from "@/auth"
 import { db } from "@/lib/db"
 import { Prisma } from "@prisma/client"
 import { CheckCircle2, ShieldCheck, Star, Truck } from "lucide-react"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -18,13 +18,14 @@ import { ProductReviewsSection } from "@/components/product-reviews-section"
 import { getServerDictionary, getServerLanguage } from "@/lib/i18n-server"
 import { getLocalizedText, localizeCatalogLabel } from "@/lib/localize"
 import { getCanonicalProductUrl, getProductPath } from "@/lib/slug"
+import { getSiteUrl } from "@/lib/site-url"
 
 type ProductDetailsProps = {
   params: Promise<{ id: string }>
   searchParams: Promise<{ color?: string; size?: string }>
 }
 
-const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+const baseUrl = getSiteUrl()
 
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
@@ -52,27 +53,29 @@ function isMissingProductReviewTable(error: unknown) {
   )
 }
 
-async function getProduct(idOrSlug: string) {
+const getProduct = cache(async (idOrSlug: string) => {
   const key = decodeURIComponent(idOrSlug).trim()
   if (!key) return null
-  return db.product.findFirst({
-    where: {
-      isActive: true,
-      OR: [{ slug: key }, { id: key }],
-    },
-    include: {
-      faqs: {
-        include: { faq: true },
-        orderBy: { order: "asc" },
+  return db.product
+    .findFirst({
+      where: {
+        isActive: true,
+        OR: [{ slug: key }, { id: key }],
       },
-      masterSelections: {
-        include: {
-          master: true,
+      include: {
+        faqs: {
+          include: { faq: true },
+          orderBy: { order: "asc" },
+        },
+        masterSelections: {
+          include: {
+            master: true,
+          },
         },
       },
-    },
-  })
-}
+    })
+    .catch(() => null)
+})
 
 export async function generateMetadata({ params, searchParams }: ProductDetailsProps): Promise<Metadata> {
   const { id } = await params
@@ -152,30 +155,34 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
   ]
 
   const [related, recommendedBase, reviews, aggregate] = await Promise.all([
-    db.product.findMany({
-      where: {
-        isActive: true,
-        category: product.category,
-        id: { not: product.id },
-      },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-    }),
-    db.product.findMany({
-      where:
-        recommendationRules.length > 0
-          ? {
-            isActive: true,
-            id: { not: product.id },
-            OR: recommendationRules,
-          }
-          : {
-            isActive: true,
-            id: { not: product.id },
-          },
-      orderBy: { createdAt: "desc" },
-      take: 18,
-    }),
+    db.product
+      .findMany({
+        where: {
+          isActive: true,
+          category: product.category,
+          id: { not: product.id },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 12,
+      })
+      .catch(() => []),
+    db.product
+      .findMany({
+        where:
+          recommendationRules.length > 0
+            ? {
+              isActive: true,
+              id: { not: product.id },
+              OR: recommendationRules,
+            }
+            : {
+              isActive: true,
+              id: { not: product.id },
+            },
+        orderBy: { createdAt: "desc" },
+        take: 18,
+      })
+      .catch(() => []),
     db.productReview
       .findMany({
         where: {
@@ -192,10 +199,7 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
         },
         orderBy: { createdAt: "desc" },
       })
-      .catch((error) => {
-        if (isMissingProductReviewTable(error)) return []
-        throw error
-      }),
+      .catch(() => []),
     db.productReview
       .aggregate({
         where: {
@@ -205,12 +209,7 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
         _avg: { rating: true },
         _count: { _all: true },
       })
-      .catch((error) => {
-        if (isMissingProductReviewTable(error)) {
-          return { _avg: { rating: null }, _count: { _all: 0 } }
-        }
-        throw error
-      }),
+      .catch(() => ({ _avg: { rating: null }, _count: { _all: 0 } })),
   ])
 
   const relatedIds = new Set(related.map((item) => item.id))
@@ -221,16 +220,18 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
 
   if (session?.user?.role === "CUSTOMER" && userId) {
     const [deliveredItem, existingReview] = await Promise.all([
-      db.orderItem.findFirst({
-        where: {
-          productId: product.id,
-          order: {
-            customerId: userId,
-            status: "DELIVERED",
+      db.orderItem
+        .findFirst({
+          where: {
+            productId: product.id,
+            order: {
+              customerId: userId,
+              status: "DELIVERED",
+            },
           },
-        },
-        select: { id: true },
-      }),
+          select: { id: true },
+        })
+        .catch(() => null),
       db.productReview
         .findFirst({
           where: {
@@ -239,10 +240,7 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
           },
           select: { id: true },
         })
-        .catch((error) => {
-          if (isMissingProductReviewTable(error)) return null
-          throw error
-        }),
+        .catch(() => null),
     ])
 
     if (!deliveredItem) {
@@ -386,7 +384,6 @@ export default async function ProductDetailsPage({ params, searchParams }: Produ
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-7xl space-y-8 px-4 pb-10 pt-3 sm:px-6 md:pt-4 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(productSchema) }} />

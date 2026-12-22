@@ -1,11 +1,11 @@
 import type { Metadata } from "next"
 import Link from "next/link"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { CheckCircle2, Scissors, ShoppingBag, TrendingUp } from "lucide-react"
 import { getServerDictionary } from "@/lib/i18n-server"
+import { getSiteUrl } from "@/lib/site-url"
 
 export const metadata: Metadata = {
   title: "Platform Features | TailorHub",
@@ -29,7 +29,7 @@ export const metadata: Metadata = {
 
 export default async function FeaturesPage() {
   const dict = await getServerDictionary()
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const baseUrl = getSiteUrl()
   const featureCards = [
     {
       icon: <Scissors className="w-8 h-8" />,
@@ -78,7 +78,6 @@ export default async function FeaturesPage() {
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-7xl space-y-10 px-4 pb-12 pt-4 sm:px-6 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(pageSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />

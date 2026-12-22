@@ -4,7 +4,7 @@ import { requireRole } from "@/lib/api-auth"
 
 export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
-    const { session, response } = await requireRole("TAILOR")
+    const { session, response } = await requireRole(["TAILOR", "CUTTER"])
     if (response || !session) return response
 
     const { id } = await params
@@ -28,28 +28,66 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       },
     })
 
-    if (!assignment) {
+    if (assignment) {
+      return NextResponse.json({
+        id: assignment.stitchingOrder.id,
+        orderCode: `ST-${assignment.stitchingOrder.id.slice(-6).toUpperCase()}`,
+        customer: assignment.stitchingOrder.customer,
+        stitchingService: assignment.stitchingOrder.stitchingService,
+        clothType: assignment.stitchingOrder.clothType,
+        clothSource: assignment.stitchingOrder.clothSource,
+        clothName: assignment.stitchingOrder.clothName,
+        clothPrice: assignment.stitchingOrder.clothPrice,
+        stitchingPrice: assignment.stitchingOrder.stitchingPrice,
+        totalPrice: assignment.stitchingOrder.price,
+        status: assignment.stitchingOrder.status,
+        notes: assignment.stitchingOrder.notes,
+        fabricImage: assignment.stitchingOrder.fabricImage,
+        completedImage: assignment.stitchingOrder.completedImage,
+        createdAt: assignment.stitchingOrder.createdAt,
+        assignedAt: assignment.assignedAt,
+        measurement: assignment.stitchingOrder.measurement,
+      })
+    }
+
+    const cutterOrder = await db.stitchingOrder.findFirst({
+      where: {
+        id,
+        cutterId: session.user.id,
+      },
+      include: {
+        customer: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        measurement: true,
+      },
+    })
+
+    if (!cutterOrder) {
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
 
     return NextResponse.json({
-      id: assignment.stitchingOrder.id,
-      orderCode: `ST-${assignment.stitchingOrder.id.slice(-6).toUpperCase()}`,
-      customer: assignment.stitchingOrder.customer,
-      stitchingService: assignment.stitchingOrder.stitchingService,
-      clothType: assignment.stitchingOrder.clothType,
-      clothSource: assignment.stitchingOrder.clothSource,
-      clothName: assignment.stitchingOrder.clothName,
-      clothPrice: assignment.stitchingOrder.clothPrice,
-      stitchingPrice: assignment.stitchingOrder.stitchingPrice,
-      totalPrice: assignment.stitchingOrder.price,
-      status: assignment.stitchingOrder.status,
-      notes: assignment.stitchingOrder.notes,
-      fabricImage: assignment.stitchingOrder.fabricImage,
-      completedImage: assignment.stitchingOrder.completedImage,
-      createdAt: assignment.stitchingOrder.createdAt,
-      assignedAt: assignment.assignedAt,
-      measurement: assignment.stitchingOrder.measurement,
+      id: cutterOrder.id,
+      orderCode: `ST-${cutterOrder.id.slice(-6).toUpperCase()}`,
+      customer: cutterOrder.customer,
+      stitchingService: cutterOrder.stitchingService,
+      clothType: cutterOrder.clothType,
+      clothSource: cutterOrder.clothSource,
+      clothName: cutterOrder.clothName,
+      clothPrice: cutterOrder.clothPrice,
+      stitchingPrice: cutterOrder.stitchingPrice,
+      totalPrice: cutterOrder.price,
+      status: cutterOrder.status,
+      notes: cutterOrder.notes,
+      fabricImage: cutterOrder.fabricImage,
+      completedImage: cutterOrder.completedImage,
+      createdAt: cutterOrder.createdAt,
+      assignedAt: cutterOrder.cutAt || cutterOrder.createdAt,
+      measurement: cutterOrder.measurement,
     })
   } catch (error) {
     console.error("[tailor/orders/id/get]", error)

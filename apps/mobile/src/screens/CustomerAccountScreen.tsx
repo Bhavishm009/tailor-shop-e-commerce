@@ -34,6 +34,7 @@ import { AddressMapPickerModal } from "../components/AddressMapPickerModal"
 import { LoginScreen } from "./LoginScreen"
 import { SignupScreen } from "./SignupScreen"
 import { UnderlineInput } from "../components/UnderlineInput"
+import { formatDisplayDate } from "../utils/dateFormat"
 
 type AccountSection = "orders" | "addresses" | "measurements" | "notifications" | "profile"
 
@@ -393,7 +394,7 @@ export function CustomerAccountScreen({
                         #{order.orderNumber}
                       </Text>
                       <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        {new Date(order.createdAt).toLocaleDateString()}
+                        {formatDisplayDate(order.createdAt)}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>

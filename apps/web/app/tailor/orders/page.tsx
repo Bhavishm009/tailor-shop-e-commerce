@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { usePermissions } from "@/hooks/use-permissions"
 import { CheckCircle2, Clock, MessageSquare, QrCode, Ruler, Scissors, Search, Sparkles, Upload } from "lucide-react"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type TailorOrder = {
   id: string
@@ -204,7 +205,7 @@ export default function TailorOrdersPage() {
               </p>
               <p>
                 <span className="text-muted-foreground">Assigned:</span>{" "}
-                {new Date(order.assignedAt).toLocaleDateString()}
+                {formatDisplayDate(order.assignedAt)}
               </p>
               <p>
                 <span className="text-muted-foreground">Fabric:</span> {order.clothType} •{" "}

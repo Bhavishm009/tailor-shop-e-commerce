@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import Link from "next/link"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type ReadyMadeOrder = {
   id: string
@@ -231,7 +232,7 @@ export default function OrdersPage() {
                           {order.type === "custom" ? "Custom Stitching Order" : "Ready-Made Order"}
                         </h3>
                         <p className="text-sm text-muted-foreground mt-1">
-                          Created {new Date(order.createdAt).toLocaleDateString()}
+                          Created {formatDisplayDate(order.createdAt)}
                         </p>
                         {order.type === "custom" ? (
                           <p className="text-sm mt-2">Tailor: <span className="font-medium">{order.tailorName || "Waiting for assignment"}</span></p>
@@ -308,7 +309,7 @@ export default function OrdersPage() {
                   >
                     <div>
                       <p className="font-semibold">#{order.orderNumber}</p>
-                      <p className="text-sm text-muted-foreground">{new Date(order.createdAt).toLocaleDateString()}</p>
+                      <p className="text-sm text-muted-foreground">{formatDisplayDate(order.createdAt)}</p>
                     </div>
                     <Badge className={statusColors[order.status]}>{statusLabels[order.status]}</Badge>
                   </Card>

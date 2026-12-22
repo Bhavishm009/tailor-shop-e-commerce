@@ -13,6 +13,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import {
   Table,
   TableBody,
@@ -435,7 +436,7 @@ export default function ReviewsPage() {
                       <TableCell>{review.rating}/5</TableCell>
                       <TableCell><Badge variant={review.isApproved ? "default" : "secondary"}>{review.isApproved ? "APPROVED" : "PENDING"}</Badge></TableCell>
                       <TableCell className="max-w-sm truncate">{review.comment || "-"}</TableCell>
-                      <TableCell>{new Date(review.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(review.createdAt)}</TableCell>
                       {canBulk ? (
                         <TableCell>
                           <div className="flex items-center justify-end">

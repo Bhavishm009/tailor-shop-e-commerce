@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { revalidatePath, revalidateTag } from "next/cache"
 import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { deleteManyImageKitFilesByUrls } from "@/lib/imagekit"
@@ -27,6 +28,11 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     if (!post) {
       return NextResponse.json({ error: "Blog post not found" }, { status: 404 })
     }
+
+    revalidateTag("blogs", { expire: 0 })
+    revalidatePath("/blog")
+    revalidatePath(`/blog/${post.slug}`)
+    revalidatePath("/sitemap.xml")
 
     return NextResponse.json(post)
   } catch (error) {
@@ -123,6 +129,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       await deleteManyImageKitFilesByUrls(urlsToDelete)
     }
 
+    revalidateTag("blogs", { expire: 0 })
+    revalidatePath("/blog")
+    revalidatePath(`/blog/${post.slug}`)
+    revalidatePath("/sitemap.xml")
+
     return NextResponse.json(post)
   } catch (error) {
     console.error("[blogs/id/patch]", error)
@@ -146,6 +157,11 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
     if (mediaUrlsToDelete.length > 0) {
       await deleteManyImageKitFilesByUrls(mediaUrlsToDelete)
     }
+    revalidateTag("blogs", { expire: 0 })
+    revalidatePath("/blog")
+    revalidatePath(`/blog/${existing.slug}`)
+    revalidatePath("/sitemap.xml")
+
     return NextResponse.json({ success: true })
   } catch (error) {
     console.error("[blogs/id/delete]", error)

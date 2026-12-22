@@ -99,6 +99,8 @@ export function PushAutoSync() {
       lastSyncAt = now
       try {
         await sync()
+      } catch {
+        // Push service may be unavailable in headless/local environments
       } finally {
         inFlight = false
       }

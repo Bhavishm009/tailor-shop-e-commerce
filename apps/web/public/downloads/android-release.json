@@ -3,7 +3,7 @@
   "versionName": "1.1.12",
   "versionCode": 14,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "New TailorHub Android release with storefront updates, notifications & auto-update.",
+  "releaseNotes": "Forgot password flow and formatted dates",
   "isMandatory": false,
-  "updatedAt": "2026-12-22T14:48:21.134Z"
+  "updatedAt": "2026-12-22T16:48:06.073Z"
 }

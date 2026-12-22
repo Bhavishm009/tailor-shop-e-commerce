@@ -1,5 +1,6 @@
-﻿import Link from "next/link"
-import { GlobalNavbar } from "@/components/global-navbar"
+﻿import type { Metadata } from "next"
+import Link from "next/link"
+import { unstable_cache } from "next/cache"
 import { SiteFooter } from "@/components/site-footer"
 import { SafeCoverImage } from "@/components/safe-cover-image"
 import { Card } from "@/components/ui/card"
@@ -7,21 +8,60 @@ import { Badge } from "@/components/ui/badge"
 import { db } from "@/lib/db"
 import { getServerDictionary, getServerLanguage } from "@/lib/i18n-server"
 import { getLocalizedText, localizeCatalogLabel } from "@/lib/localize"
+import { getSiteUrl } from "@/lib/site-url"
+import { formatDisplayDate } from "@/lib/date-format"
 
-export const revalidate = 0
+export const metadata: Metadata = {
+  title: "Atelier Journal & Style Blog | TailorHub",
+  description:
+    "Explore bespoke tailoring guides, fabric care tips, seasonal outfit inspiration, and craftsmanship stories from TailorHub.",
+  alternates: { canonical: "/blog" },
+  openGraph: {
+    title: "Atelier Journal & Style Blog | TailorHub",
+    description:
+      "Explore bespoke tailoring guides, fabric care tips, seasonal outfit inspiration, and craftsmanship stories from TailorHub.",
+    url: "/blog",
+    type: "website",
+    images: [{ url: "/opengraph-image", width: 1200, height: 630, alt: "TailorHub Blog" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Atelier Journal & Style Blog | TailorHub",
+    description:
+      "Explore bespoke tailoring guides, fabric care tips, and craftsmanship stories from TailorHub.",
+    images: ["/twitter-image"],
+  },
+}
+
+const getCachedBlogPosts = unstable_cache(
+  async () =>
+    db.blogPost.findMany({
+      where: { isPublished: true },
+      orderBy: { createdAt: "desc" },
+    }),
+  ["published-blog-posts"],
+  { revalidate: 60, tags: ["blogs"] },
+)
+
+async function getPublishedBlogPosts() {
+  try {
+    return await getCachedBlogPosts()
+  } catch {
+    return []
+  }
+}
 
 export default async function BlogPage() {
-  const [dict, lang] = await Promise.all([getServerDictionary(), getServerLanguage()])
-
-  const posts = await db.blogPost.findMany({
-    where: { isPublished: true },
-    orderBy: { createdAt: "desc" },
-  })
+  const [dict, lang, posts] = await Promise.all([
+    getServerDictionary(),
+    getServerLanguage(),
+    getPublishedBlogPosts(),
+  ])
 
   const featuredPost = posts[0]
   const restPosts = posts.slice(1)
   const categories = Array.from(new Set(posts.map((post) => post.category))).sort((a, b) => a.localeCompare(b))
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const baseUrl = getSiteUrl()
   const blogCollectionSchema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -48,14 +88,13 @@ export default async function BlogPage() {
       item: {
         "@type": "BlogPosting",
         headline: post.title,
-        datePublished: post.createdAt.toISOString(),
+        datePublished: new Date(post.createdAt).toISOString(),
       },
     })),
   }
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-7xl space-y-8 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(blogCollectionSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
@@ -88,7 +127,7 @@ export default async function BlogPage() {
                     </Badge>
                     <h2 className="text-2xl md:text-3xl font-semibold">{getLocalizedText(featuredPost.title, lang, featuredPost.title)}</h2>
                     <p className="text-sm md:text-base text-muted-foreground">{getLocalizedText(featuredPost.excerpt, lang, featuredPost.excerpt)}</p>
-                    <p className="text-xs text-muted-foreground">{new Date(featuredPost.createdAt).toLocaleDateString()}</p>
+                    <p className="text-xs text-muted-foreground">{formatDisplayDate(featuredPost.createdAt)}</p>
                   </Card>
                 </Link>
               ) : null}
@@ -112,7 +151,7 @@ export default async function BlogPage() {
                       </Badge>
                       <h2 className="text-xl font-semibold">{getLocalizedText(post.title, lang, post.title)}</h2>
                       <p className="text-sm text-muted-foreground">{getLocalizedText(post.excerpt, lang, post.excerpt)}</p>
-                      <p className="text-xs text-muted-foreground">{new Date(post.createdAt).toLocaleDateString()}</p>
+                      <p className="text-xs text-muted-foreground">{formatDisplayDate(post.createdAt)}</p>
                     </Card>
                   </Link>
                 ))}

@@ -1,69 +1,31 @@
 import { NextResponse } from "next/server"
-import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
-
-function assignmentIdFromPaymentNote(note: string | null | undefined) {
-  if (!note || !note.startsWith("TAILOR_PAYOUT:")) return null
-  return note.slice("TAILOR_PAYOUT:".length) || null
-}
+import { loadUnifiedStaffPayoutLedger } from "@/lib/staff-payouts"
 
 export async function GET() {
   try {
-    const { session, response } = await requireRole("TAILOR")
+    const { session, response } = await requireRole(["TAILOR", "CUTTER"])
     if (response || !session) return response
 
-    const [assignments, payoutPayments] = await Promise.all([
-      db.assignment.findMany({
-        where: { tailorId: session.user.id },
-        include: {
-          stitchingOrder: {
-            select: {
-              createdAt: true,
-              status: true,
-            },
-          },
-        },
-        orderBy: { assignedAt: "asc" },
-      }),
-      db.payment.findMany({
-        where: {
-          customerId: session.user.id,
-          status: "COMPLETED",
-          notes: { startsWith: "TAILOR_PAYOUT:" },
-        },
-        select: {
-          amount: true,
-          notes: true,
-          createdAt: true,
-        },
-      }),
-    ])
+    const ledger = await loadUnifiedStaffPayoutLedger(session.user.id)
+    const summary = ledger.tailors.find((item) => item.id === session.user.id)
+    const rows = ledger.assignments
 
-    const paidByAssignment = new Map<string, number>()
-    for (const payment of payoutPayments) {
-      const assignmentId = assignmentIdFromPaymentNote(payment.notes)
-      if (!assignmentId) continue
-      paidByAssignment.set(assignmentId, (paidByAssignment.get(assignmentId) || 0) + payment.amount)
-    }
-
-    const totalAssignments = assignments.length
-    const completedAssignments = assignments.filter(
-      (item) => item.stitchingOrder.status === "COMPLETED" || item.stitchingOrder.status === "DELIVERED",
+    const completedRows = rows.filter(
+      (item) =>
+        item.orderStatus === "COMPLETED" ||
+        item.orderStatus === "DELIVERED" ||
+        (item.staffRole === "CUTTER" && ["STITCHING", "QC"].includes(item.orderStatus)),
     )
-    const totalEarnings = completedAssignments.reduce((sum, item) => sum + item.payoutAmount, 0)
-    const paidEarnings = assignments.reduce((sum, item) => sum + (paidByAssignment.get(item.id) || 0), 0)
-    const approvedPending = assignments.reduce((sum, item) => {
-      const paid = paidByAssignment.get(item.id) || 0
-      return sum + Math.max(0, item.payoutAmount - paid)
-    }, 0)
 
-    const currentMonth = new Date().getMonth()
-    const currentYear = new Date().getFullYear()
-    const thisMonthAssignments = completedAssignments.filter((item) => {
-      const createdAt = item.stitchingOrder.createdAt
+    const now = new Date()
+    const currentMonth = now.getMonth()
+    const currentYear = now.getFullYear()
+    const thisMonthRows = completedRows.filter((item) => {
+      const createdAt = new Date(item.assignedAt)
       return createdAt.getMonth() === currentMonth && createdAt.getFullYear() === currentYear
     })
-    const thisMonthEarnings = thisMonthAssignments.reduce((sum, item) => sum + item.payoutAmount, 0)
+    const thisMonthEarnings = thisMonthRows.reduce((sum, item) => sum + item.totalDue, 0)
 
     const monthlyMap = new Map<string, { month: string; earnings: number; orders: number }>()
     for (let offset = 5; offset >= 0; offset -= 1) {
@@ -71,24 +33,28 @@ export async function GET() {
       const key = `${date.getFullYear()}-${date.getMonth()}`
       monthlyMap.set(key, { month: date.toLocaleString("en-US", { month: "short" }), earnings: 0, orders: 0 })
     }
-    for (const assignment of completedAssignments) {
-      const date = assignment.stitchingOrder.createdAt
+    for (const row of completedRows) {
+      const date = new Date(row.assignedAt)
       const key = `${date.getFullYear()}-${date.getMonth()}`
       const bucket = monthlyMap.get(key)
       if (!bucket) continue
-      bucket.earnings += assignment.payoutAmount
+      bucket.earnings += row.totalDue
       bucket.orders += 1
     }
 
     return NextResponse.json({
-      totalAssignments,
-      completedAssignments: completedAssignments.length,
-      totalEarnings,
-      paidEarnings,
-      approvedPending,
+      role: session.user.role,
+      totalAssignments: summary?.totalAssigned || rows.length,
+      completedAssignments: completedRows.length,
+      totalEarnings: summary?.totalPayout || 0,
+      paidEarnings: summary?.paid || 0,
+      advancePaid: summary?.advancePaid || 0,
+      totalPaidWithAdvance: summary?.totalPaidWithAdvance || 0,
+      approvedPending: summary?.pending || 0,
       thisMonthEarnings,
-      thisMonthOrders: thisMonthAssignments.length,
+      thisMonthOrders: thisMonthRows.length,
       monthlyTrend: Array.from(monthlyMap.values()),
+      paymentHistory: ledger.paymentHistory,
     })
   } catch (error) {
     console.error("[tailor/earnings/get]", error)

@@ -1,5 +1,6 @@
 import Link from "next/link"
 import type { Metadata } from "next"
+import { unstable_cache } from "next/cache"
 import {
   ArrowRight,
   CheckCircle2,
@@ -13,7 +14,6 @@ import {
 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Card } from "@/components/ui/card"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { MainHeroCarousel } from "@/components/main-hero-carousel"
 import { FeaturedProductsCarousel } from "@/components/featured-products-carousel"
@@ -21,6 +21,7 @@ import { getServerDictionary } from "@/lib/i18n-server"
 import { SpotlightCard } from "@/components/react-bits"
 import { db } from "@/lib/db"
 import { getSiteAppearance } from "@/lib/appearance-server"
+import { getSiteUrl } from "@/lib/site-url"
 
 export async function generateMetadata(): Promise<Metadata> {
   const appearance = await getSiteAppearance()
@@ -79,14 +80,12 @@ const ATELIER_METRICS = [
   { value: "Live Chat", label: "Tailor & Care Desk" },
 ]
 
-export default async function Home() {
-  const [dict, appearance, productCount, serviceCount, featuredProducts, featuredServices] = await Promise.all([
-    getServerDictionary(),
-    getSiteAppearance(),
-    db.product.count({ where: { isActive: true } }).catch(() => 0),
-    db.stitchingService.count({ where: { isActive: true } }).catch(() => 0),
-    db.product
-      .findMany({
+const getCachedHomeShowcase = unstable_cache(
+  async () => {
+    const [productCount, serviceCount, featuredProducts, featuredServices] = await Promise.all([
+      db.product.count({ where: { isActive: true } }),
+      db.stitchingService.count({ where: { isActive: true } }),
+      db.product.findMany({
         where: { isActive: true },
         orderBy: { createdAt: "desc" },
         take: 8,
@@ -100,10 +99,8 @@ export default async function Home() {
           clothType: true,
           stock: true,
         },
-      })
-      .catch(() => []),
-    db.stitchingService
-      .findMany({
+      }),
+      db.stitchingService.findMany({
         where: { isActive: true },
         orderBy: [{ category: "asc" }, { name: "asc" }],
         take: 9,
@@ -115,10 +112,30 @@ export default async function Home() {
           image: true,
           customerPrice: true,
         },
-      })
-      .catch(() => []),
+      }),
+    ])
+    return { productCount, serviceCount, featuredProducts, featuredServices }
+  },
+  ["home-showcase"],
+  { revalidate: 30 },
+)
+
+async function getHomeShowcase() {
+  try {
+    return await getCachedHomeShowcase()
+  } catch {
+    return { productCount: 0, serviceCount: 0, featuredProducts: [], featuredServices: [] }
+  }
+}
+
+export default async function Home() {
+  const [dict, appearance, showcase] = await Promise.all([
+    getServerDictionary(),
+    getSiteAppearance(),
+    getHomeShowcase(),
   ])
-  const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const { productCount, serviceCount, featuredProducts, featuredServices } = showcase
+  const baseUrl = getSiteUrl()
   const storeJsonLd = {
     "@context": "https://schema.org",
     "@type": "ClothingStore",
@@ -148,7 +165,6 @@ export default async function Home() {
   return (
     <main className="min-h-screen bg-background">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(storeJsonLd) }} />
-      <GlobalNavbar />
 
       {/* Main Offer, Custom Stitching & Collection Carousel */}
       <MainHeroCarousel />
@@ -245,7 +261,7 @@ export default async function Home() {
             {featuredServices.map((svc) => (
               <Link
                 key={svc.id}
-                href={`/customer/orders/custom?service=${encodeURIComponent(svc.key)}`}
+                href={`/custom-stitching?service=${encodeURIComponent(svc.key)}`}
                 className="th-card-hover group flex items-center gap-3.5 rounded-xl border border-border/80 bg-card p-3.5 transition-all hover:border-accent/50 hover:shadow-sm"
               >
                 <div className="relative flex aspect-[3/4] w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border/60 bg-secondary/40">

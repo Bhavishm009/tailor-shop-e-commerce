@@ -20,9 +20,26 @@ if (imageKitUrlEndpoint) {
 }
 
 const nextConfig = {
+  poweredByHeader: false,
+  compress: true,
   outputFileTracingRoot: workspaceRoot,
   turbopack: {
     root: workspaceRoot,
+  },
+  experimental: {
+    optimizePackageImports: [
+      "lucide-react",
+      "date-fns",
+      "recharts",
+      "@radix-ui/react-accordion",
+      "@radix-ui/react-dialog",
+      "@radix-ui/react-dropdown-menu",
+      "@radix-ui/react-popover",
+      "@radix-ui/react-select",
+      "@radix-ui/react-tabs",
+      "@tiptap/react",
+      "@tiptap/starter-kit",
+    ],
   },
   typescript: {
     ignoreBuildErrors: true,
@@ -33,6 +50,17 @@ const nextConfig = {
   },
   async headers() {
     return [
+      {
+        source: "/(.*)",
+        headers: [
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+          { key: "X-DNS-Prefetch-Control", value: "on" },
+          { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
+          { key: "Permissions-Policy", value: "camera=(self), microphone=(), geolocation=(self)" },
+        ],
+      },
       {
         source: "/downloads/:file(.*\\.apk)",
         headers: [

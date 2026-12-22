@@ -13,6 +13,7 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -598,7 +599,7 @@ export default function AdminProductsPage() {
                       <TableCell>
                         <Badge variant={product.isActive ? "default" : "secondary"}>{product.isActive ? "Active" : "Inactive"}</Badge>
                       </TableCell>
-                      <TableCell>{new Date(product.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(product.createdAt)}</TableCell>
                       {canBulk ? (
                         <TableCell>
                           <div className="flex items-center justify-end">

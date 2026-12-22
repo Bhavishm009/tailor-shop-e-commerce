@@ -13,7 +13,6 @@ import { DatePicker } from "@/components/ui/date-picker"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Scissors } from "lucide-react"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { useCart } from "@/components/cart-provider"
 import { validateEmail, validateIndianMobile } from "@/lib/validation"
 
@@ -146,7 +145,6 @@ export default function SignupPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <GlobalNavbar />
       <div className="px-4 py-8 md:py-12 flex items-center justify-center">
         <div className="w-full max-w-5xl">
           <Card className="overflow-hidden p-0">

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { runBirthdayNotificationsIfDue } from "@/lib/birthday-notifications"
+import { loadUnifiedStaffPayoutLedger } from "@/lib/staff-payouts"
 
 type DashboardPoint = {
   month: string
@@ -376,20 +377,8 @@ export async function GET(request: Request) {
       { name: "Cancelled", value: statusCounts.Cancelled, fill: "#ef4444" },
     ]
 
-    const paidByAssignment = new Map<string, number>()
-    for (const payment of payoutPayments) {
-      const note = payment.notes || ""
-      if (!note.startsWith("TAILOR_PAYOUT:")) continue
-      const assignmentId = note.slice("TAILOR_PAYOUT:".length)
-      if (!assignmentId) continue
-      paidByAssignment.set(assignmentId, (paidByAssignment.get(assignmentId) || 0) + payment.amount)
-    }
-    const pendingTailorPayoutRaw = assignments.reduce((sum, assignment) => {
-      const paid = paidByAssignment.get(assignment.id) || 0
-      return sum + Math.max(0, assignment.payoutAmount - paid)
-    }, 0)
-    const totalAdvancePaid = advancePayments.reduce((sum, payment) => sum + payment.amount, 0)
-    const pendingTailorPayout = Math.max(0, pendingTailorPayoutRaw - totalAdvancePaid)
+    const unifiedLedger = await loadUnifiedStaffPayoutLedger().catch(() => null)
+    const pendingTailorPayout = unifiedLedger ? unifiedLedger.totals.pendingPayout : 0
 
     const filteredFabrics = fabrics.filter((fabric) => {
       const typeMatch = fabricTypeFilter === "ALL" || fabric.clothType === fabricTypeFilter

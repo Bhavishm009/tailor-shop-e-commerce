@@ -15,6 +15,7 @@ import { OrderChatPanel } from "@/components/order-chat-panel"
 import { ContactActions } from "@/components/contact-actions"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate, formatDisplayDateTime } from "@/lib/date-format"
 
 type AdminOrderDetail = {
   id: string
@@ -270,7 +271,7 @@ export default function AdminCustomOrderDetailPage() {
 
   const buildSlipConfig = (type: "CUSTOMER" | "CUTTER" | "TAILOR"): SlipExportConfig | null => {
     if (!order) return null
-    const orderDate = new Date(order.createdAt).toLocaleDateString()
+    const orderDate = formatDisplayDate(order.createdAt)
     if (type === "CUSTOMER") {
       return {
         type: "INVOICE",
@@ -481,7 +482,7 @@ export default function AdminCustomOrderDetailPage() {
         <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold">Order {code}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Created {new Date(order.createdAt).toLocaleString()}</p>
+            <p className="text-sm text-muted-foreground mt-1">Created {formatDisplayDateTime(order.createdAt)}</p>
           </div>
           <Badge className={statusStyles[order.status]}>{order.status}</Badge>
         </div>

@@ -2,7 +2,6 @@
 
 import Link from "next/link"
 import Image from "next/image"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -27,7 +26,6 @@ export default function CartPage() {
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-6xl space-y-6 px-4 pb-10 pt-4 sm:px-6 lg:px-8">
         <div className="space-y-1">
           <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Your Cart</h1>

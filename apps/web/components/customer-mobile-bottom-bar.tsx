@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Home, Scissors, ShoppingBag, Store, User } from "lucide-react"
 import { useCart } from "@/components/cart-provider"
+import { getDashboardByRole } from "@/lib/role-routes"
 import { cn } from "@/lib/utils"
 
 const HIDDEN_PREFIXES = ["/admin", "/tailor", "/accountant", "/customer-care"]
@@ -21,11 +22,15 @@ export function CustomerMobileBottomBar() {
     setPendingHref(null)
   }, [pathname])
 
-  const hidden =
-    HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix)) ||
-    Boolean(session?.user && session.user.role !== "CUSTOMER")
+  const hidden = HIDDEN_PREFIXES.some((prefix) => pathname.startsWith(prefix))
 
-  const accountHref = session?.user ? "/customer/orders" : "/login"
+  const isCustomer = !session?.user || session.user.role === "CUSTOMER"
+  const accountHref = session?.user
+    ? isCustomer
+      ? "/customer/orders"
+      : getDashboardByRole(session.user.role)
+    : "/login"
+  const accountLabel = session?.user ? (isCustomer ? "Account" : "Dashboard") : "Sign In"
 
   const tabs = useMemo(
     () => [
@@ -33,9 +38,9 @@ export function CustomerMobileBottomBar() {
       { key: "shop", href: "/products", label: "Shop", icon: Store },
       { key: "custom", href: "/custom-stitching", label: "Custom", icon: Scissors },
       { key: "bag", href: "/cart", label: "Bag", icon: ShoppingBag, badge: count },
-      { key: "account", href: accountHref, label: session?.user ? "Account" : "Sign In", icon: User },
+      { key: "account", href: accountHref, label: accountLabel, icon: User },
     ],
-    [accountHref, count, session?.user],
+    [accountHref, accountLabel, count],
   )
 
   useEffect(() => {
@@ -77,10 +82,10 @@ export function CustomerMobileBottomBar() {
 
   return (
     <>
-      <div aria-hidden className="h-24 md:hidden" />
+      <div aria-hidden className="h-24 lg:hidden" />
       <nav
         aria-label="Customer mobile navigation"
-        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[80] md:hidden"
+        className="pointer-events-none fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[80] lg:hidden"
       >
         <div className="pointer-events-auto mx-auto max-w-md rounded-full border border-white/60 bg-card/82 p-1.5 shadow-[0_12px_32px_rgba(0,0,0,0.12)] backdrop-blur-2xl supports-[backdrop-filter]:bg-card/72 dark:border-white/15 dark:bg-card/78">
           <div className="relative grid grid-cols-5 items-center">

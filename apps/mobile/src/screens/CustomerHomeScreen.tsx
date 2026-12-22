@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Image,
@@ -8,6 +8,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native"
@@ -15,9 +16,11 @@ import {
   ArrowRight,
   Heart,
   Scissors,
+  Search,
   ShoppingBag,
   Sparkles,
   Tag,
+  X,
 } from "lucide-react-native"
 import type { ProductItem } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
@@ -27,6 +30,7 @@ import { useStoreData } from "../context/StoreDataContext"
 import { ProductImage } from "../components/ProductImage"
 import { CustomerHeader } from "../components/CustomerHeader"
 import { AnimatedPressable } from "../components/Motion"
+import { buildMobileSearchSuggestions } from "../utils/smartSearch"
 
 type OfferSlide = {
   id: string
@@ -75,7 +79,7 @@ export function CustomerHomeScreen({
   onGoNotifications,
   onOpenProduct,
 }: {
-  onGoShop: (category?: string) => void
+  onGoShop: (category?: string, query?: string) => void
   onGoCustom: (serviceKey?: string) => void
   onGoBag: () => void
   onGoNotifications: () => void
@@ -88,7 +92,13 @@ export function CustomerHomeScreen({
   const { products, services, loading, refreshing, refreshStoreData } = useStoreData()
 
   const [slideIdx, setSlideIdx] = useState(0)
+  const [homeQuery, setHomeQuery] = useState("")
+  const [searchFocused, setSearchFocused] = useState(false)
   const carouselRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null)
+  const homeSuggestionData = useMemo(
+    () => buildMobileSearchSuggestions(products, services, homeQuery),
+    [products, services, homeQuery],
+  )
 
   const slideWidth = Math.max(280, screenWidth - 28)
   const gridCardWidth = Math.floor((screenWidth - 28 - 12) / 2)
@@ -114,7 +124,87 @@ export function CustomerHomeScreen({
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
-      <CustomerHeader onGoSearch={() => onGoShop()} onGoNotifications={onGoNotifications} />
+      <CustomerHeader onGoSearch={() => onGoShop("All", homeQuery)} onGoNotifications={onGoNotifications} />
+
+      <View style={[styles.homeSearchWrap, { borderBottomColor: tokens.border, backgroundColor: tokens.background }]}>
+        <View style={[styles.homeSearchBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+          <Search size={15} color={tokens.mutedForeground} />
+          <TextInput
+            value={homeQuery}
+            onFocus={() => setSearchFocused(true)}
+            onChangeText={(txt) => {
+              setHomeQuery(txt)
+              setSearchFocused(true)
+            }}
+            onSubmitEditing={() => {
+              setSearchFocused(false)
+              onGoShop("All", homeQuery.trim())
+            }}
+            placeholder="Search blue shirt, shirt under 500 rupees..."
+            placeholderTextColor={tokens.mutedForeground}
+            returnKeyType="search"
+            style={[styles.homeSearchInput, { color: tokens.foreground }]}
+          />
+          {homeQuery || searchFocused ? (
+            <Pressable
+              onPress={() => {
+                if (homeQuery) setHomeQuery("")
+                else setSearchFocused(false)
+              }}
+            >
+              <X size={15} color={tokens.mutedForeground} />
+            </Pressable>
+          ) : null}
+        </View>
+
+        {searchFocused ? (
+          <View style={[styles.homeSuggestCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.mutedForeground, letterSpacing: 0.6 }}>
+              {homeQuery.trim() ? "POSSIBLE SEARCHES" : "POPULAR & POSSIBLE SEARCHES"}
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              {homeSuggestionData.suggestions.map((s) => (
+                <Pressable
+                  key={s}
+                  onPress={() => {
+                    setHomeQuery(s)
+                    setSearchFocused(false)
+                    onGoShop("All", s)
+                  }}
+                  style={[styles.catChip, { backgroundColor: tokens.secondary, borderColor: tokens.border, paddingVertical: 5 }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.foreground }}>{s}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+            {homeQuery.trim() ? (
+              homeSuggestionData.matchingProducts.length > 0 ? (
+                homeSuggestionData.matchingProducts.slice(0, 3).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      setSearchFocused(false)
+                      onOpenProduct(item)
+                    }}
+                    style={[styles.homeSuggestRow, { borderTopColor: tokens.border }]}
+                  >
+                    <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: tokens.foreground }} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                      Rs. {item.price.toLocaleString("en-IN")}
+                    </Text>
+                  </Pressable>
+                ))
+              ) : (
+                <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                  No direct product matches for &quot;{homeQuery.trim()}&quot;. Press search to explore all.
+                </Text>
+              )
+            ) : null}
+          </View>
+        ) : null}
+      </View>
 
       <ScrollView
         style={{ flex: 1 }}
@@ -516,6 +606,36 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 3,
+  },
+  homeSearchWrap: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    gap: 8,
+  },
+  homeSearchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    paddingHorizontal: 11,
+    height: 40,
+  },
+  homeSearchInput: {
+    flex: 1,
+    fontSize: 13,
+  },
+  homeSuggestCard: {
+    borderWidth: 1,
+    padding: 10,
+    gap: 8,
+  },
+  homeSuggestRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderTopWidth: 1,
+    paddingTop: 7,
   },
   scrollBody: {
     padding: 14,

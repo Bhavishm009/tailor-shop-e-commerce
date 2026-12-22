@@ -21,6 +21,7 @@
     "lint": "yarn workspace @tailorhub/web lint",
     "migrate": "yarn workspace @tailorhub/web migrate",
     "seed": "yarn workspace @tailorhub/web seed",
+    "db:sync-local": "node scripts/sync-prod-to-local.mjs",
     "postinstall": "yarn workspace @tailorhub/web prisma:generate"
   },
   "resolutions": {

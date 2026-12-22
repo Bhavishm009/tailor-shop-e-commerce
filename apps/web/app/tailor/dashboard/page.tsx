@@ -9,10 +9,13 @@ import { Badge } from "@/components/ui/badge"
 import { ArrowRight, CheckCircle2, Clock, DollarSign, MessageSquare, Package, Scissors, Wallet } from "lucide-react"
 
 type TailorAccount = {
+  role?: "TAILOR" | "CUTTER"
   totalAssigned: number
   completed: number
   totalPayout: number
   paid: number
+  advancePaid?: number
+  totalPaidWithAdvance?: number
   pending: number
   assignments: Array<{
     id: string
@@ -50,10 +53,17 @@ export default function TailorDashboard() {
     [data],
   )
 
+  const isCutter = (data?.role || session?.user?.role) === "CUTTER"
+
   const stats = [
-    { label: "Active Queue", value: String(activeAssignments.length), icon: Clock, note: "Assigned or in stitching" },
+    { label: "Active Queue", value: String(activeAssignments.length), icon: Clock, note: isCutter ? "Assigned or in cutting" : "Assigned or in stitching" },
     { label: "Completed", value: String(data?.completed || 0), icon: CheckCircle2, note: "Finished garments" },
-    { label: "Total Earnings", value: `₹${(data?.totalPayout || 0).toLocaleString("en-IN")}`, icon: DollarSign, note: "Cumulative payout" },
+    {
+      label: "Total Earnings",
+      value: `₹${(data?.totalPayout || 0).toLocaleString("en-IN")}`,
+      icon: DollarSign,
+      note: `Received ₹${(data?.totalPaidWithAdvance ?? data?.paid ?? 0).toLocaleString("en-IN")}`,
+    },
     { label: "Pending Payout", value: `₹${(data?.pending || 0).toLocaleString("en-IN")}`, icon: Wallet, note: "Awaiting settlement" },
   ]
 
@@ -61,12 +71,16 @@ export default function TailorDashboard() {
     <div className="mx-auto max-w-6xl space-y-8 p-4 md:p-8">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">Master Tailor Studio</p>
+          <p className="text-xs font-semibold uppercase tracking-widest text-accent">
+            {isCutter ? "Master Cutter Studio" : "Master Tailor Studio"}
+          </p>
           <h1 className="font-display text-3xl font-semibold tracking-tight">
-            Welcome, {session?.user?.name || "Tailor"}
+            Welcome, {session?.user?.name || (isCutter ? "Cutter" : "Tailor")}
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            View your assigned bespoke orders, inspect measurements, and track your earnings.
+            {isCutter
+              ? "View your scanned cutting jobs, inspect measurements, and track your payout history."
+              : "View your assigned bespoke orders, inspect measurements, and track your earnings."}
           </p>
         </div>
         <Button asChild>

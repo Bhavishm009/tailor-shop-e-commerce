@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { ensureUniqueProductSlug } from "@/lib/slug-server"
+import { filterAndRankProducts, parseSmartSearchQuery } from "@/lib/search-ranking"
 
 const toStringArray = (value: unknown): string[] => {
   if (!Array.isArray(value)) return []
@@ -49,16 +50,16 @@ export async function GET(request: NextRequest) {
       if (response) return response
     }
 
+    const parsedQuery = q ? parseSmartSearchQuery(q) : null
+
     const where = {
       ...(includeAll ? {} : { isActive: true }),
-      ...(q
+      ...(parsedQuery && (parsedQuery.minPrice !== undefined || parsedQuery.maxPrice !== undefined)
         ? {
-            OR: [
-              { name: { contains: q, mode: "insensitive" as const } },
-              { description: { contains: q, mode: "insensitive" as const } },
-              { category: { contains: q, mode: "insensitive" as const } },
-              { material: { contains: q, mode: "insensitive" as const } },
-            ],
+            price: {
+              ...(parsedQuery.minPrice !== undefined ? { gte: parsedQuery.minPrice } : {}),
+              ...(parsedQuery.maxPrice !== undefined ? { lte: parsedQuery.maxPrice } : {}),
+            },
           }
         : {}),
       ...(category ? { category } : {}),
@@ -68,15 +69,31 @@ export async function GET(request: NextRequest) {
       ...(size ? { size: { contains: size, mode: "insensitive" as const } } : {}),
     }
 
-    const [products, total] = await Promise.all([
-      db.product.findMany({
+    let products = []
+    let total = 0
+
+    if (q) {
+      const candidates = await db.product.findMany({
         where,
         orderBy: { createdAt: "desc" },
-        skip,
-        take: pageSize,
-      }),
-      db.product.count({ where }),
-    ])
+        take: 250,
+      })
+      const ranked = filterAndRankProducts(candidates, q)
+      total = ranked.length
+      products = ranked.slice(skip, skip + pageSize)
+    } else {
+      const [foundProducts, foundTotal] = await Promise.all([
+        db.product.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          skip,
+          take: pageSize,
+        }),
+        db.product.count({ where }),
+      ])
+      products = foundProducts
+      total = foundTotal
+    }
 
     const cacheHeaders = includeAll
       ? { "Cache-Control": "private, no-store" }

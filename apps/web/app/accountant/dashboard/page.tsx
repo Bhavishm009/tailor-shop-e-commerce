@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowRight, CheckCircle2, Clock, DollarSign, Scissors, ShoppingBag, Wallet } from "lucide-react"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type AccountantOverview = {
   ecommerceRevenue: number
@@ -146,7 +147,7 @@ export default function AccountantDashboardPage() {
                       <p className="font-medium">{payment.customer.name}</p>
                       <p className="text-xs text-muted-foreground">
                         {payment.customer.email} • {payment.notes || "Order payment"} •{" "}
-                        {new Date(payment.createdAt).toLocaleDateString()}
+                        {formatDisplayDate(payment.createdAt)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">

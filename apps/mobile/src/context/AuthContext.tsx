@@ -41,6 +41,8 @@ type AuthContextValue = {
   loginWithPassword: (email: string, password: string) => Promise<void>
   requestLoginOtp: (email: string) => Promise<string>
   loginWithOtp: (email: string, otp: string) => Promise<void>
+  requestPasswordResetOtp: (email: string) => Promise<string>
+  resetPasswordWithOtp: (email: string, otp: string, newPassword: string) => Promise<string>
   loginWithBiometrics: () => Promise<void>
   toggleBiometrics: (enabled: boolean) => Promise<boolean>
   signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth?: string }) => Promise<{ message: string; autoSignedIn: boolean }>
@@ -266,6 +268,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [apiBaseUrl, persistSession],
   )
 
+  const requestPasswordResetOtp = useCallback(
+    async (email: string) => {
+      const res = await fetch(`${apiBaseUrl}/api/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ step: "request", email: email.trim().toLowerCase() }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to send reset OTP.")
+      }
+      return data.message || "Password reset OTP sent to your email."
+    },
+    [apiBaseUrl],
+  )
+
+  const resetPasswordWithOtp = useCallback(
+    async (email: string, otp: string, newPassword: string) => {
+      const res = await fetch(`${apiBaseUrl}/api/auth/forgot-password`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          step: "reset",
+          email: email.trim().toLowerCase(),
+          otp: otp.trim(),
+          newPassword,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to reset password.")
+      }
+      return data.message || "Password reset successfully."
+    },
+    [apiBaseUrl],
+  )
+
   const loginWithBiometrics = useCallback(async () => {
     const hasHw = await LocalAuthentication.hasHardwareAsync()
     const enrolled = hasHw ? await LocalAuthentication.isEnrolledAsync() : false
@@ -399,6 +438,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         loginWithPassword,
         requestLoginOtp,
         loginWithOtp,
+        requestPasswordResetOtp,
+        resetPasswordWithOtp,
         loginWithBiometrics,
         toggleBiometrics,
         signupCustomer,

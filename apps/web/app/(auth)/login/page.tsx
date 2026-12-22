@@ -13,7 +13,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Eye, EyeOff, KeyRound, Lock, Mail, Scissors, Sparkles } from "lucide-react"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { validateEmail } from "@/lib/validation"
 
@@ -69,7 +68,12 @@ export default function LoginPage() {
       setAuthMode("password")
       setInfo("Credentials auto-filled. Click Sign In to continue.")
     }
-    if (emailParam || passwordParam || packed) {
+    const resetParam = params.get("reset")
+    if (resetParam === "1") {
+      setAuthMode("password")
+      setInfo("Password reset successful! Sign in with your new password.")
+    }
+    if (emailParam || passwordParam || packed || resetParam) {
       const nextUrl = cb ? `/login?callbackUrl=${encodeURIComponent(cb)}` : "/login"
       window.history.replaceState({}, "", nextUrl)
     }
@@ -283,7 +287,6 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen bg-background">
-      <GlobalNavbar />
       <main className="mx-auto flex max-w-6xl items-center justify-center px-4 py-12 md:py-16">
         <div className="grid w-full gap-8 lg:grid-cols-[1.05fr_1fr] lg:items-center">
           {/* Left Editorial Panel */}
@@ -346,7 +349,21 @@ export default function LoginPage() {
                   </div>
 
                   <div className="space-y-1.5">
-                    <Label htmlFor="login-password">Password <span className="text-destructive">*</span></Label>
+                    <div className="flex items-center justify-between gap-2">
+                      <Label htmlFor="login-password">Password <span className="text-destructive">*</span></Label>
+                      <Link
+                        href={(() => {
+                          const sp = new URLSearchParams()
+                          if (email.trim()) sp.set("email", email.trim())
+                          if (callbackUrl) sp.set("callbackUrl", callbackUrl)
+                          const qs = sp.toString()
+                          return qs ? `/forgot-password?${qs}` : "/forgot-password"
+                        })()}
+                        className="text-xs font-medium text-accent hover:underline dark:text-primary"
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
                     <div className="relative">
                       <Input
                         id="login-password"

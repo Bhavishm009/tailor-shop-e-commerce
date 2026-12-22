@@ -140,6 +140,7 @@ function AppShell() {
   })
   const [activeProductDetail, setActiveProductDetail] = useState<ProductItem | null>(null)
   const [shopCategory, setShopCategory] = useState("All")
+  const [shopQuery, setShopQuery] = useState("")
   const [customServiceKey, setCustomServiceKey] = useState<string | undefined>(undefined)
   const [accountSection, setAccountSection] = useState<"orders" | "notifications">("orders")
   const [staffPreviewingStore, setStaffPreviewingStore] = useState(false)
@@ -287,8 +288,9 @@ function AppShell() {
 
               <AnimatedTabPane active={!activeProductDetail && tab === "home"} direction={navDirection}>
                 <CustomerHomeScreen
-                  onGoShop={(cat) => {
+                  onGoShop={(cat, nextQuery) => {
                     setShopCategory(cat || "All")
+                    setShopQuery(nextQuery || "")
                     navigateTab("shop")
                   }}
                   onGoCustom={(serviceKey) => {
@@ -310,6 +312,7 @@ function AppShell() {
                     isActive={!activeProductDetail && tab === "shop"}
                     onRegisterBackHandler={registerShopBack}
                     initialCategory={shopCategory}
+                    initialQuery={shopQuery}
                     onOpenProduct={(p) => setActiveProductDetail(p)}
                     onGoNotifications={() => {
                       setAccountSection("notifications")

@@ -10,7 +10,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native"
-import { Heart, Search, ShoppingBag, SlidersHorizontal, X } from "lucide-react-native"
+import { Heart, Search, ShoppingBag, SlidersHorizontal, Sparkles, X } from "lucide-react-native"
 import type { ProductItem } from "../types/ecommerce"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useCartWishlist } from "../context/CartWishlistContext"
@@ -20,6 +20,7 @@ import { ProductImage } from "../components/ProductImage"
 import { UnderlineInput } from "../components/UnderlineInput"
 import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
 import { AnimatedPressable } from "../components/Motion"
+import { buildMobileSearchSuggestions, smartFilterAndRankProducts } from "../utils/smartSearch"
 
 type SortOption = "newest" | "price_asc" | "price_desc"
 
@@ -29,12 +30,14 @@ function toggleInList(list: string[], value: string): string[] {
 
 export function CustomerShopScreen({
   initialCategory = "All",
+  initialQuery = "",
   onOpenProduct,
   onGoNotifications,
   isActive = true,
   onRegisterBackHandler,
 }: {
   initialCategory?: string
+  initialQuery?: string
   onOpenProduct: (product: ProductItem) => void
   onGoNotifications: () => void
   isActive?: boolean
@@ -43,9 +46,10 @@ export function CustomerShopScreen({
   const { width: screenWidth } = useWindowDimensions()
   const { tokens } = useMobileTheme()
   const { addToCart, toggleWishlist, isInWishlist } = useCartWishlist()
-  const { products, loading, refreshing, refreshStoreData } = useStoreData()
+  const { products, services, loading, refreshing, refreshStoreData } = useStoreData()
 
-  const [query, setQuery] = useState("")
+  const [query, setQuery] = useState(initialQuery)
+  const [searchFocused, setSearchFocused] = useState(false)
   const [selectedCategories, setSelectedCategories] = useState<string[]>(
     initialCategory && initialCategory !== "All" ? [initialCategory] : [],
   )
@@ -76,6 +80,12 @@ export function CustomerShopScreen({
     }
   }, [initialCategory])
 
+  useEffect(() => {
+    if (initialQuery) {
+      setQuery(initialQuery)
+    }
+  }, [initialQuery])
+
   const facets = useMemo(() => {
     const cats = new Set<string>()
     const cloths = new Set<string>()
@@ -103,12 +113,16 @@ export function CustomerShopScreen({
     }
   }, [products])
 
+  const suggestionData = useMemo(
+    () => buildMobileSearchSuggestions(products, services, query),
+    [products, services, query],
+  )
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
     const min = Number(minPrice)
     const max = Number(maxPrice)
 
-    const result = products.filter((p) => {
+    const facetFiltered = products.filter((p) => {
       if (selectedCategories.length > 0 && !selectedCategories.includes(p.category)) return false
       if (selectedClothTypes.length > 0 && !selectedClothTypes.includes(p.clothType || "")) return false
 
@@ -126,15 +140,10 @@ export function CustomerShopScreen({
 
       if (minPrice.trim() && Number.isFinite(min) && p.price < min) return false
       if (maxPrice.trim() && Number.isFinite(max) && p.price > max) return false
-
-      if (!q) return true
-      return (
-        p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q) ||
-        (p.clothType || "").toLowerCase().includes(q) ||
-        (p.material || "").toLowerCase().includes(q)
-      )
+      return true
     })
+
+    const result = query.trim() ? smartFilterAndRankProducts(facetFiltered, query) : facetFiltered
 
     if (sortBy === "price_asc") {
       return [...result].sort((a, b) => a.price - b.price)
@@ -173,17 +182,95 @@ export function CustomerShopScreen({
           <Search size={16} color={tokens.mutedForeground} />
           <TextInput
             value={query}
-            onChangeText={setQuery}
-            placeholder="Search shirts, kurtas, blazers, fabrics..."
+            onFocus={() => setSearchFocused(true)}
+            onChangeText={(txt) => {
+              setQuery(txt)
+              setSearchFocused(true)
+            }}
+            onSubmitEditing={() => setSearchFocused(false)}
+            placeholder="Try: blue shirt, shirt under 500 rupees..."
             placeholderTextColor={tokens.mutedForeground}
+            returnKeyType="search"
             style={[styles.searchInput, { color: tokens.foreground, backgroundColor: "transparent" }]}
           />
-          {query ? (
-            <Pressable onPress={() => setQuery("")}>
+          {query || searchFocused ? (
+            <Pressable
+              onPress={() => {
+                if (query) setQuery("")
+                else setSearchFocused(false)
+              }}
+            >
               <X size={16} color={tokens.mutedForeground} />
             </Pressable>
           ) : null}
         </View>
+
+        {searchFocused ? (
+          <View style={[styles.suggestionPanel, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            {(suggestionData.parsed.colors.length > 0 || suggestionData.parsed.maxPrice !== undefined || suggestionData.parsed.minPrice !== undefined) ? (
+              <View style={styles.smartBadgeRow}>
+                <Sparkles size={12} color={tokens.accent} />
+                {suggestionData.parsed.colors.map((c) => (
+                  <View key={c} style={[styles.smartTag, { backgroundColor: tokens.secondary }]}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.foreground }}>Color: {c}</Text>
+                  </View>
+                ))}
+                {suggestionData.parsed.maxPrice !== undefined ? (
+                  <View style={[styles.smartTag, { backgroundColor: tokens.secondary }]}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.foreground }}>Under Rs. {suggestionData.parsed.maxPrice}</Text>
+                  </View>
+                ) : null}
+                {suggestionData.parsed.minPrice !== undefined ? (
+                  <View style={[styles.smartTag, { backgroundColor: tokens.secondary }]}>
+                    <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.foreground }}>Min Rs. {suggestionData.parsed.minPrice}</Text>
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.mutedForeground, letterSpacing: 0.6 }}>
+              {query.trim() ? "POSSIBLE SEARCHES" : "POPULAR & POSSIBLE SEARCHES"}
+            </Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chipRow}>
+              {suggestionData.suggestions.map((s) => (
+                <Pressable
+                  key={s}
+                  onPress={() => {
+                    setQuery(s)
+                    setSearchFocused(false)
+                  }}
+                  style={[styles.chip, { backgroundColor: tokens.secondary, borderColor: tokens.border }]}
+                >
+                  <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.foreground }}>{s}</Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {query.trim()
+              ? suggestionData.matchingProducts.slice(0, 3).map((item) => (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => {
+                      setSearchFocused(false)
+                      onOpenProduct(item)
+                    }}
+                    style={[styles.suggestProductRow, { borderTopColor: tokens.border }]}
+                  >
+                    <Text style={{ flex: 1, fontSize: 12, fontWeight: "600", color: tokens.foreground }} numberOfLines={1}>
+                      {item.name}
+                    </Text>
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                      Rs. {item.price.toLocaleString("en-IN")}
+                    </Text>
+                  </Pressable>
+                ))
+              : null}
+
+            <Pressable onPress={() => setSearchFocused(false)} style={{ alignSelf: "flex-end", paddingTop: 2 }}>
+              <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Done</Text>
+            </Pressable>
+          </View>
+        ) : null}
 
         {/* Filter & Quick Category Controls */}
         <View style={styles.filterToolbar}>
@@ -606,6 +693,29 @@ const styles = StyleSheet.create({
   searchInput: {
     flex: 1,
     fontSize: 14,
+  },
+  suggestionPanel: {
+    borderWidth: 1,
+    padding: 10,
+    gap: 8,
+  },
+  smartBadgeRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: 6,
+  },
+  smartTag: {
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+  },
+  suggestProductRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderTopWidth: 1,
+    paddingTop: 7,
   },
   filterToolbar: {
     flexDirection: "row",

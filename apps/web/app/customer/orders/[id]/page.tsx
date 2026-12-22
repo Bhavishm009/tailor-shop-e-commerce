@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { ChevronLeft } from "lucide-react"
+import { formatDisplayDateTime } from "@/lib/date-format"
 
 type ReadyMadeOrderDetail = {
   id: string
@@ -123,7 +124,7 @@ export default function CustomerReadyMadeOrderDetailPage() {
         <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
           <div>
             <h1 className="text-2xl md:text-3xl font-bold">Order #{order.orderNumber}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Placed {new Date(order.createdAt).toLocaleString()}</p>
+            <p className="text-sm text-muted-foreground mt-1">Placed {formatDisplayDateTime(order.createdAt)}</p>
           </div>
           <Badge className={statusTone[order.status]}>{order.status}</Badge>
         </div>

@@ -11,6 +11,7 @@ import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
@@ -397,7 +398,7 @@ export default function ReadyMadeOrdersPage() {
                       </TableCell>
                       <TableCell><Badge variant={order.status === "CANCELLED" ? "destructive" : "secondary"}>{order.status}</Badge></TableCell>
                       <TableCell>Rs. {order.totalAmount.toFixed(2)}</TableCell>
-                      <TableCell>{new Date(order.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(order.createdAt)}</TableCell>
                       <TableCell>
                         <div className="flex items-center justify-end">
                           <RowActionsMenu

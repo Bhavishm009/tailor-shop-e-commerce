@@ -129,7 +129,7 @@ export function PwaInstallPrompt() {
   if (!show || isStandaloneMode()) return null
 
   return (
-    <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-3 right-3 z-[121] rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur-md md:bottom-5 md:left-auto md:right-5 md:max-w-sm">
+    <div className="fixed bottom-[calc(5.2rem+env(safe-area-inset-bottom))] left-3 right-3 z-[121] rounded-2xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur-md lg:bottom-5 lg:left-auto lg:right-5 lg:max-w-sm">
       <div className="flex items-start gap-3">
         <BrandMark size="sm" />
         <div className="min-w-0 flex-1">

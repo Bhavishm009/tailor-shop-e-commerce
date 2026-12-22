@@ -16,6 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { getStatusRowClass } from "@/lib/status-styles"
 import { usePermissions } from "@/hooks/use-permissions"
+import { formatDisplayDate } from "@/lib/date-format"
 import {
   Table,
   TableBody,
@@ -564,7 +565,7 @@ export default function AdminBlogsPage() {
                       <TableCell>
                         <Badge variant={post.isPublished ? "default" : "secondary"}>{post.isPublished ? "Published" : "Draft"}</Badge>
                       </TableCell>
-                      <TableCell>{new Date(post.createdAt).toLocaleDateString()}</TableCell>
+                      <TableCell className="whitespace-nowrap">{formatDisplayDate(post.createdAt)}</TableCell>
                       {canBulk ? (
                         <TableCell>
                           <div className="flex items-center justify-end">

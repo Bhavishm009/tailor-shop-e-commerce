@@ -1,6 +1,6 @@
 import type { Metadata } from "next"
+import { unstable_cache } from "next/cache"
 import { db } from "@/lib/db"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { Card } from "@/components/ui/card"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -8,6 +8,8 @@ import { ProductsSideFilter, ProductsTopToolbar } from "@/components/products-si
 import { ProductListingCard } from "@/components/product-listing-card"
 import { getServerDictionary } from "@/lib/i18n-server"
 import { getProductPath } from "@/lib/slug"
+import { getSiteUrl } from "@/lib/site-url"
+import { filterAndRankProducts, parseSmartSearchQuery } from "@/lib/search-ranking"
 import {
   Pagination,
   PaginationContent,
@@ -75,7 +77,7 @@ const parseParams = (
   min: toPositiveNumber(params.min),
   max: toPositiveNumber(params.max),
   sort: params.sort || "newest",
-  page: Math.max(1, Number(params.page || "1") || 1),
+  page: Math.max(1, Math.floor(Number(params.page || "1") || 1)),
 })
 
 function createProductsQuery(
@@ -172,24 +174,34 @@ export async function generateMetadata({ searchParams }: ProductsPageProps): Pro
   }
 }
 
+const getCachedActiveMasters = unstable_cache(
+  async () =>
+    db.productMaster.findMany({
+      where: { isActive: true },
+      orderBy: [{ type: "asc" }, { name: "asc" }],
+    }),
+  ["active-product-masters"],
+  { revalidate: 60 },
+)
+
+async function getActiveMasters() {
+  try {
+    return await getCachedActiveMasters()
+  } catch {
+    return []
+  }
+}
+
 export default async function PublicProductsPage({ searchParams }: ProductsPageProps) {
   const dict = await getServerDictionary()
   const parsed = parseParams(await searchParams)
   const { q, categories: selectedCategories, materials: selectedMaterials, clothTypes: selectedClothTypes, colors: selectedColors, sizes: selectedSizes, min, max, page, sort } = parsed
 
-  const andClauses: Array<Record<string, unknown>> = []
+  const parsedSmart = q ? parseSmartSearchQuery(q) : null
+  const effectiveMin = min ?? parsedSmart?.minPrice
+  const effectiveMax = max ?? parsedSmart?.maxPrice
 
-  if (q) {
-    andClauses.push({
-      OR: [
-        { name: { contains: q, mode: "insensitive" as const } },
-        { description: { contains: q, mode: "insensitive" as const } },
-        { category: { contains: q, mode: "insensitive" as const } },
-        { material: { contains: q, mode: "insensitive" as const } },
-        { clothType: { contains: q, mode: "insensitive" as const } },
-      ],
-    })
-  }
+  const andClauses: Array<Record<string, unknown>> = []
 
   if (selectedCategories.length > 0) {
     andClauses.push({ category: { in: selectedCategories } })
@@ -225,11 +237,11 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
       ],
     })
   }
-  if (min !== undefined || max !== undefined) {
+  if (effectiveMin !== undefined || effectiveMax !== undefined) {
     andClauses.push({
       price: {
-        ...(min !== undefined ? { gte: min } : {}),
-        ...(max !== undefined ? { lte: max } : {}),
+        ...(effectiveMin !== undefined ? { gte: effectiveMin } : {}),
+        ...(effectiveMax !== undefined ? { lte: effectiveMax } : {}),
       },
     })
   }
@@ -248,22 +260,65 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
           ? ({ name: "asc" } as const)
           : ({ createdAt: "desc" } as const)
 
-  const [total, masters] = await Promise.all([
-    db.product.count({ where }),
-    db.productMaster.findMany({
-      where: { isActive: true },
-      orderBy: [{ type: "asc" }, { name: "asc" }],
-    }),
-  ])
+  let total = 0
+  let masters: Awaited<ReturnType<typeof getActiveMasters>> = []
+  let products: Awaited<ReturnType<typeof db.product.findMany>> = []
+  let safePage = page
+  let totalPages = 1
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const safePage = Math.min(page, totalPages)
-  const products = await db.product.findMany({
-    where,
-    orderBy,
-    skip: (safePage - 1) * PAGE_SIZE,
-    take: PAGE_SIZE,
-  })
+  if (q) {
+    const [foundMasters, candidates] = await Promise.all([
+      getActiveMasters(),
+      db.product
+        .findMany({
+          where,
+          orderBy,
+          take: 250,
+        })
+        .catch(() => []),
+    ])
+    masters = foundMasters
+    const ranked = filterAndRankProducts(candidates, q)
+    if (sort === "price_asc") {
+      ranked.sort((a, b) => a.price - b.price)
+    } else if (sort === "price_desc") {
+      ranked.sort((a, b) => b.price - a.price)
+    } else if (sort === "name_asc") {
+      ranked.sort((a, b) => a.name.localeCompare(b.name))
+    }
+    total = ranked.length
+    totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+    safePage = Math.min(page, totalPages)
+    products = ranked.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE)
+  } else {
+    const [foundTotal, foundMasters, initialProducts] = await Promise.all([
+      db.product.count({ where }).catch(() => 0),
+      getActiveMasters(),
+      db.product
+        .findMany({
+          where,
+          orderBy,
+          skip: (page - 1) * PAGE_SIZE,
+          take: PAGE_SIZE,
+        })
+        .catch(() => []),
+    ])
+    total = foundTotal
+    masters = foundMasters
+    totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
+    safePage = Math.min(page, totalPages)
+    products =
+      safePage === page
+        ? initialProducts
+        : await db.product
+            .findMany({
+              where,
+              orderBy,
+              skip: (safePage - 1) * PAGE_SIZE,
+              take: PAGE_SIZE,
+            })
+            .catch(() => [])
+  }
 
   const categories = masters.filter((item) => item.type === "CATEGORY").map((item) => item.name)
   const materials = masters.filter((item) => item.type === "MATERIAL").map((item) => item.name)
@@ -277,7 +332,7 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
     return `/products${query.toString() ? `?${query}` : ""}`
   }
 
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+  const siteUrl = getSiteUrl()
   const collectionPageSchema = {
     "@context": "https://schema.org",
     "@type": "CollectionPage",
@@ -336,7 +391,6 @@ export default async function PublicProductsPage({ searchParams }: ProductsPageP
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="mx-auto max-w-7xl space-y-4 px-4 pb-10 pt-3 sm:px-6 md:pt-4 lg:px-8">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(collectionPageSchema) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />

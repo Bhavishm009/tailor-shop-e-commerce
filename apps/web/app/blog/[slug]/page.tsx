@@ -1,7 +1,7 @@
+import { cache } from "react"
 import Link from "next/link"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
-import { GlobalNavbar } from "@/components/global-navbar"
 import { SiteFooter } from "@/components/site-footer"
 import { SafeCoverImage } from "@/components/safe-cover-image"
 import { Card } from "@/components/ui/card"
@@ -10,13 +10,18 @@ import { Badge } from "@/components/ui/badge"
 import { db } from "@/lib/db"
 import { getServerDictionary, getServerLanguage } from "@/lib/i18n-server"
 import { getLocalizedText, localizeCatalogLabel } from "@/lib/localize"
+import { getSiteUrl } from "@/lib/site-url"
+import { formatDisplayDate } from "@/lib/date-format"
 
 type PageProps = {
   params: Promise<{ slug: string }>
 }
 
-export const revalidate = 0
-const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
+const baseUrl = getSiteUrl()
+
+const getBlogPostBySlug = cache(async (slug: string) =>
+  db.blogPost.findUnique({ where: { slug } }).catch(() => null),
+)
 
 function getCanonicalUrl(postSlug: string, canonicalUrl?: string | null) {
   if (!canonicalUrl || canonicalUrl.includes(".example.com")) return `${baseUrl}/blog/${postSlug}`
@@ -41,7 +46,7 @@ function estimateReadingTime(contentHtml: string) {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { slug } = await params
-  const post = await db.blogPost.findUnique({ where: { slug } })
+  const post = await getBlogPostBySlug(slug)
   if (!post) {
     return {
       title: "Blog Post Not Found | TailorHub",
@@ -73,8 +78,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         { url: dynamicOgImage, width: 1200, height: 630, alt: title },
         ...(ogImage ? [{ url: ogImage, alt: title }] : []),
       ],
-      publishedTime: post.createdAt.toISOString(),
-      modifiedTime: post.updatedAt.toISOString(),
+      publishedTime: new Date(post.createdAt).toISOString(),
+      modifiedTime: new Date(post.updatedAt).toISOString(),
     },
     twitter: {
       card: "summary_large_image",
@@ -87,18 +92,23 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 export default async function BlogDetailPage({ params }: PageProps) {
   const { slug } = await params
-  const [dict, lang] = await Promise.all([getServerDictionary(), getServerLanguage()])
-  const post = await db.blogPost.findUnique({ where: { slug } })
+  const [dict, lang, post] = await Promise.all([
+    getServerDictionary(),
+    getServerLanguage(),
+    getBlogPostBySlug(slug),
+  ])
   if (!post || !post.isPublished) return notFound()
-  const relatedPosts = await db.blogPost.findMany({
-    where: {
-      isPublished: true,
-      id: { not: post.id },
-      OR: [{ category: post.category }],
-    },
-    orderBy: { createdAt: "desc" },
-    take: 4,
-  })
+  const relatedPosts = await db.blogPost
+    .findMany({
+      where: {
+        isPublished: true,
+        id: { not: post.id },
+        OR: [{ category: post.category }],
+      },
+      orderBy: { createdAt: "desc" },
+      take: 4,
+    })
+    .catch(() => [])
   const reading = estimateReadingTime(post.contentHtml)
 
   const canonical = getCanonicalUrl(post.slug, post.canonicalUrl)
@@ -108,8 +118,8 @@ export default async function BlogDetailPage({ params }: PageProps) {
     headline: getLocalizedText(post.seoTitle || post.title, lang, post.seoTitle || post.title),
     description: getLocalizedText(post.seoDescription || post.excerpt, lang, post.seoDescription || post.excerpt),
     image: [post.ogImage || post.coverImage].filter(Boolean),
-    datePublished: post.createdAt.toISOString(),
-    dateModified: post.updatedAt.toISOString(),
+    datePublished: new Date(post.createdAt).toISOString(),
+    dateModified: new Date(post.updatedAt).toISOString(),
     wordCount: reading.words,
     timeRequired: `PT${reading.minutes}M`,
     author: {
@@ -136,7 +146,6 @@ export default async function BlogDetailPage({ params }: PageProps) {
 
   return (
     <main className="min-h-screen bg-background">
-      <GlobalNavbar />
       <section className="max-w-6xl mx-auto px-4 py-10 md:py-12">
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbSchema) }} />
@@ -173,7 +182,7 @@ export default async function BlogDetailPage({ params }: PageProps) {
               <div className="space-y-4 p-5 md:p-7">
                 <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Badge variant="secondary">{localizeCatalogLabel(post.category, lang) || post.category}</Badge>
-                  <span>{new Date(post.createdAt).toLocaleDateString()}</span>
+                  <span>{formatDisplayDate(post.createdAt)}</span>
                   <span>•</span>
                   <span>{reading.minutes} min read</span>
                 </div>
@@ -202,7 +211,7 @@ export default async function BlogDetailPage({ params }: PageProps) {
               <h3 className="mb-3 text-base font-semibold">Article Summary</h3>
               <div className="space-y-2 text-sm text-muted-foreground">
                 <p>Category: {localizeCatalogLabel(post.category, lang) || post.category}</p>
-                <p>Published: {new Date(post.createdAt).toLocaleDateString()}</p>
+                <p>Published: {formatDisplayDate(post.createdAt)}</p>
                 <p>Reading Time: {reading.minutes} min</p>
               </div>
             </Card>
@@ -213,7 +222,7 @@ export default async function BlogDetailPage({ params }: PageProps) {
                   {relatedPosts.map((item) => (
                     <Link key={item.id} href={`/blog/${item.slug}`} className="block rounded-md border p-3 text-sm hover:bg-muted/40">
                       <p className="font-medium line-clamp-2">{getLocalizedText(item.title, lang, item.title)}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">{new Date(item.createdAt).toLocaleDateString()}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{formatDisplayDate(item.createdAt)}</p>
                     </Link>
                   ))}
                 </div>

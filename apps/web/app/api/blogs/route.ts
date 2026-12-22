@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server"
+import { revalidatePath, revalidateTag } from "next/cache"
 import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 
@@ -93,6 +94,10 @@ export async function POST(request: Request) {
         isPublished: true,
       },
     })
+
+    revalidateTag("blogs", { expire: 0 })
+    revalidatePath("/blog")
+    revalidatePath("/sitemap.xml")
 
     return NextResponse.json(post, { status: 201 })
   } catch (error) {

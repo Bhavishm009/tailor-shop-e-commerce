@@ -175,3 +175,11 @@ export async function verifyAndConsumeLoginOtp(email: string, otp: string) {
   memoryOtpStore.delete(normalizedEmail)
   return true
 }
+
+export async function issuePasswordResetOtp(email: string) {
+  return issueLoginOtp(`reset:${normalizeEmail(email)}`)
+}
+
+export async function verifyAndConsumePasswordResetOtp(email: string, otp: string) {
+  return verifyAndConsumeLoginOtp(`reset:${normalizeEmail(email)}`, otp)
+}

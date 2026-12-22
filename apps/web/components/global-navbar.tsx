@@ -5,10 +5,10 @@ import { useEffect, useRef, useState } from "react"
 import { usePathname, useRouter } from "next/navigation"
 import { useSession } from "next-auth/react"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { useCart } from "@/components/cart-provider"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { SmartSearchInput } from "@/components/smart-search-input"
 import { Heart, Menu, Search, ShoppingCart, X } from "lucide-react"
 import { getDashboardByRole } from "@/lib/role-routes"
 import { useI18n } from "@/components/i18n-provider"
@@ -22,6 +22,7 @@ export function GlobalNavbar() {
   const { data: session } = useSession()
   const { count, wishlistCount } = useCart()
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false)
   const [query, setQuery] = useState("")
   const headerRef = useRef<HTMLElement | null>(null)
   const { dictionary } = useI18n()
@@ -29,18 +30,21 @@ export function GlobalNavbar() {
 
   useEffect(() => {
     setMobileOpen(false)
+    setMobileSearchOpen(false)
   }, [pathname])
 
   useEffect(() => {
-    if (!mobileOpen) return
+    if (!mobileOpen && !mobileSearchOpen) return
     const handlePointerDown = (event: PointerEvent) => {
       if (headerRef.current && !headerRef.current.contains(event.target as Node)) {
         setMobileOpen(false)
+        setMobileSearchOpen(false)
       }
     }
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setMobileOpen(false)
+        setMobileSearchOpen(false)
       }
     }
     document.addEventListener("pointerdown", handlePointerDown)
@@ -49,7 +53,7 @@ export function GlobalNavbar() {
       document.removeEventListener("pointerdown", handlePointerDown)
       document.removeEventListener("keydown", handleKeyDown)
     }
-  }, [mobileOpen])
+  }, [mobileOpen, mobileSearchOpen])
 
   const navLinks = [
     { href: "/features", label: dictionary.navbar.features },
@@ -57,17 +61,6 @@ export function GlobalNavbar() {
     { href: "/products", label: dictionary.navbar.products },
     { href: "/custom-stitching", label: dictionary.navbar.customStitching },
   ]
-
-  const onSearch = (e: React.FormEvent) => {
-    e.preventDefault()
-    const trimmedQuery = query.trim()
-    setMobileOpen(false)
-    if (!trimmedQuery) {
-      router.push("/search")
-      return
-    }
-    router.push(`/search?q=${encodeURIComponent(trimmedQuery)}`)
-  }
 
   return (
     <>
@@ -80,7 +73,7 @@ export function GlobalNavbar() {
       ) : null}
       <header
         ref={headerRef}
-        className="fixed inset-x-0 top-0 z-[70] border-b border-border/75 bg-background/88 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78"
+        className="fixed inset-x-0 top-0 z-[70] border-b border-border/75 bg-background/88 backdrop-blur-xl supports-[backdrop-filter]:bg-background/78 print:hidden"
       >
         <div className="mx-auto max-w-7xl px-4 py-2 sm:px-6 lg:px-8">
           <div className="flex items-center justify-between gap-3 lg:gap-4">
@@ -98,6 +91,7 @@ export function GlobalNavbar() {
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch
                     className={cn(
                       "whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors",
                       active
@@ -111,23 +105,31 @@ export function GlobalNavbar() {
               })}
             </nav>
 
-            <form onSubmit={onSearch} className="hidden flex-1 items-center gap-2 md:flex md:max-w-xs lg:max-w-sm">
-              <div className="relative flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={dictionary.navbar.searchPlaceholder}
-                  aria-label={dictionary.navbar.searchPlaceholder}
-                  className="pl-9"
-                />
-              </div>
-              <Button type="submit" variant="outline" size="sm" className="hidden xl:inline-flex">
-                {dictionary.navbar.searchButton}
-              </Button>
-            </form>
+            <div className="hidden flex-1 md:block md:max-w-xs lg:max-w-sm">
+              <SmartSearchInput
+                value={query}
+                onValueChange={setQuery}
+                placeholder={dictionary.navbar.searchPlaceholder}
+                buttonLabel={dictionary.navbar.searchButton}
+                submitButtonClassName="hidden xl:inline-flex"
+              />
+            </div>
 
             <div className="flex items-center gap-1.5 sm:gap-2">
+              <Button
+                type="button"
+                variant={mobileSearchOpen ? "default" : "outline"}
+                size="icon"
+                className="md:hidden"
+                onClick={() => {
+                  setMobileOpen(false)
+                  setMobileSearchOpen((prev) => !prev)
+                }}
+                aria-label="Search products and services"
+                aria-expanded={mobileSearchOpen}
+              >
+                {mobileSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              </Button>
               <Button variant="outline" size="icon" asChild className="relative">
                 <Link href="/cart" aria-label={`${dictionary.navbar.cart} (${count})`}>
                   <ShoppingCart className="h-4 w-4" />
@@ -178,7 +180,10 @@ export function GlobalNavbar() {
                 variant="outline"
                 size="icon"
                 className="lg:hidden"
-                onClick={() => setMobileOpen((prev) => !prev)}
+                onClick={() => {
+                  setMobileSearchOpen(false)
+                  setMobileOpen((prev) => !prev)
+                }}
                 aria-label="Toggle navigation menu"
                 aria-expanded={mobileOpen}
               >
@@ -187,23 +192,30 @@ export function GlobalNavbar() {
             </div>
           </div>
 
+          {mobileSearchOpen ? (
+            <div className="mt-2.5 pb-1 md:hidden">
+              <SmartSearchInput
+                value={query}
+                onValueChange={setQuery}
+                onSubmitted={() => setMobileSearchOpen(false)}
+                autoFocus
+                placeholder={dictionary.navbar.searchPlaceholder}
+                buttonLabel={dictionary.navbar.goButton}
+              />
+            </div>
+          ) : null}
+
           {mobileOpen && (
             <div className="mt-3 space-y-4 rounded-xl border border-border bg-card p-4 shadow-md lg:hidden">
-              <form onSubmit={onSearch} className="flex items-center gap-2 md:hidden">
-                <div className="relative flex-1">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-                  <Input
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    placeholder={dictionary.navbar.searchPlaceholder}
-                    aria-label={dictionary.navbar.searchPlaceholder}
-                    className="pl-9"
-                  />
-                </div>
-                <Button type="submit" variant="outline">
-                  {dictionary.navbar.goButton}
-                </Button>
-              </form>
+              <div className="md:hidden">
+                <SmartSearchInput
+                  value={query}
+                  onValueChange={setQuery}
+                  onSubmitted={() => setMobileOpen(false)}
+                  placeholder={dictionary.navbar.searchPlaceholder}
+                  buttonLabel={dictionary.navbar.goButton}
+                />
+              </div>
 
               <nav aria-label="Mobile navigation" className="grid grid-cols-1 gap-1 sm:grid-cols-2">
                 {navLinks.map((item) => {
@@ -248,7 +260,7 @@ export function GlobalNavbar() {
           )}
         </div>
       </header>
-      <div aria-hidden className="h-[57px]" />
+      <div aria-hidden className="h-[57px] print:hidden" />
     </>
   )
 }

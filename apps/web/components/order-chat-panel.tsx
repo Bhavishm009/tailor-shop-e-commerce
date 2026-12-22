@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
 import { useSession } from "next-auth/react"
 import { useRealtimeSocket } from "@/hooks/use-realtime-socket"
+import { formatDisplayDateTime, formatTimeAgoOrDate } from "@/lib/date-format"
 
 type MessageItem = {
   id: string
@@ -255,7 +256,9 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
                 {item.type !== "TEXT" ? <Badge variant="secondary" className="text-[10px]">{item.type}</Badge> : null}
               </div>
               <p className="whitespace-pre-wrap">{item.message}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">{new Date(item.createdAt).toLocaleString()}</p>
+              <p className="mt-1 text-[11px] text-muted-foreground" title={formatDisplayDateTime(item.createdAt)}>
+                {formatTimeAgoOrDate(item.createdAt)} ({formatDisplayDateTime(item.createdAt)})
+              </p>
             </div>
           )
         })}
@@ -308,7 +311,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
             </div>
             <p className="text-sm">{complaint.details}</p>
             <p className="text-xs text-muted-foreground">
-              Raised by {complaint.raisedBy.name} ({complaint.raisedBy.role}) on {new Date(complaint.createdAt).toLocaleString()}
+              Raised by {complaint.raisedBy.name} ({complaint.raisedBy.role}) on {formatDisplayDateTime(complaint.createdAt)}
             </p>
             {complaint.adminNote ? <p className="text-xs text-muted-foreground">Admin note: {complaint.adminNote}</p> : null}
             {role === "ADMIN" || role === "CUSTOMER_CARE" ? (
