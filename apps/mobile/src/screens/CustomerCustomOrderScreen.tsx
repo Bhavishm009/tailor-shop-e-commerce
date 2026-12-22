@@ -9,7 +9,7 @@ import {
   Text,
   View,
 } from "react-native"
-import { Check, CheckCircle2, MapPin, Ruler } from "lucide-react-native"
+import { Check, CheckCircle2, MapPin, Minus, Plus, Ruler } from "lucide-react-native"
 import { ProductImage } from "../components/ProductImage"
 import type {
   FabricOptionItem,
@@ -50,13 +50,19 @@ export function CustomerCustomOrderScreen({
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
   const [selectedService, setSelectedService] = useState<StitchingServiceItem | null>(null)
-  const [fabricMode, setFabricMode] = useState<"WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC">("WITH_SHOP_FABRIC")
+  const [quantity, setQuantity] = useState(1)
+  const [fabricMode, setFabricMode] = useState<"WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC" | "WITHOUT_FABRIC">("WITH_SHOP_FABRIC")
+  const [clothType, setClothType] = useState("COTTON")
   const [selectedFabric, setSelectedFabric] = useState<FabricOptionItem | null>(null)
+  const [fabricMeters, setFabricMeters] = useState("2.5")
   const [selectedMeasurementId, setSelectedMeasurementId] = useState<string>("")
+  const [measurementName, setMeasurementName] = useState("")
   const [chest, setChest] = useState("40")
   const [waist, setWaist] = useState("33")
   const [shoulder, setShoulder] = useState("17.5")
   const [garmentLength, setGarmentLength] = useState("29")
+  const [hip, setHip] = useState("")
+  const [sleeveLength, setSleeveLength] = useState("")
   const [notes, setNotes] = useState("")
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [addrSheetOpen, setAddrSheetOpen] = useState(false)
@@ -137,12 +143,27 @@ export function CustomerCustomOrderScreen({
     }
 
     if (!user) {
+      if (!contactName.trim() || !contactPhone.trim()) {
+        setError("Enter your contact name and mobile number first.")
+        return
+      }
       if (!street.trim() || !city.trim() || !stateName.trim() || !postalCode.trim()) {
         setError("Fill your delivery street, city, state, and postal code first.")
         return
       }
+      const parsedMeters = Number(fabricMeters)
+      const safeMeters = Number.isFinite(parsedMeters) && parsedMeters > 0 ? parsedMeters : 2.5
+      const measurementData: Record<string, number> = {
+        chest: Number(chest) || 40,
+        waist: Number(waist) || 33,
+        shoulder: Number(shoulder) || 17.5,
+        garmentLength: Number(garmentLength) || 29,
+      }
+      if (Number(hip) > 0) measurementData.hip = Number(hip)
+      if (Number(sleeveLength) > 0) measurementData.sleeveLength = Number(sleeveLength)
+
       const draftAddr = {
-        contactName: contactName.trim() || "Custom Client",
+        contactName: contactName.trim(),
         contactPhone: contactPhone.trim(),
         street: street.trim(),
         city: city.trim(),
@@ -154,17 +175,13 @@ export function CustomerCustomOrderScreen({
       queuePendingCustomOrder({
         serviceKey: selectedService.key,
         serviceName: selectedService.name,
+        quantity,
         fabricMode,
-        clothType: fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : "COTTON",
+        clothType: fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : clothType,
         fabricOptionId: fabricMode === "WITH_SHOP_FABRIC" ? selectedFabric?.id : undefined,
-        fabricMeters: fabricMode === "WITH_SHOP_FABRIC" ? 2.5 : undefined,
-        measurementName: `${selectedService.name} Custom Fit`,
-        measurementData: {
-          chest: Number(chest) || 40,
-          waist: Number(waist) || 33,
-          shoulder: Number(shoulder) || 17.5,
-          garmentLength: Number(garmentLength) || 29,
-        },
+        fabricMeters: fabricMode === "WITH_SHOP_FABRIC" ? safeMeters : undefined,
+        measurementName: measurementName.trim() || `${selectedService.name} Custom Fit`,
+        measurementData,
         notes: notes.trim() || undefined,
         address: draftAddr,
         createdAt: Date.now(),
@@ -199,25 +216,31 @@ export function CustomerCustomOrderScreen({
             addressCountry: "India",
           }
 
+      const parsedMeters = Number(fabricMeters)
+      const safeMeters = Number.isFinite(parsedMeters) && parsedMeters > 0 ? parsedMeters : 2.5
+      const measurementData: Record<string, number> = {
+        chest: Number(chest) || 40,
+        waist: Number(waist) || 33,
+        shoulder: Number(shoulder) || 17.5,
+        garmentLength: Number(garmentLength) || 29,
+      }
+      if (Number(hip) > 0) measurementData.hip = Number(hip)
+      if (Number(sleeveLength) > 0) measurementData.sleeveLength = Number(sleeveLength)
+
       const payload = {
         items: [
           {
             serviceKey: selectedService.key,
-            quantity: 1,
+            quantity,
             fabricMode,
-            clothType: fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : "COTTON",
+            clothType: fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : clothType,
             fabricOptionId: fabricMode === "WITH_SHOP_FABRIC" ? selectedFabric?.id : undefined,
-            fabricMeters: fabricMode === "WITH_SHOP_FABRIC" ? 2.5 : undefined,
+            fabricMeters: fabricMode === "WITH_SHOP_FABRIC" ? safeMeters : undefined,
             measurementId: selectedMeasurementId || undefined,
-            measurementName: selectedMeasurementId ? undefined : `${selectedService.name} Custom Fit`,
-            measurementData: selectedMeasurementId
+            measurementName: selectedMeasurementId
               ? undefined
-              : {
-                  chest: Number(chest) || 40,
-                  waist: Number(waist) || 33,
-                  shoulder: Number(shoulder) || 17.5,
-                  garmentLength: Number(garmentLength) || 29,
-                },
+              : measurementName.trim() || `${selectedService.name} Custom Fit`,
+            measurementData: selectedMeasurementId ? undefined : measurementData,
             notes: notes.trim() || undefined,
           },
         ],
@@ -241,9 +264,11 @@ export function CustomerCustomOrderScreen({
     }
   }
 
+  const parsedMeters = Number(fabricMeters)
+  const safeMeters = Number.isFinite(parsedMeters) && parsedMeters > 0 ? parsedMeters : 2.5
   const estimatedFabricCost =
-    fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? Math.round(selectedFabric.sellRatePerMeter * 2.5) : 0
-  const estimatedTotal = (selectedService?.customerPrice || 0) + estimatedFabricCost
+    fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? Math.round(selectedFabric.sellRatePerMeter * safeMeters) : 0
+  const estimatedTotal = ((selectedService?.customerPrice || 0) + estimatedFabricCost) * Math.max(1, quantity)
 
   return (
     <KeyboardAvoidingView
@@ -360,10 +385,30 @@ export function CustomerCustomOrderScreen({
           <ActivityIndicator color={tokens.accent} style={{ marginTop: 24 }} />
         ) : step === 1 ? (
           <View style={{ gap: 10 }}>
-            <Text style={[styles.stepHeading, { color: tokens.foreground }]}>Select Garment Service</Text>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <Text style={[styles.stepHeading, { color: tokens.foreground }]}>Select Garment Service</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>Qty</Text>
+                <Pressable
+                  onPress={() => setQuantity((q) => Math.max(1, q - 1))}
+                  style={[styles.qtyBtn, { borderColor: tokens.border, backgroundColor: tokens.card }]}
+                >
+                  <Minus size={14} color={tokens.foreground} />
+                </Pressable>
+                <Text style={{ minWidth: 18, textAlign: "center", fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                  {quantity}
+                </Text>
+                <Pressable
+                  onPress={() => setQuantity((q) => Math.min(20, q + 1))}
+                  style={[styles.qtyBtn, { borderColor: tokens.border, backgroundColor: tokens.card }]}
+                >
+                  <Plus size={14} color={tokens.foreground} />
+                </Pressable>
+              </View>
+            </View>
             {services.length === 0 ? (
               <Text style={{ color: tokens.mutedForeground, fontSize: 13 }}>
-                Sign in or pull to refresh to load stitching services.
+                Pull to refresh or check your connection to load tailoring services.
               </Text>
             ) : (
               services.map((svc) => {
@@ -411,78 +456,126 @@ export function CustomerCustomOrderScreen({
         ) : step === 2 ? (
           <View style={{ gap: 12 }}>
             <Text style={[styles.stepHeading, { color: tokens.foreground }]}>Choose Fabric Option</Text>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Pressable
-                onPress={() => setFabricMode("WITH_SHOP_FABRIC")}
-                style={[
-                  styles.modeBtn,
-                  {
-                    backgroundColor: fabricMode === "WITH_SHOP_FABRIC" ? tokens.primary : tokens.card,
-                    borderColor: fabricMode === "WITH_SHOP_FABRIC" ? tokens.primary : tokens.border,
-                    borderRadius: tokens.radius,
-                  },
-                ]}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: fabricMode === "WITH_SHOP_FABRIC" ? tokens.primaryForeground : tokens.foreground }}>
-                  Atelier Fabric
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => setFabricMode("WITH_OWN_FABRIC")}
-                style={[
-                  styles.modeBtn,
-                  {
-                    backgroundColor: fabricMode === "WITH_OWN_FABRIC" ? tokens.primary : tokens.card,
-                    borderColor: fabricMode === "WITH_OWN_FABRIC" ? tokens.primary : tokens.border,
-                    borderRadius: tokens.radius,
-                  },
-                ]}
-              >
-                <Text style={{ fontSize: 12, fontWeight: "700", color: fabricMode === "WITH_OWN_FABRIC" ? tokens.primaryForeground : tokens.foreground }}>
-                  Send Own Cloth
-                </Text>
-              </Pressable>
+            <View style={{ flexDirection: "row", gap: 6 }}>
+              {[
+                { id: "WITH_SHOP_FABRIC" as const, label: "Atelier" },
+                { id: "WITH_OWN_FABRIC" as const, label: "Own Cloth" },
+                { id: "WITHOUT_FABRIC" as const, label: "Stitch Only" },
+              ].map((m) => (
+                <Pressable
+                  key={m.id}
+                  onPress={() => setFabricMode(m.id)}
+                  style={[
+                    styles.modeBtn,
+                    {
+                      backgroundColor: fabricMode === m.id ? tokens.primary : tokens.card,
+                      borderColor: fabricMode === m.id ? tokens.primary : tokens.border,
+                      borderRadius: tokens.radius,
+                    },
+                  ]}
+                >
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: fabricMode === m.id ? tokens.primaryForeground : tokens.foreground }}>
+                    {m.label}
+                  </Text>
+                </Pressable>
+              ))}
             </View>
 
             {fabricMode === "WITH_SHOP_FABRIC" ? (
-              fabrics.map((fab) => {
-                const selected = selectedFabric?.id === fab.id
-                return (
-                  <Pressable
-                    key={fab.id}
-                    onPress={() => setSelectedFabric(fab)}
-                    style={[
-                      styles.selectCard,
-                      {
-                        backgroundColor: tokens.card,
-                        borderColor: selected ? tokens.accent : tokens.border,
-                        borderRadius: tokens.radius,
-                      },
-                    ]}
-                  >
-                    <View
+              <>
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Required Meters</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {["1.5", "2", "2.5", "3", "3.5"].map((preset) => {
+                      const active = fabricMeters === preset
+                      return (
+                        <Pressable
+                          key={preset}
+                          onPress={() => setFabricMeters(preset)}
+                          style={[
+                            styles.chipPill,
+                            {
+                              backgroundColor: active ? tokens.sidebarAccent : tokens.card,
+                              borderColor: active ? tokens.accent : tokens.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: active ? tokens.sidebarAccentForeground : tokens.foreground }}>
+                            {preset}m
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </View>
+                </View>
+                {fabrics.map((fab) => {
+                  const selected = selectedFabric?.id === fab.id
+                  return (
+                    <Pressable
+                      key={fab.id}
+                      onPress={() => setSelectedFabric(fab)}
                       style={[
-                        styles.thumbBox,
-                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                        styles.selectCard,
+                        {
+                          backgroundColor: tokens.card,
+                          borderColor: selected ? tokens.accent : tokens.border,
+                          borderRadius: tokens.radius,
+                        },
                       ]}
                     >
-                      <ProductImage image={fab.image} iconSize={16} />
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>{fab.name}</Text>
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        {fab.clothType} • Rs. {fab.sellRatePerMeter}/m
-                      </Text>
-                    </View>
-                    {selected ? <Check size={16} color={tokens.accent} /> : null}
-                  </Pressable>
-                )
-              })
+                      <View
+                        style={[
+                          styles.thumbBox,
+                          { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                        ]}
+                      >
+                        <ProductImage image={fab.image} iconSize={16} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>{fab.name}</Text>
+                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                          {fab.clothType} • Rs. {fab.sellRatePerMeter}/m
+                        </Text>
+                      </View>
+                      {selected ? <Check size={16} color={tokens.accent} /> : null}
+                    </Pressable>
+                  )
+                })}
+              </>
             ) : (
-              <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
-                <Text style={{ fontSize: 13, color: tokens.mutedForeground }}>
-                  Our pickup partner collects your fabric after booking, or you can drop it at the studio.
-                </Text>
+              <View style={{ gap: 10 }}>
+                <View style={{ gap: 6 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.mutedForeground }}>Cloth Type</Text>
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                    {["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"].map((ct) => {
+                      const active = clothType === ct
+                      return (
+                        <Pressable
+                          key={ct}
+                          onPress={() => setClothType(ct)}
+                          style={[
+                            styles.chipPill,
+                            {
+                              backgroundColor: active ? tokens.primary : tokens.card,
+                              borderColor: active ? tokens.primary : tokens.border,
+                            },
+                          ]}
+                        >
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                            {ct}
+                          </Text>
+                        </Pressable>
+                      )
+                    })}
+                  </View>
+                </View>
+                {fabricMode === "WITH_OWN_FABRIC" ? (
+                  <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+                    <Text style={{ fontSize: 13, color: tokens.mutedForeground }}>
+                      Our pickup partner collects your fabric after booking, or you can drop it at the studio.
+                    </Text>
+                  </View>
+                ) : null}
               </View>
             )}
 
@@ -534,6 +627,12 @@ export function CustomerCustomOrderScreen({
             {!selectedMeasurementId ? (
               <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 10 }]}>
                 <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Quick Fit Inputs (inches)</Text>
+                <UnderlineInput
+                  label="Profile Label (optional)"
+                  value={measurementName}
+                  onChangeText={setMeasurementName}
+                  placeholder={`${selectedService?.name || "Garment"} Custom Fit`}
+                />
                 <View style={{ flexDirection: "row", gap: 10 }}>
                   <View style={{ flex: 1 }}>
                     <UnderlineInput label="Chest" value={chest} onChangeText={setChest} keyboardType="numeric" />
@@ -548,6 +647,14 @@ export function CustomerCustomOrderScreen({
                   </View>
                   <View style={{ flex: 1 }}>
                     <UnderlineInput label="Length" value={garmentLength} onChangeText={setGarmentLength} keyboardType="numeric" />
+                  </View>
+                </View>
+                <View style={{ flexDirection: "row", gap: 10 }}>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="Hip (optional)" value={hip} onChangeText={setHip} keyboardType="numeric" placeholder="Optional" />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <UnderlineInput label="Sleeve (optional)" value={sleeveLength} onChangeText={setSleeveLength} keyboardType="numeric" placeholder="Optional" />
                   </View>
                 </View>
               </View>
@@ -573,10 +680,15 @@ export function CustomerCustomOrderScreen({
 
             <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 8 }]}>
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
-                {selectedService?.name || "Garment"}
+                {selectedService?.name || "Garment"} × {quantity}
               </Text>
               <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
-                Fabric: {fabricMode === "WITH_SHOP_FABRIC" ? `${selectedFabric?.name || "Atelier Fabric"} (~2.5m)` : "Own Cloth"}
+                Fabric:{" "}
+                {fabricMode === "WITH_SHOP_FABRIC"
+                  ? `${selectedFabric?.name || "Atelier Fabric"} (${safeMeters}m)`
+                  : fabricMode === "WITH_OWN_FABRIC"
+                    ? `Own Cloth (${clothType})`
+                    : `Stitching Only (${clothType})`}
               </Text>
               <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.accent }}>
                 Estimated Total: Rs. {estimatedTotal.toLocaleString("en-IN")}
@@ -635,6 +747,7 @@ export function CustomerCustomOrderScreen({
                   value={contactName}
                   onChangeText={setContactName}
                   placeholder="Your full name"
+                  errorText={!user && addrSubmitted && !contactName.trim() ? "Contact name is required." : ""}
                 />
                 <UnderlineInput
                   label="Mobile Number"
@@ -643,6 +756,7 @@ export function CustomerCustomOrderScreen({
                   onChangeText={setContactPhone}
                   placeholder="9876543210"
                   keyboardType="phone-pad"
+                  errorText={!user && addrSubmitted && !contactPhone.trim() ? "Mobile number is required." : ""}
                 />
                 <UnderlineInput
                   label="Street Address"
@@ -685,6 +799,12 @@ export function CustomerCustomOrderScreen({
                 />
               </View>
             )}
+
+            {!user ? (
+              <Text style={{ fontSize: 12, color: tokens.mutedForeground, textAlign: "center" }}>
+                Final step: sign in or create an account to confirm &amp; track your order.
+              </Text>
+            ) : null}
 
             <Pressable
               disabled={submitting}
@@ -772,5 +892,19 @@ const styles = StyleSheet.create({
   alert: {
     borderWidth: 1,
     padding: 12,
+  },
+  qtyBtn: {
+    width: 28,
+    height: 28,
+    borderWidth: 1,
+    borderRadius: 999,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  chipPill: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
   },
 })

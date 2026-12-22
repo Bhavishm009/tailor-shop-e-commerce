@@ -58,3 +58,43 @@ export function ProductGridLoadingSkeleton() {
   )
 }
 
+export function StorefrontRouteSkeleton({ variant = "grid" }: { variant?: "grid" | "studio" | "cart" | "auth" }) {
+  return (
+    <main className="min-h-screen bg-background">
+      <div className="h-[57px] border-b border-border/75 bg-background/88" />
+      <section className="mx-auto max-w-6xl space-y-5 px-4 pb-12 pt-4 sm:px-6 lg:px-8">
+        <div className="space-y-2">
+          <Skeleton className="h-8 w-52" />
+          <Skeleton className="h-4 w-72 max-w-full" />
+        </div>
+        {variant === "grid" ? (
+          <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-3 md:gap-4 xl:grid-cols-4">
+            {Array.from({ length: 8 }).map((_, idx) => (
+              <div key={idx} className="rounded-2xl border border-border bg-card p-3 space-y-3">
+                <Skeleton className="aspect-[3/4] w-full rounded-xl" />
+                <Skeleton className="h-4 w-3/4" />
+                <Skeleton className="h-4 w-1/2" />
+              </div>
+            ))}
+          </div>
+        ) : variant === "auth" ? (
+          <div className="mx-auto max-w-md rounded-2xl border border-border bg-card p-6 space-y-4">
+            <Skeleton className="h-7 w-40" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-11 w-full" />
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1fr_320px]">
+            <div className="space-y-4">
+              <Skeleton className="h-36 w-full rounded-2xl" />
+              <Skeleton className="h-48 w-full rounded-2xl" />
+            </div>
+            <Skeleton className="h-64 w-full rounded-2xl" />
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
+

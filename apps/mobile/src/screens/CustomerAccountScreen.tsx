@@ -64,7 +64,7 @@ export function CustomerAccountScreen({
     prependAddress,
     removeAddressLocally,
   } = useCustomerData()
-  const { syncCompletedCount } = useGuestDrafts()
+  const { syncCompletedCount, pendingLabel } = useGuestDrafts()
   const {
     notifications,
     unreadCount,
@@ -146,6 +146,24 @@ export function CustomerAccountScreen({
           subtitle="Sign in or create an account"
           onGoSearch={onGoShop}
         />
+        {pendingLabel ? (
+          <View
+            style={{
+              marginHorizontal: 14,
+              marginTop: 10,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderRadius: tokens.radius,
+              borderWidth: 1,
+              borderColor: tokens.accent,
+              backgroundColor: tokens.sidebarAccent,
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.sidebarAccentForeground }}>
+              {pendingLabel}
+            </Text>
+          </View>
+        ) : null}
         {authScreen === "login" ? (
           <LoginScreen
             initialEmail={prefillEmail}

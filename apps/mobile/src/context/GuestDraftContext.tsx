@@ -26,7 +26,8 @@ export type GuestCheckoutDraft = {
 export type GuestCustomOrderDraft = {
   serviceKey: string
   serviceName: string
-  fabricMode: "WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC"
+  quantity?: number
+  fabricMode: "WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC" | "WITHOUT_FABRIC"
   clothType: string
   fabricOptionId?: string
   fabricMeters?: number
@@ -205,7 +206,7 @@ export function GuestDraftProvider({
               items: [
                 {
                   serviceKey: c.serviceKey,
-                  quantity: 1,
+                  quantity: Math.max(1, c.quantity || 1),
                   fabricMode: c.fabricMode,
                   clothType: c.clothType,
                   fabricOptionId: c.fabricOptionId,
