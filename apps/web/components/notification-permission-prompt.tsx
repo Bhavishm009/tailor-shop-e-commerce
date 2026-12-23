@@ -115,7 +115,7 @@ export function NotificationPermissionPrompt() {
   if (!showPrompt) return null
 
   return (
-    <div className="fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-4 right-4 z-[120] rounded-xl border border-border bg-card/95 p-4 text-card-foreground shadow-xl backdrop-blur-md md:left-auto md:right-4 md:max-w-md">
+    <div className="mx-4 my-3 rounded-xl border border-border bg-card p-4 text-card-foreground md:mx-auto md:max-w-md">
       <div className="flex items-start gap-3">
         <BrandMark size="sm" />
         <div className="min-w-0 flex-1">

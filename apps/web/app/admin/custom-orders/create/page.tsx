@@ -435,7 +435,12 @@ function AdminCreateCustomOrderInner() {
     } else if (measurementOptions.length > 0) {
       base.measurementId = measurementOptions.find((m) => m.isVerified !== false)?.id || measurementOptions[0].id
     }
-    setItems((prev) => [...prev, base])
+    setItems((prev) => {
+      if (presetServiceKey && prev.length === 1 && !prev[0].serviceKey) {
+        return [{ ...prev[0], serviceKey: base.serviceKey, measurementId: base.measurementId }]
+      }
+      return [...prev, base]
+    })
   }
 
   const duplicateItem = (clientId: string) => {
@@ -643,7 +648,7 @@ function AdminCreateCustomOrderInner() {
       }
     }
 
-    const hasAnyAddressInput = [addressLine1, addressCity, addressState, addressPostalCode, addressCountry]
+    const hasAnyAddressInput = [addressLine1, addressCity, addressState, addressPostalCode]
       .some((value) => value.trim().length > 0)
     if (hasAnyAddressInput) {
       if (!addressLine1.trim() || !addressCity.trim() || !addressState.trim() || !addressPostalCode.trim() || !addressCountry.trim()) {
@@ -1364,6 +1369,7 @@ function AdminCreateCustomOrderInner() {
               </table>
             </div>
 
+            {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
             <div className="flex justify-end">
               <Button type="submit" size="lg" className="min-w-44" disabled={submitting || !selectedCustomerId}>
                 {submitting ? (

@@ -211,10 +211,10 @@ export default async function RootLayout({
         />
         <Providers initialLanguage={lang} initialAppearance={appearance}>
           <PersistentPublicNavbar />
+          <NotificationPermissionPrompt />
           {children}
           <CustomerMobileBottomBar />
           <PwaInstallPrompt />
-          <NotificationPermissionPrompt />
           <PushAutoSync />
         </Providers>
         {process.env.VERCEL === "1" ? <Analytics /> : null}

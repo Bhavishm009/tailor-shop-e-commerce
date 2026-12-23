@@ -239,21 +239,7 @@ export function GuestDraftProvider({
 
           const resolvedItems = []
           for (const it of draftItems) {
-            let measId = it.measurementId
-            if (!measId && it.measurementData) {
-              const mRes = await authFetch("/api/measurements", {
-                method: "POST",
-                body: JSON.stringify({
-                  name: it.measurementName,
-                  ...it.measurementData,
-                  notes: it.notes,
-                }),
-              }).catch(() => null)
-              if (mRes?.ok) {
-                const mData = (await mRes.json().catch(() => ({}))) as { id?: string }
-                if (mData.id) measId = mData.id
-              }
-            }
+            const measId = it.measurementId
             let fabricImg = it.fabricImageUrl || ""
             if (!fabricImg && it.fabricImageUri && it.fabricMode !== "WITHOUT_FABRIC") {
               try {
@@ -269,7 +255,11 @@ export function GuestDraftProvider({
                   if (upJson.url) fabricImg = upJson.url
                 }
               } catch {
-                // fallback if upload fails
+                // Keep the draft so the customer can retry after the upload fails.
+              }
+              if (!fabricImg) {
+                Alert.alert("Order Sync Issue", "Could not upload the fabric photo. Your order draft was kept. Please retry after signing in again.")
+                return
               }
             }
             resolvedItems.push({
@@ -337,7 +327,9 @@ export function GuestDraftProvider({
     : drafts.pendingCheckout
       ? "Sign in to complete your Bag order."
       : drafts.pendingCustomOrder
-        ? `Sign in to finalize your custom ${drafts.pendingCustomOrder.serviceName} order.`
+        ? `Sign in to finalize your ${(drafts.pendingCustomOrder.items?.length || 0) > 1
+          ? "custom garments"
+          : drafts.pendingCustomOrder.items?.[0]?.serviceName || drafts.pendingCustomOrder.serviceName || "custom garment"} order.`
         : null
 
   return (

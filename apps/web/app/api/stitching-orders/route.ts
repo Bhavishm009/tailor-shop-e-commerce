@@ -1,3 +1,4 @@
+import { OrderBookingError } from "@/lib/order-booking-error"
 import { type NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireRole } from "@/lib/api-auth"
@@ -166,150 +167,151 @@ export async function POST(request: NextRequest) {
             }
           : null
 
-    const createdOrders = []
+    const createdOrders = await db.$transaction(async (tx) => {
+      const createdOrders = []
 
-    for (const item of normalizedItems) {
-      if (!item.serviceKey) {
-        return NextResponse.json({ error: "serviceKey is required for every item." }, { status: 400 })
-      }
+      for (const item of normalizedItems) {
+        if (!item.serviceKey) {
+          throw new OrderBookingError("serviceKey is required for every item.")
+        }
 
-      const service = await db.stitchingService.findFirst({
-        where: {
-          key: String(item.serviceKey),
-          isActive: true,
-        },
-      })
-      if (!service) {
-        return NextResponse.json({ error: `Invalid stitching service for item: ${item.serviceKey}` }, { status: 400 })
-      }
-
-      const measurementType = service.measurementType || resolveMeasurementType(service.key, service.name)
-
-      let measurementId = item.measurementId
-      if (measurementId) {
-        const existingMeasurement = await db.measurement.findFirst({
+        const service = await tx.stitchingService.findFirst({
           where: {
-            id: measurementId,
-            userId: session.user.id,
+            key: String(item.serviceKey),
+            isActive: true,
           },
         })
-        if (!existingMeasurement) {
-          return NextResponse.json({ error: "Invalid measurement selected." }, { status: 400 })
-        }
-      } else {
-        if (!item.measurementData || Object.keys(item.measurementData).length === 0) {
-          return NextResponse.json({ error: "Measurement details are required for each item." }, { status: 400 })
+        if (!service) {
+          throw new OrderBookingError(`Invalid stitching service for item: ${item.serviceKey}`)
         }
 
-        const measurement = await db.measurement.create({
-          data: {
-            userId: session.user.id,
-            name: item.measurementName?.trim() || `${service.name} measurements`,
-            notes: item.notes || null,
-            measurementType,
-            measurementData: item.measurementData,
-            chest: asNumber(item.measurementData.chest),
-            waist: asNumber(item.measurementData.waist),
-            hip: asNumber(item.measurementData.hip),
-            shoulder: asNumber(item.measurementData.shoulder),
-            sleeveLength: asNumber(item.measurementData.sleeveLength),
-            garmentLength: asNumber(item.measurementData.garmentLength),
-          },
-        })
+        const measurementType = service.measurementType || resolveMeasurementType(service.key, service.name)
 
-        measurementId = measurement.id
+        let measurementId = item.measurementId
+        if (measurementId) {
+          const existingMeasurement = await tx.measurement.findFirst({
+            where: {
+              id: measurementId,
+              userId: session.user.id,
+            },
+          })
+          if (!existingMeasurement) {
+            throw new OrderBookingError("Invalid measurement selected.")
+          }
+        } else {
+          if (!item.measurementData || Object.keys(item.measurementData).length === 0) {
+            throw new OrderBookingError("Measurement details are required for each item.")
+          }
+
+          const measurement = await tx.measurement.create({
+            data: {
+              userId: session.user.id,
+              name: item.measurementName?.trim() || `${service.name} measurements`,
+              notes: item.notes || null,
+              measurementType,
+              measurementData: item.measurementData,
+              chest: asNumber(item.measurementData.chest),
+              waist: asNumber(item.measurementData.waist),
+              hip: asNumber(item.measurementData.hip),
+              shoulder: asNumber(item.measurementData.shoulder),
+              sleeveLength: asNumber(item.measurementData.sleeveLength),
+              garmentLength: asNumber(item.measurementData.garmentLength),
+            },
+          })
+
+          measurementId = measurement.id
+        }
+
+        const mode = item.fabricMode || "WITHOUT_FABRIC"
+        const quantity = Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0 ? Math.floor(Number(item.quantity)) : 1
+
+        let clothType: ClothType = item.clothType && CLOTH_TYPES.includes(item.clothType) ? item.clothType : "CUSTOM"
+        let clothName: string | null = null
+        let clothPrice = 0
+        let clothSource: "OWN" | "FROM_US" = "OWN"
+        let fabricImage: string | null = item.fabricImage || null
+
+        if (mode === "WITH_SHOP_FABRIC") {
+          if (!item.fabricOptionId) {
+            throw new OrderBookingError("Fabric option is required for items with fabric.")
+          }
+          const fabric = await tx.fabricOption.findFirst({
+            where: { id: item.fabricOptionId, isActive: true },
+          })
+          if (!fabric) {
+            throw new OrderBookingError("Invalid fabric option selected.")
+          }
+
+          const meters = Number(item.fabricMeters)
+          if (!Number.isFinite(meters) || meters <= 0) {
+            throw new OrderBookingError("Valid fabric meters are required.")
+          }
+
+          const requiredMeters = meters * quantity
+          const stockUpdated = await tx.fabricOption.updateMany({
+            where: { id: fabric.id, stockMeters: { gte: requiredMeters } },
+            data: { stockMeters: { decrement: requiredMeters } },
+          })
+          if (stockUpdated.count === 0) {
+            throw new OrderBookingError(`Insufficient stock for ${fabric.name}. Required ${requiredMeters.toFixed(2)}m.`)
+          }
+
+          clothType = fabric.clothType
+          clothName = fabric.name
+          clothPrice = fabric.sellRatePerMeter * meters
+          clothSource = "FROM_US"
+          fabricImage = item.fabricImage || fabric.image || null
+          if (!fabricImage) {
+            throw new OrderBookingError(`Please upload a fabric photo for ${fabric.name}.`)
+          }
+        } else if (mode === "WITH_OWN_FABRIC") {
+          if (!CLOTH_TYPES.includes(clothType)) {
+            throw new OrderBookingError("Cloth type is required for own fabric items.")
+          }
+          if (!item.fabricImage) {
+            throw new OrderBookingError("Please upload customer cloth photo when bringing own fabric.")
+          }
+          clothSource = "OWN"
+        } else {
+          if (!CLOTH_TYPES.includes(clothType)) clothType = "CUSTOM"
+          clothSource = "OWN"
+          fabricImage = null
+        }
+
+        const stitchingPrice = service.customerPrice
+
+        for (let index = 0; index < quantity; index += 1) {
+          const order = await tx.stitchingOrder.create({
+            data: {
+              customerId: session.user.id,
+              measurementId: measurementId!,
+              clothType,
+              clothSource,
+              clothName,
+              clothPrice,
+              stitchingPrice,
+              serviceKey: service.key,
+              stitchingService: service.name,
+              price: stitchingPrice + clothPrice,
+              notes: item.notes || null,
+              fabricImage,
+              contactName: body.contactName || session.user.name,
+              contactPhone: body.contactPhone || null,
+              addressLine1: address?.addressLine1 || null,
+              addressCity: address?.addressCity || null,
+              addressState: address?.addressState || null,
+              addressPostalCode: address?.addressPostalCode || null,
+              addressCountry: address?.addressCountry || null,
+              addressLatitude: address?.addressLatitude ?? null,
+              addressLongitude: address?.addressLongitude ?? null,
+            },
+          })
+          createdOrders.push(order)
+        }
       }
 
-      const mode = item.fabricMode || "WITHOUT_FABRIC"
-      const quantity = Number.isFinite(Number(item.quantity)) && Number(item.quantity) > 0 ? Math.floor(Number(item.quantity)) : 1
-
-      let clothType: ClothType = item.clothType && CLOTH_TYPES.includes(item.clothType) ? item.clothType : "CUSTOM"
-      let clothName: string | null = null
-      let clothPrice = 0
-      let clothSource: "OWN" | "FROM_US" = "OWN"
-      let fabricImage: string | null = item.fabricImage || null
-
-      if (mode === "WITH_SHOP_FABRIC") {
-        if (!item.fabricOptionId) {
-          return NextResponse.json({ error: "Fabric option is required for items with fabric." }, { status: 400 })
-        }
-        const fabric = await db.fabricOption.findFirst({
-          where: { id: item.fabricOptionId, isActive: true },
-        })
-        if (!fabric) {
-          return NextResponse.json({ error: "Invalid fabric option selected." }, { status: 400 })
-        }
-
-        const meters = Number(item.fabricMeters)
-        if (!Number.isFinite(meters) || meters <= 0) {
-          return NextResponse.json({ error: "Valid fabric meters are required." }, { status: 400 })
-        }
-
-        const requiredMeters = meters * quantity
-        const stockUpdated = await db.fabricOption.updateMany({
-          where: { id: fabric.id, stockMeters: { gte: requiredMeters } },
-          data: { stockMeters: { decrement: requiredMeters } },
-        })
-        if (stockUpdated.count === 0) {
-          return NextResponse.json(
-            { error: `Insufficient stock for ${fabric.name}. Required ${requiredMeters.toFixed(2)}m.` },
-            { status: 400 },
-          )
-        }
-
-        clothType = fabric.clothType
-        clothName = fabric.name
-        clothPrice = fabric.sellRatePerMeter * meters
-        clothSource = "FROM_US"
-        fabricImage = item.fabricImage || fabric.image || null
-        if (!fabricImage) {
-          return NextResponse.json({ error: `Please upload a fabric photo for ${fabric.name}.` }, { status: 400 })
-        }
-      } else if (mode === "WITH_OWN_FABRIC") {
-        if (!CLOTH_TYPES.includes(clothType)) {
-          return NextResponse.json({ error: "Cloth type is required for own fabric items." }, { status: 400 })
-        }
-        if (!item.fabricImage) {
-          return NextResponse.json({ error: "Please upload customer cloth photo when bringing own fabric." }, { status: 400 })
-        }
-        clothSource = "OWN"
-      } else {
-        if (!CLOTH_TYPES.includes(clothType)) clothType = "CUSTOM"
-        clothSource = "OWN"
-        fabricImage = null
-      }
-
-      const stitchingPrice = service.customerPrice
-
-      for (let index = 0; index < quantity; index += 1) {
-        const order = await db.stitchingOrder.create({
-          data: {
-            customerId: session.user.id,
-            measurementId: measurementId!,
-            clothType,
-            clothSource,
-            clothName,
-            clothPrice,
-            stitchingPrice,
-            serviceKey: service.key,
-            stitchingService: service.name,
-            price: stitchingPrice + clothPrice,
-            notes: item.notes || null,
-            fabricImage,
-            contactName: body.contactName || session.user.name,
-            contactPhone: body.contactPhone || null,
-            addressLine1: address?.addressLine1 || null,
-            addressCity: address?.addressCity || null,
-            addressState: address?.addressState || null,
-            addressPostalCode: address?.addressPostalCode || null,
-            addressCountry: address?.addressCountry || null,
-            addressLatitude: address?.addressLatitude ?? null,
-            addressLongitude: address?.addressLongitude ?? null,
-          },
-        })
-        createdOrders.push(order)
-      }
-    }
+      return createdOrders
+    }, { timeout: 30000 })
 
     const admins = await db.user.findMany({
       where: roleWhere("ADMIN"),
@@ -346,6 +348,9 @@ export async function POST(request: NextRequest) {
       orders: createdOrders,
     }, { status: 201 })
   } catch (error) {
+    if (error instanceof OrderBookingError) {
+      return NextResponse.json({ error: error.message }, { status: 400 })
+    }
     console.error("[stitching-orders/create]", error)
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Failed to create stitching order" },
