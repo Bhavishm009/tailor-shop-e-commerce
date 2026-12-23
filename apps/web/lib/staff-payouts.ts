@@ -380,8 +380,9 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
     const paidAmount = rawPayments.reduce((sum, p) => sum + p.amount, 0)
     const pendingAmount = Math.max(0, totalDue - paidAmount)
     const isCuttingDone =
-      Boolean(order.cutAt) &&
-      ["STITCHING", "QC", "COMPLETED", "DELIVERED"].includes(order.status)
+      Boolean(order.receivedBackAt) ||
+      (Boolean(order.cutAt) &&
+        ["STITCHING", "QC", "COMPLETED", "DELIVERED"].includes(order.status))
     const computedStatus: "PENDING" | "APPROVED" | "PAID" =
       totalDue > 0 && pendingAmount <= 0
         ? "PAID"

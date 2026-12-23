@@ -17,6 +17,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { RowActionsMenu } from "@/components/admin/row-actions-menu"
 import { Plus } from "lucide-react"
+import { openWhatsAppUrl, type WhatsAppLinkItem } from "@/lib/client-whatsapp"
 import {
   Table,
   TableBody,
@@ -123,6 +124,7 @@ export default function CustomOrdersPage() {
   const [assignDialogOpen, setAssignDialogOpen] = useState(false)
   const [assigningOrderId, setAssigningOrderId] = useState<string | null>(null)
   const [eligibleTailors, setEligibleTailors] = useState<EligibleTailor[]>([])
+  const [tailorSearch, setTailorSearch] = useState("")
   const [selectedTailorId, setSelectedTailorId] = useState("")
   const [loadingTailors, setLoadingTailors] = useState(false)
 
@@ -262,11 +264,12 @@ export default function CustomOrdersPage() {
   const openAssignDialog = async (orderId: string) => {
     setAssigningOrderId(orderId)
     setSelectedTailorId("")
+    setTailorSearch("")
     setEligibleTailors([])
     setAssignDialogOpen(true)
     setLoadingTailors(true)
     try {
-      const response = await fetch(`/api/admin/custom-orders/${orderId}/tailors`, { cache: "no-store" })
+      const response = await fetch(`/api/admin/custom-orders/${orderId}/tailors?craftRole=TAILOR`, { cache: "no-store" })
       if (!response.ok) {
         const data = await response.json().catch(() => ({ error: "Failed to load tailors." }))
         toast.error(data.error || "Failed to load tailors.")
@@ -279,6 +282,14 @@ export default function CustomOrdersPage() {
       setLoadingTailors(false)
     }
   }
+
+  const visibleEligibleTailors = useMemo(() => {
+    const q = tailorSearch.trim().toLowerCase()
+    if (!q) return eligibleTailors.slice(0, 5)
+    return eligibleTailors.filter((t) =>
+      `${t.name} ${t.email} ${t.specializations || ""}`.toLowerCase().includes(q),
+    )
+  }, [eligibleTailors, tailorSearch])
 
   const assignSelectedTailor = async () => {
     if (!assigningOrderId || !selectedTailorId) return
@@ -294,9 +305,19 @@ export default function CustomOrdersPage() {
         toast.error(data.error || "Failed to assign tailor.")
         return
       }
+      const data = (await response.json().catch(() => ({}))) as { whatsappLinks?: WhatsAppLinkItem[] }
+      const craftWa = data.whatsappLinks?.find((l) => l.role === "TAILOR" || l.role === "CUTTER") || data.whatsappLinks?.[0]
 
       setAssignDialogOpen(false)
-      toast.success("Tailor assigned successfully.")
+      toast.success("Tailor assigned successfully.", {
+        duration: 10000,
+        action: craftWa
+          ? {
+              label: "Send on WhatsApp",
+              onClick: () => openWhatsAppUrl(craftWa.whatsappUrl, craftWa.whatsappMobileUrl),
+            }
+          : undefined,
+      })
       await loadOrders()
     } finally {
       setAssigning(false)
@@ -591,40 +612,63 @@ export default function CustomOrdersPage() {
           ) : eligibleTailors.length === 0 ? (
             <p className="text-sm text-muted-foreground">No active tailor available for this service.</p>
           ) : (
-            <div className="max-h-96 overflow-y-auto rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-10"></TableHead>
-                    <TableHead>Tailor</TableHead>
-                    <TableHead>Specializations</TableHead>
-                    <TableHead>Active Orders</TableHead>
-                    <TableHead>Match</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {eligibleTailors.map((tailor) => (
-                    <TableRow key={tailor.id}>
-                      <TableCell>
-                        <input type="radio" name="assign-tailor" checked={selectedTailorId === tailor.id} onChange={() => setSelectedTailorId(tailor.id)} />
-                      </TableCell>
-                      <TableCell>
-                        <div>
-                          <p>{tailor.name}</p>
-                          <p className="text-xs text-muted-foreground">{tailor.email}</p>
-                        </div>
-                      </TableCell>
-                      <TableCell className="max-w-xs truncate">{tailor.specializations || "-"}</TableCell>
-                      <TableCell>{tailor.activeOrders}</TableCell>
-                      <TableCell>
-                        <Badge variant={tailor.specializationMatch ? "default" : "secondary"}>
-                          {tailor.specializationMatch ? "Matched" : "Fallback"}
-                        </Badge>
-                      </TableCell>
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Input
+                  value={tailorSearch}
+                  onChange={(e) => setTailorSearch(e.target.value)}
+                  placeholder="Search tailor by name, email, or specialization..."
+                  className="max-w-sm"
+                />
+                <span className="text-xs text-muted-foreground">
+                  {tailorSearch.trim()
+                    ? `${visibleEligibleTailors.length} match(es)`
+                    : `Showing top ${visibleEligibleTailors.length} of ${eligibleTailors.length}`}
+                </span>
+              </div>
+              <div className="max-h-96 overflow-y-auto rounded-md border">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead className="w-10"></TableHead>
+                      <TableHead>Tailor</TableHead>
+                      <TableHead>Specializations</TableHead>
+                      <TableHead>Active Orders</TableHead>
+                      <TableHead>Match</TableHead>
                     </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+                  </TableHeader>
+                  <TableBody>
+                    {visibleEligibleTailors.length === 0 ? (
+                      <TableRow>
+                        <TableCell colSpan={5} className="text-center text-sm text-muted-foreground py-6">
+                          No matching tailor found.
+                        </TableCell>
+                      </TableRow>
+                    ) : (
+                      visibleEligibleTailors.map((tailor) => (
+                        <TableRow key={tailor.id}>
+                          <TableCell>
+                            <input type="radio" name="assign-tailor" checked={selectedTailorId === tailor.id} onChange={() => setSelectedTailorId(tailor.id)} />
+                          </TableCell>
+                          <TableCell>
+                            <div>
+                              <p>{tailor.name}</p>
+                              <p className="text-xs text-muted-foreground">{tailor.email}</p>
+                            </div>
+                          </TableCell>
+                          <TableCell className="max-w-xs truncate">{tailor.specializations || "-"}</TableCell>
+                          <TableCell>{tailor.activeOrders}</TableCell>
+                          <TableCell>
+                            <Badge variant={tailor.specializationMatch ? "default" : "secondary"}>
+                              {tailor.specializationMatch ? "Matched" : "Fallback"}
+                            </Badge>
+                          </TableCell>
+                        </TableRow>
+                      ))
+                    )}
+                  </TableBody>
+                </Table>
+              </div>
             </div>
           )}
 

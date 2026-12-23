@@ -103,6 +103,8 @@ export async function POST(request: NextRequest) {
       addressState?: string
       addressPostalCode?: string
       addressCountry?: string
+      addressLatitude?: number | null
+      addressLongitude?: number | null
     }
 
     await ensureFabricDefaultsIfEmpty()
@@ -134,6 +136,13 @@ export async function POST(request: NextRequest) {
       orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
     })
 
+    const rawLat = Number(body.addressLatitude)
+    const rawLng = Number(body.addressLongitude)
+    const providedLat =
+      body.addressLatitude !== null && body.addressLatitude !== undefined && Number.isFinite(rawLat) ? rawLat : null
+    const providedLng =
+      body.addressLongitude !== null && body.addressLongitude !== undefined && Number.isFinite(rawLng) ? rawLng : null
+
     const address =
       body.addressLine1 && body.addressCity && body.addressState && body.addressPostalCode && body.addressCountry
         ? {
@@ -142,6 +151,8 @@ export async function POST(request: NextRequest) {
             addressState: body.addressState,
             addressPostalCode: body.addressPostalCode,
             addressCountry: body.addressCountry,
+            addressLatitude: providedLat,
+            addressLongitude: providedLng,
           }
         : fallbackAddress
           ? {
@@ -150,6 +161,8 @@ export async function POST(request: NextRequest) {
               addressState: fallbackAddress.state,
               addressPostalCode: fallbackAddress.postalCode,
               addressCountry: fallbackAddress.country,
+              addressLatitude: fallbackAddress.latitude ?? null,
+              addressLongitude: fallbackAddress.longitude ?? null,
             }
           : null
 
@@ -248,10 +261,16 @@ export async function POST(request: NextRequest) {
         clothName = fabric.name
         clothPrice = fabric.sellRatePerMeter * meters
         clothSource = "FROM_US"
-        fabricImage = fabric.image || null
+        fabricImage = item.fabricImage || fabric.image || null
+        if (!fabricImage) {
+          return NextResponse.json({ error: `Please upload a fabric photo for ${fabric.name}.` }, { status: 400 })
+        }
       } else if (mode === "WITH_OWN_FABRIC") {
         if (!CLOTH_TYPES.includes(clothType)) {
           return NextResponse.json({ error: "Cloth type is required for own fabric items." }, { status: 400 })
+        }
+        if (!item.fabricImage) {
+          return NextResponse.json({ error: "Please upload customer cloth photo when bringing own fabric." }, { status: 400 })
         }
         clothSource = "OWN"
       } else {
@@ -284,6 +303,8 @@ export async function POST(request: NextRequest) {
             addressState: address?.addressState || null,
             addressPostalCode: address?.addressPostalCode || null,
             addressCountry: address?.addressCountry || null,
+            addressLatitude: address?.addressLatitude ?? null,
+            addressLongitude: address?.addressLongitude ?? null,
           },
         })
         createdOrders.push(order)

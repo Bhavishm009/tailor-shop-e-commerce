@@ -6,7 +6,8 @@ import Link from "next/link"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
-import { ArrowRight, CheckCircle2, Clock, DollarSign, MessageSquare, Package, Scissors, Wallet } from "lucide-react"
+import { ArrowRight, CheckCircle2, Clock, DollarSign, MessageSquare, Scissors, Wallet } from "lucide-react"
+import { Area, AreaChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 type TailorAccount = {
   role?: "TAILOR" | "CUTTER"
@@ -35,12 +36,23 @@ type TailorAccount = {
 export default function TailorDashboard() {
   const { data: session } = useSession()
   const [data, setData] = useState<TailorAccount | null>(null)
+  const [earningsTrend, setEarningsTrend] = useState<Array<{ month: string; earnings: number; orders: number }>>([])
 
   useEffect(() => {
     const load = async () => {
-      const response = await fetch("/api/tailor/account", { cache: "no-store" })
-      if (!response.ok) return
-      setData((await response.json()) as TailorAccount)
+      const [accRes, earnRes] = await Promise.all([
+        fetch("/api/tailor/account", { cache: "no-store" }),
+        fetch("/api/tailor/earnings", { cache: "no-store" }).catch(() => null),
+      ])
+      if (accRes.ok) {
+        setData((await accRes.json()) as TailorAccount)
+      }
+      if (earnRes && earnRes.ok) {
+        const eData = (await earnRes.json()) as { monthlyTrend?: Array<{ month: string; earnings: number; orders: number }> }
+        if (Array.isArray(eData.monthlyTrend)) {
+          setEarningsTrend(eData.monthlyTrend)
+        }
+      }
     }
     void load()
   }, [])
@@ -157,32 +169,87 @@ export default function TailorDashboard() {
         )}
       </Card>
 
-      <div className="grid gap-4 md:grid-cols-3">
-        <Card className="p-6">
-          <Package className="mb-3 h-6 w-6 text-accent" />
-          <h3 className="font-display text-lg font-semibold">Assigned Orders</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Check measurements, fabric specs, and upload finished photos.</p>
-          <Button asChild className="mt-4" size="sm">
-            <Link href="/tailor/orders">View Orders</Link>
-          </Button>
+      <div className="grid gap-4 lg:grid-cols-[1.4fr_1fr]">
+        <Card className="p-5 sm:p-6">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-semibold">Monthly Craft Earnings</h2>
+              <p className="text-xs text-muted-foreground">Your wage payouts by month (Rs.)</p>
+            </div>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/tailor/earnings">Full Report</Link>
+            </Button>
+          </div>
+          <ResponsiveContainer width="100%" height={240}>
+            <AreaChart data={earningsTrend}>
+              <defs>
+                <linearGradient id="craftEarningsFill" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor="var(--chart-1)" stopOpacity={0.32} />
+                  <stop offset="95%" stopColor="var(--chart-1)" stopOpacity={0.02} />
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="month" stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+              <YAxis stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "var(--popover)",
+                  borderColor: "var(--border)",
+                  borderRadius: "0.75rem",
+                  color: "var(--popover-foreground)",
+                }}
+              />
+              <Area type="monotone" dataKey="earnings" stroke="var(--chart-1)" strokeWidth={2.5} fill="url(#craftEarningsFill)" name="Earnings (Rs.)" />
+            </AreaChart>
+          </ResponsiveContainer>
         </Card>
 
-        <Card className="p-6">
-          <DollarSign className="mb-3 h-6 w-6 text-accent" />
-          <h3 className="font-display text-lg font-semibold">Earnings Report</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Track your completed garments and monthly income.</p>
-          <Button asChild variant="outline" className="mt-4" size="sm">
-            <Link href="/tailor/earnings">View Earnings</Link>
-          </Button>
-        </Card>
-
-        <Card className="p-6">
-          <Wallet className="mb-3 h-6 w-6 text-accent" />
-          <h3 className="font-display text-lg font-semibold">Account Panel</h3>
-          <p className="mt-1 text-sm text-muted-foreground">Review payout settlements and assignment breakdowns.</p>
-          <Button asChild variant="outline" className="mt-4" size="sm">
-            <Link href="/tailor/account">Open Panel</Link>
-          </Button>
+        <Card className="p-5 sm:p-6">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="font-display text-lg font-semibold">Work &amp; Settlement Split</h2>
+              <p className="text-xs text-muted-foreground">Received vs pending payout</p>
+            </div>
+            <Button asChild variant="outline" size="sm">
+              <Link href="/tailor/account">Payout Ledger</Link>
+            </Button>
+          </div>
+          {(() => {
+            const paidVal = Math.max(0, data?.totalPaidWithAdvance ?? data?.paid ?? 0)
+            const pendingVal = Math.max(0, data?.pending ?? 0)
+            const pieData = [
+              { name: "Received", value: paidVal, fill: "#10b981" },
+              { name: "Pending", value: pendingVal, fill: "#f59e0b" },
+            ]
+            const hasAny = paidVal > 0 || pendingVal > 0
+            return hasAny ? (
+              <>
+                <ResponsiveContainer width="100%" height={195}>
+                  <PieChart>
+                    <Pie data={pieData} cx="50%" cy="50%" innerRadius={48} outerRadius={74} paddingAngle={3} dataKey="value">
+                      {pieData.map((entry, idx) => (
+                        <Cell key={`t-pie-${idx}`} fill={entry.fill} />
+                      ))}
+                    </Pie>
+                    <Tooltip
+                      contentStyle={{
+                        backgroundColor: "var(--popover)",
+                        borderColor: "var(--border)",
+                        borderRadius: "0.75rem",
+                        color: "var(--popover-foreground)",
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="flex justify-center gap-3 text-xs">
+                  <Badge variant="outline">Received: ₹{paidVal.toLocaleString("en-IN")}</Badge>
+                  <Badge variant="outline">Pending: ₹{pendingVal.toLocaleString("en-IN")}</Badge>
+                </div>
+              </>
+            ) : (
+              <p className="py-12 text-center text-sm text-muted-foreground">No payout data recorded yet.</p>
+            )
+          })()}
         </Card>
       </div>
     </div>

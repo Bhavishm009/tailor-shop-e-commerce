@@ -6,6 +6,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { AlertTriangle, CheckCircle2, Clock, MessageSquare, Package, Scissors } from "lucide-react"
+import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 
 type CareOverview = {
   openComplaints: number
@@ -66,6 +67,7 @@ export default function CustomerCareDashboardPage() {
           ))}
         </div>
       ) : data ? (
+        <div className="space-y-6">
         <div className="grid grid-cols-1 divide-y divide-border overflow-hidden rounded-xl border border-border bg-card sm:grid-cols-2 sm:divide-x sm:divide-y-0 lg:grid-cols-3">
           <div className="p-5">
             <div className="flex items-center justify-between text-muted-foreground">
@@ -120,6 +122,41 @@ export default function CustomerCareDashboardPage() {
             <p className="mt-3 text-2xl font-semibold tabular-nums sm:text-3xl">{data.pendingReadyMade}</p>
             <p className="mt-1 text-xs text-muted-foreground">Awaiting dispatch or delivery</p>
           </div>
+        </div>
+
+        <Card className="p-5 sm:p-6">
+          <h2 className="mb-1 text-base font-semibold">Support &amp; Active Orders Overview</h2>
+          <p className="mb-4 text-xs text-muted-foreground">Live complaint queue and tracked order volume</p>
+          <ResponsiveContainer width="100%" height={240}>
+            <BarChart
+              data={[
+                { metric: "Open Complaints", value: data.openComplaints, fill: "#ef4444" },
+                { metric: "In Review", value: data.inReviewComplaints, fill: "#f59e0b" },
+                { metric: "Resolved", value: data.resolvedComplaints, fill: "#10b981" },
+                { metric: "Active Chats", value: data.activeChats, fill: "#3b82f6" },
+                { metric: "Stitching Active", value: data.pendingStitching, fill: "#8b5cf6" },
+                { metric: "Store Active", value: data.pendingReadyMade, fill: "#0ea5e9" },
+              ]}
+            >
+              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+              <XAxis dataKey="metric" stroke="var(--muted-foreground)" fontSize={11} tickLine={false} axisLine={false} />
+              <YAxis stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
+              <Tooltip
+                contentStyle={{
+                  backgroundColor: "var(--popover)",
+                  borderColor: "var(--border)",
+                  borderRadius: "0.75rem",
+                  color: "var(--popover-foreground)",
+                }}
+              />
+              <Bar dataKey="value" radius={[6, 6, 0, 0]} name="Count">
+                {["#ef4444", "#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#0ea5e9"].map((color, idx) => (
+                  <Cell key={`care-${idx}`} fill={color} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </Card>
         </div>
       ) : (
         <Card className="p-6 text-sm text-muted-foreground">Unable to load Customer Care metrics.</Card>

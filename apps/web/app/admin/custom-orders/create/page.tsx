@@ -3,8 +3,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useRouter, useSearchParams } from "next/navigation"
 import Link from "next/link"
-import { ChevronLeft, MessageCircle, Plus, Upload, X, User, Package, UserPlus, Ruler } from "lucide-react"
-import { openWhatsAppUrl, pickWhatsAppTargetUrl, type WhatsAppLinkItem } from "@/lib/client-whatsapp"
+import { ChevronLeft, Copy, MapPin, MessageCircle, Minus, Plus, Upload, X, User, Package, UserPlus, Ruler } from "lucide-react"
+import { openWhatsAppUrl, type WhatsAppLinkItem } from "@/lib/client-whatsapp"
 import type { ClothType } from "@prisma/client"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -17,6 +17,7 @@ import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { SearchableSelect } from "@/components/ui/searchable-select"
 import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { AddCustomerSheet, type CreatedCustomerResult } from "@/components/admin/add-customer-sheet"
+import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
 import { MeasurementGuidePanel } from "@/components/measurement-guide-panel"
 import { usePermissions } from "@/hooks/use-permissions"
 import { toast } from "sonner"
@@ -64,6 +65,7 @@ type OrderItemForm = {
   serviceKey: string
   measurementId: string
   quantity: number
+  quantityText: string
   fabricMode: "WITHOUT_FABRIC" | "WITH_OWN_FABRIC" | "WITH_SHOP_FABRIC"
   clothType: string
   fabricOptionId: string
@@ -85,6 +87,16 @@ const clothTypes = [
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value)
 
+type TailorChoice = {
+  id: string
+  name: string
+  email: string
+  role?: string
+  roles?: string[]
+  specializations?: string
+  isActive?: boolean
+}
+
 function makeClientId() {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
     return crypto.randomUUID()
@@ -98,6 +110,7 @@ function createItem(): OrderItemForm {
     serviceKey: "",
     measurementId: "",
     quantity: 1,
+    quantityText: "1",
     fabricMode: "WITHOUT_FABRIC",
     clothType: "",
     fabricOptionId: "",
@@ -105,6 +118,19 @@ function createItem(): OrderItemForm {
     fabricImageUrl: "",
     notes: "",
   }
+}
+
+type CustomerAddressOption = {
+  id: string
+  label?: string | null
+  street: string
+  city: string
+  state: string
+  postalCode: string
+  country: string
+  latitude?: number | null
+  longitude?: number | null
+  isDefault: boolean
 }
 
 function AdminCreateCustomOrderInner() {
@@ -144,6 +170,10 @@ function AdminCreateCustomOrderInner() {
   const [measurementOptions, setMeasurementOptions] = useState<MeasurementOption[]>([])
   const [serviceOptions, setServiceOptions] = useState<ServiceOption[]>([])
   const [fabricOptions, setFabricOptions] = useState<FabricOption[]>([])
+  const [tailorOptions, setTailorOptions] = useState<TailorChoice[]>([])
+  const [selectedCutterId, setSelectedCutterId] = useState("")
+  const [selectedTailorId, setSelectedTailorId] = useState("")
+  const [addingMeasForItemId, setAddingMeasForItemId] = useState<string | null>(null)
 
   const [items, setItems] = useState<OrderItemForm[]>([createItem()])
   const [uploadingItemId, setUploadingItemId] = useState<string | null>(null)
@@ -151,11 +181,15 @@ function AdminCreateCustomOrderInner() {
 
   const [contactName, setContactName] = useState("")
   const [contactPhone, setContactPhone] = useState("")
+  const [customerAddresses, setCustomerAddresses] = useState<CustomerAddressOption[]>([])
   const [addressLine1, setAddressLine1] = useState("")
   const [addressCity, setAddressCity] = useState("")
   const [addressState, setAddressState] = useState("")
   const [addressPostalCode, setAddressPostalCode] = useState("")
   const [addressCountry, setAddressCountry] = useState("India")
+  const [addressLatitude, setAddressLatitude] = useState<number | null>(null)
+  const [addressLongitude, setAddressLongitude] = useState<number | null>(null)
+  const [mapModalOpen, setMapModalOpen] = useState(false)
 
   const fileInputRefs = useRef<Record<string, HTMLInputElement | null>>({})
 
@@ -194,13 +228,46 @@ function AdminCreateCustomOrderInner() {
     [measurementOptions],
   )
 
+  const tailorSelectOptions = useMemo(
+    () =>
+      tailorOptions
+        .filter((t) => {
+          if (t.isActive === false) return false
+          const r = Array.isArray(t.roles) && t.roles.length > 0 ? t.roles : [t.role || "TAILOR"]
+          return r.includes("TAILOR")
+        })
+        .map((t) => ({
+          value: t.id,
+          label: `${t.name}${t.specializations ? ` • ${t.specializations}` : ""}`,
+          searchText: `${t.name} ${t.email} ${t.specializations || ""}`,
+        })),
+    [tailorOptions],
+  )
+
+  const cutterSelectOptions = useMemo(
+    () =>
+      tailorOptions
+        .filter((t) => {
+          if (t.isActive === false) return false
+          const r = Array.isArray(t.roles) && t.roles.length > 0 ? t.roles : [t.role || ""]
+          return r.includes("CUTTER")
+        })
+        .map((t) => ({
+          value: t.id,
+          label: `${t.name}${t.specializations ? ` • ${t.specializations}` : ""}`,
+          searchText: `${t.name} ${t.email} ${t.specializations || ""}`,
+        })),
+    [tailorOptions],
+  )
+
   useEffect(() => {
     const loadMeta = async () => {
       try {
-        const [customersResponse, serviceResponse, fabricResponse] = await Promise.all([
+        const [customersResponse, serviceResponse, fabricResponse, tailorsResponse] = await Promise.all([
           fetch("/api/admin/users?role=CUSTOMER", { cache: "no-store" }),
           fetch("/api/stitching-services", { cache: "no-store" }),
           fetch("/api/cloth-options", { cache: "no-store" }),
+          fetch("/api/admin/tailors?craftRole=ALL", { cache: "no-store" }),
         ])
 
         if (customersResponse.ok) {
@@ -214,6 +281,10 @@ function AdminCreateCustomOrderInner() {
         if (fabricResponse.ok) {
           const data = (await fabricResponse.json()) as FabricOption[]
           setFabricOptions(data)
+        }
+        if (tailorsResponse.ok) {
+          const data = (await tailorsResponse.json()) as TailorChoice[]
+          setTailorOptions(Array.isArray(data) ? data : [])
         }
       } finally {
         setLoadingMeta(false)
@@ -259,26 +330,40 @@ function AdminCreateCustomOrderInner() {
       }
       if (detailRes.ok) {
         const detail = (await detailRes.json()) as {
+          id?: string
           name?: string
+          email?: string
           phone?: string | null
-          customerAddresses?: Array<{
-            street: string
-            city: string
-            state: string
-            postalCode: string
-            country: string
-            isDefault: boolean
-          }>
+          customerAddresses?: CustomerAddressOption[]
+        }
+        if (detail.id && detail.name && detail.email) {
+          setCustomers((prev) =>
+            prev.some((c) => c.id === detail.id)
+              ? prev
+              : [{ id: detail.id!, name: detail.name!, email: detail.email!, phone: detail.phone || null }, ...prev],
+          )
         }
         setContactName(detail.name || "")
         setContactPhone(detail.phone || "")
-        const defaultAddr = detail.customerAddresses?.find((a) => a.isDefault) || detail.customerAddresses?.[0]
+        const addrList = Array.isArray(detail.customerAddresses) ? detail.customerAddresses : []
+        setCustomerAddresses(addrList)
+        const defaultAddr = addrList.find((a) => a.isDefault) || addrList[0]
         if (defaultAddr) {
           setAddressLine1(defaultAddr.street || "")
           setAddressCity(defaultAddr.city || "")
           setAddressState(defaultAddr.state || "")
           setAddressPostalCode(defaultAddr.postalCode || "")
           setAddressCountry(defaultAddr.country || "India")
+          setAddressLatitude(defaultAddr.latitude ?? null)
+          setAddressLongitude(defaultAddr.longitude ?? null)
+        } else {
+          setAddressLine1("")
+          setAddressCity("")
+          setAddressState("")
+          setAddressPostalCode("")
+          setAddressCountry("India")
+          setAddressLatitude(null)
+          setAddressLongitude(null)
         }
       }
     } catch {
@@ -292,6 +377,7 @@ function AdminCreateCustomOrderInner() {
   useEffect(() => {
     if (!selectedCustomerId) {
       setMeasurementOptions([])
+      setCustomerAddresses([])
       return
     }
     void loadMeasurementsForCustomer(selectedCustomerId, pendingMeasurementId || undefined)
@@ -303,6 +389,17 @@ function AdminCreateCustomOrderInner() {
       prev.map((item) => {
         if (item.clientId !== clientId) return item
         const merged = { ...item, ...next }
+        if (next.serviceKey && !merged.measurementId && measurementOptions.length > 0) {
+          const svc = serviceOptions.find((s) => s.key === next.serviceKey)
+          const svcTokens = (svc?.name || next.serviceKey).toLowerCase().split(/[\s/-]+/).filter(Boolean)
+          const matchedMeas =
+            measurementOptions.find((m) => svcTokens.some((tok) => m.name.toLowerCase().includes(tok))) ||
+            measurementOptions.find((m) => m.isVerified !== false) ||
+            measurementOptions[0]
+          if (matchedMeas) {
+            merged.measurementId = matchedMeas.id
+          }
+        }
         if (next.fabricMode === "WITHOUT_FABRIC") {
           merged.fabricOptionId = ""
           merged.fabricMeters = "1"
@@ -324,7 +421,32 @@ function AdminCreateCustomOrderInner() {
     )
   }
 
-  const addItem = () => setItems((prev) => [...prev, createItem()])
+  const addItem = (presetServiceKey?: string) => {
+    const base = createItem()
+    if (presetServiceKey) {
+      base.serviceKey = presetServiceKey
+      const svc = serviceOptions.find((s) => s.key === presetServiceKey)
+      const svcTokens = (svc?.name || presetServiceKey).toLowerCase().split(/[\s/-]+/).filter(Boolean)
+      const matchedMeas =
+        measurementOptions.find((m) => svcTokens.some((tok) => m.name.toLowerCase().includes(tok))) ||
+        measurementOptions.find((m) => m.isVerified !== false) ||
+        measurementOptions[0]
+      if (matchedMeas) base.measurementId = matchedMeas.id
+    } else if (measurementOptions.length > 0) {
+      base.measurementId = measurementOptions.find((m) => m.isVerified !== false)?.id || measurementOptions[0].id
+    }
+    setItems((prev) => [...prev, base])
+  }
+
+  const duplicateItem = (clientId: string) => {
+    setItems((prev) => {
+      const idx = prev.findIndex((it) => it.clientId === clientId)
+      if (idx < 0) return prev
+      const copy: OrderItemForm = { ...prev[idx], clientId: makeClientId() }
+      return [...prev.slice(0, idx + 1), copy, ...prev.slice(idx + 1)]
+    })
+  }
+
   const removeItem = (clientId: string) => setItems((prev) => (prev.length > 1 ? prev.filter((item) => item.clientId !== clientId) : prev))
 
   const handleCustomerCreated = (result: CreatedCustomerResult) => {
@@ -395,13 +517,25 @@ function AdminCreateCustomOrderInner() {
         return
       }
       toast.success("Verified measurement added.")
+      const targetItemId = addingMeasForItemId
       setAddMeasurementOpen(false)
+      setAddingMeasForItemId(null)
       setNewMeasServiceKey("")
       setNewMeasName("")
       setNewMeasNotes("")
       setNewMeasValues({})
       await loadMeasurementsForCustomer(selectedCustomerId, data.id)
-      setItems((prev) => prev.map((it) => (!it.measurementId ? { ...it, measurementId: data.id! } : it)))
+      setItems((prev) =>
+        prev.map((it) => {
+          if (targetItemId && it.clientId === targetItemId) {
+            return { ...it, measurementId: data.id! }
+          }
+          if (!targetItemId && !it.measurementId) {
+            return { ...it, measurementId: data.id! }
+          }
+          return it
+        }),
+      )
     } finally {
       setSavingMeasurement(false)
     }
@@ -499,6 +633,13 @@ function AdminCreateCustomOrderInner() {
           notifyError(`Not enough stock for ${selectedFabric.name}. Required ${required.toFixed(2)}m.`)
           return
         }
+        if (!selectedFabric.image && !item.fabricImageUrl) {
+          notifyError(`Upload a fabric photo for ${selectedFabric.name}.`)
+          return
+        }
+      } else if (item.fabricMode === "WITH_OWN_FABRIC" && !item.fabricImageUrl) {
+        notifyError("Upload customer's own fabric photo before creating the order.")
+        return
       }
     }
 
@@ -518,6 +659,8 @@ function AdminCreateCustomOrderInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerId: selectedCustomerId,
+          cutterId: selectedCutterId || undefined,
+          tailorId: selectedTailorId || undefined,
           contactName: contactName.trim() || undefined,
           contactPhone: contactPhone.trim() || undefined,
           addressLine1: addressLine1.trim() || undefined,
@@ -525,6 +668,8 @@ function AdminCreateCustomOrderInner() {
           addressState: addressState.trim() || undefined,
           addressPostalCode: addressPostalCode.trim() || undefined,
           addressCountry: addressCountry.trim() || undefined,
+          addressLatitude,
+          addressLongitude,
           items: items.map((item) => ({
             serviceKey: item.serviceKey,
             measurementId: item.measurementId,
@@ -533,7 +678,12 @@ function AdminCreateCustomOrderInner() {
             clothType: item.clothType || undefined,
             fabricOptionId: item.fabricOptionId || undefined,
             fabricMeters: item.fabricMode === "WITH_SHOP_FABRIC" ? Number(item.fabricMeters) : undefined,
-            fabricImage: item.fabricMode === "WITH_OWN_FABRIC" ? item.fabricImageUrl || null : null,
+            fabricImage:
+              item.fabricMode === "WITH_OWN_FABRIC"
+                ? item.fabricImageUrl || null
+                : item.fabricMode === "WITH_SHOP_FABRIC"
+                  ? item.fabricImageUrl || null
+                  : null,
             notes: item.notes || undefined,
           })),
         }),
@@ -669,45 +819,140 @@ function AdminCreateCustomOrderInner() {
             {selectedCustomerId && (
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground p-3 bg-muted/20 rounded-md">
                 <span>
-                  Selected customer: {customers.find(c => c.id === selectedCustomerId)?.name}
+                  Selected customer: <strong className="text-foreground">{customers.find(c => c.id === selectedCustomerId)?.name}</strong>
                   {loadingMeasurements ? " (loading measurements...)" : ` (${measurementOptions.length} measurement profile(s))`}
                 </span>
-                <Button type="button" variant="outline" size="sm" onClick={() => setAddMeasurementOpen(true)}>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    setAddingMeasForItemId(null)
+                    setAddMeasurementOpen(true)
+                  }}
+                >
                   <Ruler className="mr-1.5 h-3.5 w-3.5" />
                   Add Verified Measurement
                 </Button>
               </div>
             )}
+
+            <div className="grid grid-cols-1 gap-4 border-t pt-3 md:grid-cols-2">
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-sm font-medium">Assign Cutter (Optional)</label>
+                  {selectedCutterId ? (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setSelectedCutterId("")}>
+                      Assign Later
+                    </Button>
+                  ) : null}
+                </div>
+                <SearchableSelect
+                  id="admin-custom-order-cutter"
+                  value={selectedCutterId}
+                  onValueChange={setSelectedCutterId}
+                  options={cutterSelectOptions}
+                  placeholder="Assign later (optional) — or choose cutter"
+                  searchPlaceholder="Search active cutters..."
+                  emptyLabel="No cutter found."
+                />
+              </div>
+
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="text-sm font-medium">Assign Tailor (Optional)</label>
+                  {selectedTailorId ? (
+                    <Button type="button" variant="ghost" size="sm" className="h-7 px-2 text-xs" onClick={() => setSelectedTailorId("")}>
+                      Assign Later
+                    </Button>
+                  ) : null}
+                </div>
+                <SearchableSelect
+                  id="admin-custom-order-tailor"
+                  value={selectedTailorId}
+                  onValueChange={setSelectedTailorId}
+                  options={tailorSelectOptions}
+                  placeholder="Assign later (optional) — or choose tailor"
+                  searchPlaceholder="Search active tailors..."
+                  emptyLabel="No tailor found."
+                />
+              </div>
+            </div>
           </Card>
 
           {/* Order Items */}
           <Card className="p-5 md:p-6 space-y-4">
-            <div className="flex items-center justify-between gap-3">
-              <h2 className="text-lg md:text-xl font-semibold flex items-center gap-2">
-                <Package className="h-5 w-5" />
-                Stitching Items
-              </h2>
-              <Button type="button" variant="outline" onClick={addItem}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg md:text-xl font-semibold flex items-center gap-2">
+                  <Package className="h-5 w-5" />
+                  Stitching Items
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {items.length} garment line(s) • {items.reduce((sum, it) => sum + Math.max(1, it.quantity || 1), 0)} total piece(s)
+                </p>
+              </div>
+              <Button type="button" variant="outline" onClick={() => addItem()}>
                 <Plus className="mr-2 h-4 w-4" />
                 Add Item
               </Button>
             </div>
 
+            {serviceOptions.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground mr-1">Quick Add:</span>
+                {serviceOptions.slice(0, 6).map((svc) => (
+                  <Button
+                    key={svc.key}
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-2.5 text-xs"
+                    onClick={() => addItem(svc.key)}
+                  >
+                    <Plus className="mr-1 h-3 w-3" />
+                    {svc.name}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+
             <div className="space-y-4">
               {items.map((item, index) => {
                 const selectedService = serviceOptions.find((service) => service.key === item.serviceKey)
                 const filteredFabricOptions = fabricOptions.filter(
-                  (fabric) => (!item.clothType || fabric.clothType === item.clothType) && fabric.stockMeters > 0,
+                  (fabric) => fabric.stockMeters > 0 && (!item.clothType || fabric.clothType === item.clothType),
                 )
                 const selectedFabric = fabricOptions.find((fabric) => fabric.id === item.fabricOptionId)
+                const lineSummary = lines[index]
 
                 return (
                   <div key={item.clientId} className="rounded-md border p-4 space-y-4">
-                    <div className="flex items-center justify-between">
-                      <p className="font-medium">Item #{index + 1}</p>
-                      <Button type="button" variant="ghost" size="icon" disabled={items.length <= 1} onClick={() => removeItem(item.clientId)}>
-                        <X className="h-4 w-4" />
-                      </Button>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <span className="rounded bg-muted px-2 py-0.5 text-xs font-semibold">Item #{index + 1}</span>
+                        {lineSummary && lineSummary.serviceName !== "-" ? (
+                          <span className="text-sm font-medium text-foreground">
+                            {lineSummary.serviceName} × {lineSummary.quantity} = Rs. {formatCurrency(lineSummary.lineTotal)}
+                          </span>
+                        ) : null}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-8 px-2.5 text-xs"
+                          onClick={() => duplicateItem(item.clientId)}
+                          title="Duplicate item"
+                        >
+                          <Copy className="mr-1 h-3.5 w-3.5" />
+                          Duplicate
+                        </Button>
+                        <Button type="button" variant="ghost" size="icon" disabled={items.length <= 1} onClick={() => removeItem(item.clientId)}>
+                          <X className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -725,7 +970,28 @@ function AdminCreateCustomOrderInner() {
                       </div>
 
                       <div className="space-y-2">
-                        <label className="text-sm font-medium">Measurement Profile *</label>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-sm font-medium">Measurement Profile *</label>
+                          {selectedCustomerId ? (
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              className="h-auto p-0 text-xs"
+                              onClick={() => {
+                                setAddingMeasForItemId(item.clientId)
+                                if (item.serviceKey) {
+                                  const svc = serviceOptions.find((s) => s.key === item.serviceKey)
+                                  setNewMeasServiceKey(item.serviceKey)
+                                  if (!newMeasName.trim()) setNewMeasName(`${svc?.name || "Custom"} - Verified`)
+                                }
+                                setAddMeasurementOpen(true)
+                              }}
+                            >
+                              + Add New
+                            </Button>
+                          ) : null}
+                        </div>
                         <SearchableSelect
                           id={`admin-custom-order-measurement-${item.clientId}`}
                           value={item.measurementId}
@@ -739,17 +1005,57 @@ function AdminCreateCustomOrderInner() {
                       </div>
 
                       <div className="space-y-2">
-                        <label htmlFor={`qty-${item.clientId}`} className="text-sm font-medium">Quantity</label>
-                        <Input
-                          id={`qty-${item.clientId}`}
-                          type="number"
-                          min={1}
-                          value={item.quantity}
-                          onChange={(e) => {
-                            const qty = Number(e.target.value)
-                            updateItem(item.clientId, { quantity: Number.isFinite(qty) && qty > 0 ? qty : 1 })
-                          }}
-                        />
+                        <label htmlFor={`qty-${item.clientId}`} className="text-sm font-medium">Quantity *</label>
+                        <div className="flex items-center gap-1.5">
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="h-10 w-10 shrink-0"
+                            onClick={() => {
+                              const nextQty = Math.max(1, (item.quantity || 1) - 1)
+                              updateItem(item.clientId, { quantity: nextQty, quantityText: String(nextQty) })
+                            }}
+                            disabled={(item.quantity || 1) <= 1}
+                          >
+                            <Minus className="h-4 w-4" />
+                          </Button>
+                          <Input
+                            id={`qty-${item.clientId}`}
+                            type="text"
+                            inputMode="numeric"
+                            className="text-center"
+                            value={item.quantityText}
+                            onChange={(e) => {
+                              const digitsOnly = e.target.value.replace(/\D/g, "")
+                              const parsed = digitsOnly ? Number.parseInt(digitsOnly, 10) : 1
+                              updateItem(item.clientId, {
+                                quantityText: digitsOnly,
+                                quantity: Number.isFinite(parsed) && parsed > 0 ? parsed : 1,
+                              })
+                            }}
+                            onBlur={() => {
+                              const parsed = item.quantityText ? Number.parseInt(item.quantityText, 10) : 1
+                              const normalized = Number.isFinite(parsed) && parsed > 0 ? parsed : 1
+                              updateItem(item.clientId, {
+                                quantity: normalized,
+                                quantityText: String(normalized),
+                              })
+                            }}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="icon"
+                            className="h-10 w-10 shrink-0"
+                            onClick={() => {
+                              const nextQty = (item.quantity || 1) + 1
+                              updateItem(item.clientId, { quantity: nextQty, quantityText: String(nextQty) })
+                            }}
+                          >
+                            <Plus className="h-4 w-4" />
+                          </Button>
+                        </div>
                       </div>
 
                       <div className="space-y-2">
@@ -768,14 +1074,28 @@ function AdminCreateCustomOrderInner() {
                     </div>
 
                     <div className="space-y-2">
-                      <label className="text-sm font-medium">Cloth Type</label>
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-sm font-medium">
+                          {item.fabricMode === "WITH_SHOP_FABRIC" ? "Filter by Cloth Type (Optional)" : "Cloth Type"}
+                        </label>
+                        {item.fabricMode === "WITH_SHOP_FABRIC" && item.clothType ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-6 px-2 text-xs"
+                            onClick={() => updateItem(item.clientId, { clothType: "", fabricOptionId: "" })}
+                          >
+                            Show All Cloths
+                          </Button>
+                        ) : null}
+                      </div>
                       <Select
                         value={item.clothType}
                         onValueChange={(value) => updateItem(item.clientId, { clothType: value, fabricOptionId: "" })}
-                        disabled={item.fabricMode === "WITH_SHOP_FABRIC"}
                       >
                         <SelectTrigger>
-                          <SelectValue placeholder={item.fabricMode === "WITH_SHOP_FABRIC" ? "Auto from selected fabric" : "Select cloth type"} />
+                          <SelectValue placeholder={item.fabricMode === "WITH_SHOP_FABRIC" ? "All cloth types (optional filter)" : "Select cloth type"} />
                         </SelectTrigger>
                         <SelectContent>
                           {clothTypes.map((clothType) => (
@@ -824,18 +1144,49 @@ function AdminCreateCustomOrderInner() {
                             onChange={(e) => updateItem(item.clientId, { fabricMeters: e.target.value })}
                           />
                         </div>
-                        {selectedFabric?.image ? (
-                          <div className="md:col-span-2">
-                            <p className="text-sm font-medium mb-2">Selected Fabric Preview</p>
-                            <img src={selectedFabric.image} alt={selectedFabric.name} className="h-36 w-full rounded-md border object-cover" />
+                        {(item.fabricImageUrl || selectedFabric?.image) ? (
+                          <div className="md:col-span-2 space-y-2">
+                            <p className="text-sm font-medium">Selected Fabric Preview</p>
+                            <img src={item.fabricImageUrl || selectedFabric?.image || ""} alt={selectedFabric?.name || "Fabric"} className="h-36 w-full rounded-md border object-cover" />
                           </div>
                         ) : null}
+                        <div className="md:col-span-2 space-y-2">
+                          <input
+                            ref={(node) => {
+                              fileInputRefs.current[item.clientId] = node
+                            }}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleFileChange(item.clientId, e)}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => fileInputRefs.current[item.clientId]?.click()}
+                            disabled={uploadingItemId === item.clientId}
+                          >
+                            {uploadingItemId === item.clientId ? (
+                              <>
+                                <Spinner className="mr-2" />Uploading...
+                              </>
+                            ) : (
+                              <>
+                                <Upload className="mr-2 h-4 w-4" />
+                                {selectedFabric?.image ? "Upload Bundle Swatch Photo (Optional)" : "Upload Fabric Photo *"}
+                              </>
+                            )}
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
 
                     {item.fabricMode === "WITH_OWN_FABRIC" ? (
                       <div className="space-y-2 rounded-md border p-3">
-                        <label className="text-sm font-medium">Upload Customer's Fabric Image (Optional)</label>
+                        <label className="text-sm font-medium">
+                          Upload Customer&apos;s Fabric Image <span className="text-destructive">*</span>
+                        </label>
                         <input
                           ref={(node) => {
                             fileInputRefs.current[item.clientId] = node
@@ -895,7 +1246,55 @@ function AdminCreateCustomOrderInner() {
 
           {/* Contact and Delivery Address */}
           <Card className="p-5 md:p-6 space-y-4">
-            <h2 className="text-lg md:text-xl font-semibold">Contact and Delivery Address</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg md:text-xl font-semibold">Contact and Delivery Address</h2>
+              <Button type="button" variant="outline" size="sm" onClick={() => setMapModalOpen(true)}>
+                <MapPin className="mr-1.5 h-3.5 w-3.5" />
+                Pick Real Location on Map
+              </Button>
+            </div>
+
+            {customerAddresses.length > 0 ? (
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">
+                  Customer Saved Addresses ({customerAddresses.length}) — tap to fill:
+                </p>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {customerAddresses.map((addr) => {
+                    const active =
+                      addressLine1.trim() === addr.street && addressPostalCode.trim() === addr.postalCode
+                    return (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => {
+                          setAddressLine1(addr.street)
+                          setAddressCity(addr.city)
+                          setAddressState(addr.state)
+                          setAddressPostalCode(addr.postalCode)
+                          setAddressCountry(addr.country || "India")
+                          setAddressLatitude(addr.latitude ?? null)
+                          setAddressLongitude(addr.longitude ?? null)
+                        }}
+                        className={`rounded-lg border p-2.5 text-left text-xs transition-colors ${
+                          active
+                            ? "border-accent bg-accent/10 font-medium"
+                            : "border-border hover:border-accent/50"
+                        }`}
+                      >
+                        <p className="font-semibold text-foreground">
+                          {addr.label || "Saved Address"}{addr.isDefault ? " (Default)" : ""}
+                        </p>
+                        <p className="line-clamp-2 text-muted-foreground">
+                          {addr.street}, {addr.city}, {addr.state} - {addr.postalCode}
+                        </p>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            ) : null}
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-2">
                 <label htmlFor="contact-name" className="text-sm font-medium">Contact Name</label>
@@ -926,6 +1325,11 @@ function AdminCreateCustomOrderInner() {
                 <Input id="address-country" value={addressCountry} onChange={(e) => setAddressCountry(e.target.value)} placeholder="Country" />
               </div>
             </div>
+            {addressLatitude !== null && addressLongitude !== null ? (
+              <p className="text-xs text-muted-foreground">
+                GPS pin attached: {addressLatitude.toFixed(5)}, {addressLongitude.toFixed(5)}
+              </p>
+            ) : null}
           </Card>
 
           {/* Bill Summary */}
@@ -1078,7 +1482,7 @@ function AdminCreateCustomOrderInner() {
               Send the order summary and tracking link directly to the customer on WhatsApp.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:flex-wrap sm:justify-end">
             <Button
               type="button"
               variant="outline"
@@ -1090,22 +1494,38 @@ function AdminCreateCustomOrderInner() {
             >
               View Custom Orders
             </Button>
-            {createdOrderWaPrompt?.whatsappLinks[0] ? (
+            {(createdOrderWaPrompt?.whatsappLinks || []).map((link, idx) => (
               <Button
+                key={`${link.userId || idx}-${link.role || ""}`}
                 type="button"
                 className="bg-[#25D366] text-white hover:bg-[#1ebe5d]"
                 onClick={() => {
-                  const link = createdOrderWaPrompt.whatsappLinks[0]
                   openWhatsAppUrl(link.whatsappUrl, link.whatsappMobileUrl)
                 }}
               >
                 <MessageCircle className="mr-2 h-4 w-4" />
-                Send Order on WhatsApp
+                WhatsApp {link.role === "TAILOR" ? link.name || "Tailor" : "Customer"}
               </Button>
-            ) : null}
+            ))}
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AddressMapPickerModal
+        open={mapModalOpen}
+        onClose={() => setMapModalOpen(false)}
+        initialLat={addressLatitude ?? 12.9716}
+        initialLng={addressLongitude ?? 77.5946}
+        onSelectAddress={(picked) => {
+          setAddressLine1(picked.street)
+          if (picked.city) setAddressCity(picked.city)
+          if (picked.state) setAddressState(picked.state)
+          if (picked.postalCode) setAddressPostalCode(picked.postalCode.replace(/\D+/g, "").slice(0, 6))
+          if (picked.country) setAddressCountry(picked.country)
+          setAddressLatitude(picked.lat)
+          setAddressLongitude(picked.lng)
+        }}
+      />
     </div>
   )
 }

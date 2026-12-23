@@ -4,13 +4,14 @@ import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { Progress } from "@/components/ui/progress"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { isValidImageFile, uploadFile } from "@/lib/file-upload"
 import { validateIndianMobile } from "@/lib/validation"
 import { formatDisplayDateTime } from "@/lib/date-format"
+import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
+import { MapPin } from "lucide-react"
 
 type AccountProfile = {
   id: string
@@ -39,11 +40,14 @@ type ServiceOption = {
 
 type AddressRecord = {
   id: string
+  label?: string | null
   street: string
   city: string
   state: string
   postalCode: string
   country: string
+  latitude?: number | null
+  longitude?: number | null
   isDefault: boolean
 }
 
@@ -71,11 +75,15 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
   const [passkeyBusy, setPasskeyBusy] = useState(false)
   const [addresses, setAddresses] = useState<AddressRecord[]>([])
   const [addressBusy, setAddressBusy] = useState(false)
+  const [addressLabel, setAddressLabel] = useState("")
   const [addressStreet, setAddressStreet] = useState("")
   const [addressCity, setAddressCity] = useState("")
   const [addressState, setAddressState] = useState("")
   const [addressPostalCode, setAddressPostalCode] = useState("")
   const [addressCountry, setAddressCountry] = useState("India")
+  const [addressLatitude, setAddressLatitude] = useState<number | null>(null)
+  const [addressLongitude, setAddressLongitude] = useState<number | null>(null)
+  const [mapModalOpen, setMapModalOpen] = useState(false)
   const [addressDefault, setAddressDefault] = useState(false)
 
   const fileInputRef = useRef<HTMLInputElement | null>(null)
@@ -318,11 +326,14 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          label: addressLabel.trim() || undefined,
           street: addressStreet,
           city: addressCity,
           state: addressState,
           postalCode: addressPostalCode,
           country: addressCountry,
+          latitude: addressLatitude,
+          longitude: addressLongitude,
           isDefault: addressDefault,
         }),
       })
@@ -336,11 +347,14 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
         const next = addressDefault ? prev.map((item) => ({ ...item, isDefault: false })) : prev
         return [added, ...next]
       })
+      setAddressLabel("")
       setAddressStreet("")
       setAddressCity("")
       setAddressState("")
       setAddressPostalCode("")
       setAddressCountry("India")
+      setAddressLatitude(null)
+      setAddressLongitude(null)
       setAddressDefault(false)
       setSuccess("Address added.")
     } finally {
@@ -438,7 +452,7 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Full name" required />
             <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email" type="email" required />
-            <PhoneInputWithContact value={phone} onChange={setPhone} placeholder="Phone number" />
+            <Input type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="Phone number" />
           </div>
           {!isPhoneValid ? <p className="text-xs text-red-600">Enter a valid Indian mobile number</p> : null}
 
@@ -488,9 +502,29 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
 
       {role === "CUSTOMER" ? (
         <Card className="p-6 space-y-4">
-          <h2 className="text-xl font-semibold">Saved Addresses</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-xl font-semibold">Saved Addresses</h2>
+            <Button type="button" variant="outline" size="sm" onClick={() => setMapModalOpen(true)}>
+              <MapPin className="mr-1.5 h-3.5 w-3.5" />
+              Pick Location on Map
+            </Button>
+          </div>
+          <AddressMapPickerModal
+            open={mapModalOpen}
+            onClose={() => setMapModalOpen(false)}
+            onSelectAddress={(picked) => {
+              setAddressStreet(picked.street)
+              if (picked.city) setAddressCity(picked.city)
+              if (picked.state) setAddressState(picked.state)
+              if (picked.postalCode) setAddressPostalCode(picked.postalCode.replace(/\D/g, "").slice(0, 6))
+              if (picked.country) setAddressCountry(picked.country)
+              setAddressLatitude(picked.lat)
+              setAddressLongitude(picked.lng)
+            }}
+          />
           <form onSubmit={addAddress} className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Input value={addressStreet} onChange={(e) => setAddressStreet(e.target.value)} placeholder="Street" />
+            <Input value={addressLabel} onChange={(e) => setAddressLabel(e.target.value)} placeholder="Label (e.g. Home, Office)" />
+            <Input value={addressStreet} onChange={(e) => setAddressStreet(e.target.value)} placeholder="Street / Flat / Area" />
             <Input value={addressCity} onChange={(e) => setAddressCity(e.target.value)} placeholder="City" />
             <Input value={addressState} onChange={(e) => setAddressState(e.target.value)} placeholder="State" />
             <Input value={addressPostalCode} onChange={(e) => setAddressPostalCode(e.target.value)} placeholder="Postal code" />
@@ -510,6 +544,7 @@ export function AccountProfilePage({ title }: AccountProfilePageProps) {
               {addresses.map((address) => (
                 <div key={address.id} className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3">
                   <p className="text-sm">
+                    {address.label ? <strong>{address.label}: </strong> : null}
                     {address.street}, {address.city}, {address.state}, {address.postalCode}, {address.country}
                     {address.isDefault ? " (Default)" : ""}
                   </p>

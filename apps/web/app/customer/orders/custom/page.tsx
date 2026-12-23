@@ -17,7 +17,6 @@ import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { SearchableSelect } from "@/components/ui/searchable-select"
-import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
 
 type MeasurementOption = { id: string; name: string; isVerified?: boolean }
@@ -292,6 +291,13 @@ export default function CustomStitchingPage() {
           setError(`Not enough stock for ${selectedFabric.name}. Required ${required.toFixed(2)}m.`)
           return
         }
+        if (!selectedFabric.image && !item.fabricImageUrl) {
+          setError(`Upload a fabric image for ${selectedFabric.name}.`)
+          return
+        }
+      } else if (item.fabricMode === "WITH_OWN_FABRIC" && !item.fabricImageUrl) {
+        setError("Please upload your own fabric image for items using Own Fabric.")
+        return
       }
     }
 
@@ -325,7 +331,12 @@ export default function CustomStitchingPage() {
             clothType: item.clothType || undefined,
             fabricOptionId: item.fabricOptionId || undefined,
             fabricMeters: item.fabricMode === "WITH_SHOP_FABRIC" ? Number(item.fabricMeters) : undefined,
-            fabricImage: item.fabricMode === "WITH_OWN_FABRIC" ? item.fabricImageUrl || null : null,
+            fabricImage:
+              item.fabricMode === "WITH_OWN_FABRIC"
+                ? item.fabricImageUrl || null
+                : item.fabricMode === "WITH_SHOP_FABRIC"
+                  ? item.fabricImageUrl || null
+                  : null,
             notes: item.notes || undefined,
           })),
         }),
@@ -514,18 +525,41 @@ export default function CustomStitchingPage() {
                             onChange={(e) => updateItem(item.clientId, { fabricMeters: e.target.value })}
                           />
                         </div>
-                        {selectedFabric?.image ? (
-                          <div className="md:col-span-2">
-                            <p className="text-sm font-medium mb-2">Selected Fabric Preview</p>
-                            <img src={selectedFabric.image} alt={selectedFabric.name} className="h-36 w-full rounded-md border object-cover" />
+                        {(item.fabricImageUrl || selectedFabric?.image) ? (
+                          <div className="md:col-span-2 space-y-2">
+                            <p className="text-sm font-medium">Selected Fabric Preview</p>
+                            <img src={item.fabricImageUrl || selectedFabric?.image || ""} alt={selectedFabric?.name || "Fabric"} className="h-36 w-full rounded-md border object-cover" />
                           </div>
                         ) : null}
+                        <div className="md:col-span-2 space-y-2">
+                          <input
+                            ref={(node) => {
+                              fileInputRefs.current[item.clientId] = node
+                            }}
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) => void handleFileChange(item.clientId, e)}
+                          />
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => fileInputRefs.current[item.clientId]?.click()}
+                            disabled={uploadingItemId === item.clientId}
+                          >
+                            <Upload className="mr-2 h-4 w-4" />
+                            {selectedFabric?.image ? "Upload Custom Swatch Photo (Optional)" : "Upload Fabric Photo *"}
+                          </Button>
+                        </div>
                       </div>
                     ) : null}
 
                     {item.fabricMode === "WITH_OWN_FABRIC" ? (
                       <div className="space-y-2 rounded-md border p-3">
-                        <label className="text-sm font-medium">Upload Own Fabric Image (Optional)</label>
+                        <label className="text-sm font-medium">
+                          Upload Own Fabric Image <span className="text-destructive">*</span>
+                        </label>
                         <input
                           ref={(node) => {
                             fileInputRefs.current[item.clientId] = node
@@ -609,7 +643,7 @@ export default function CustomStitchingPage() {
               </div>
               <div className="space-y-2">
                 <label htmlFor="contact-phone" className="text-sm font-medium">Phone Number <span className="text-destructive">*</span></label>
-                <PhoneInputWithContact id="contact-phone" value={contactPhone} onChange={setContactPhone} placeholder="10-digit mobile number" />
+                <Input id="contact-phone" type="tel" value={contactPhone} onChange={(e) => setContactPhone(e.target.value)} placeholder="10-digit mobile number" required />
               </div>
               <div className="space-y-2 md:col-span-2">
                 <label htmlFor="address-line1" className="text-sm font-medium">Address Line <span className="text-destructive">*</span></label>

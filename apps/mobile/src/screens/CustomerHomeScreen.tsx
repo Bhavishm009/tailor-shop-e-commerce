@@ -344,42 +344,70 @@ export function CustomerHomeScreen({
           </View>
 
           {services.length > 0 ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.carouselRow}>
-              {services.slice(0, 8).map((svc) => (
-                <AnimatedPressable
-                  key={svc.id}
-                  onPress={() => onGoCustom(svc.key)}
-                  style={[
-                    styles.servicePillCard,
-                    { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius },
-                  ]}
-                >
-                  <View
+            <View style={{ gap: 10 }}>
+              <View style={styles.grid}>
+                {services.slice(0, 6).map((svc) => (
+                  <AnimatedPressable
+                    key={svc.id}
+                    onPress={() => onGoCustom(svc.key)}
                     style={[
-                      styles.serviceThumbBox,
-                      { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                      styles.serviceGridCard,
+                      {
+                        width: gridCardWidth,
+                        backgroundColor: tokens.card,
+                        borderColor: tokens.border,
+                        borderRadius: tokens.radius,
+                      },
                     ]}
                   >
-                    {svc.image ? (
-                      <ProductImage image={svc.image} iconSize={18} />
-                    ) : (
-                      <View style={[styles.serviceIconBox, { backgroundColor: tokens.sidebarAccent }]}>
-                        <Scissors size={18} color={tokens.sidebarAccentForeground} />
-                      </View>
-                    )}
-                  </View>
-                  <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase" }} numberOfLines={1}>
-                    {svc.category}
+                    <View
+                      style={[
+                        styles.serviceThumbBox,
+                        { backgroundColor: tokens.secondary, borderRadius: Math.max(8, tokens.radius - 4) },
+                      ]}
+                    >
+                      {svc.image ? (
+                        <ProductImage image={svc.image} iconSize={18} />
+                      ) : (
+                        <View style={[styles.serviceIconBox, { backgroundColor: tokens.sidebarAccent }]}>
+                          <Scissors size={18} color={tokens.sidebarAccentForeground} />
+                        </View>
+                      )}
+                    </View>
+                    <Text style={{ fontSize: 10, color: tokens.mutedForeground, textTransform: "uppercase" }} numberOfLines={1}>
+                      {svc.category}
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                      {svc.name}
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.accent }}>
+                      Rs. {svc.customerPrice.toLocaleString("en-IN")}
+                    </Text>
+                  </AnimatedPressable>
+                ))}
+              </View>
+              {services.length > 6 ? (
+                <AnimatedPressable
+                  onPress={() => onGoCustom()}
+                  style={[
+                    styles.cardActionBtn,
+                    {
+                      backgroundColor: tokens.secondary,
+                      borderColor: tokens.border,
+                      borderWidth: 1,
+                      borderRadius: tokens.radius,
+                      height: 40,
+                    },
+                  ]}
+                >
+                  <Scissors size={14} color={tokens.foreground} />
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                    Browse All {services.length} Stitching Services
                   </Text>
-                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                    {svc.name}
-                  </Text>
-                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>
-                    Rs. {svc.customerPrice.toLocaleString("en-IN")}
-                  </Text>
+                  <ArrowRight size={14} color={tokens.mutedForeground} />
                 </AnimatedPressable>
-              ))}
-            </ScrollView>
+              ) : null}
+            </View>
           ) : (
             <Pressable
               onPress={() => onGoCustom()}
@@ -733,15 +761,14 @@ const styles = StyleSheet.create({
     gap: 14,
     paddingRight: 8,
   },
-  servicePillCard: {
-    width: 170,
+  serviceGridCard: {
     borderWidth: 1,
     padding: 10,
     gap: 5,
   },
   serviceThumbBox: {
     width: "100%",
-    height: 150,
+    height: 132,
     overflow: "hidden",
     alignItems: "center",
     justifyContent: "center",

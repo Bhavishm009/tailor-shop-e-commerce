@@ -39,17 +39,21 @@ export type FabricOptionItem = {
 
 export type AddressItem = {
   id: string
+  label?: string | null
   street: string
   city: string
   state: string
   postalCode: string
   country: string
+  latitude?: number | null
+  longitude?: number | null
   isDefault: boolean
 }
 
 export type MeasurementItem = {
   id: string
   name: string
+  isVerified?: boolean
   measurementType?: string | null
   chest?: number | null
   waist?: number | null
@@ -74,6 +78,10 @@ export type CustomOrderItem = {
   stitchingService: string
   clothType: string
   clothSource: string
+  clothName?: string | null
+  fabricImage?: string | null
+  completedImage?: string | null
+  cutterName?: string | null
   status: string
   price: number
   createdAt: string

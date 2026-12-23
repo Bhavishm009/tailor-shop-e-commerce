@@ -45,16 +45,8 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
 
-    const conversation = await db.orderConversation.upsert({
+    let conversation = await db.orderConversation.findUnique({
       where: { stitchingOrderId: order.id },
-      create: {
-        stitchingOrderId: order.id,
-        customerId: order.customerId,
-        tailorId: order.assignment?.tailorId || null,
-      },
-      update: {
-        tailorId: order.assignment?.tailorId || null,
-      },
       include: {
         messages: {
           orderBy: { createdAt: "asc" },
@@ -67,6 +59,60 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
         },
       },
     })
+
+    if (!conversation) {
+      try {
+        conversation = await db.orderConversation.create({
+          data: {
+            stitchingOrderId: order.id,
+            customerId: order.customerId,
+            tailorId: order.assignment?.tailorId || null,
+          },
+          include: {
+            messages: {
+              orderBy: { createdAt: "asc" },
+              take: 200,
+              include: {
+                sender: {
+                  select: { id: true, name: true, role: true },
+                },
+              },
+            },
+          },
+        })
+      } catch {
+        conversation = await db.orderConversation.findUniqueOrThrow({
+          where: { stitchingOrderId: order.id },
+          include: {
+            messages: {
+              orderBy: { createdAt: "asc" },
+              take: 200,
+              include: {
+                sender: {
+                  select: { id: true, name: true, role: true },
+                },
+              },
+            },
+          },
+        })
+      }
+    } else if ((order.assignment?.tailorId || null) !== conversation.tailorId) {
+      conversation = await db.orderConversation.update({
+        where: { id: conversation.id },
+        data: { tailorId: order.assignment?.tailorId || null },
+        include: {
+          messages: {
+            orderBy: { createdAt: "asc" },
+            take: 200,
+            include: {
+              sender: {
+                select: { id: true, name: true, role: true },
+              },
+            },
+          },
+        },
+      })
+    }
 
     const complaints = await db.returnComplaint.findMany({
       where: { stitchingOrderId: order.id },

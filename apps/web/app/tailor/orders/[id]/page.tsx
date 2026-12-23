@@ -18,6 +18,7 @@ import { formatDisplayDate, formatDisplayDateTime } from "@/lib/date-format"
 type TailorOrderDetail = {
   id: string
   orderCode: string
+  staffRole?: "TAILOR" | "CUTTER"
   customer: {
     id: string
     name: string
@@ -26,10 +27,13 @@ type TailorOrderDetail = {
   clothType: string
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
-  clothPrice?: number
-  stitchingPrice?: number
-  totalPrice?: number
+  payoutRate?: number
+  payoutAmount?: number
+  payoutStatus?: "PENDING" | "APPROVED" | "PAID"
   status: "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED" | "PENDING"
+  cutAt?: string | null
+  receivedBackAt?: string | null
+  cutterName?: string | null
   notes?: string | null
   fabricImage?: string | null
   completedImage?: string | null
@@ -276,22 +280,29 @@ export default function TailorOrderDetailPage() {
         </Card>
 
         <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">Work Notes</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-            <p><span className="text-muted-foreground">Stitching:</span> Rs. {(order.stitchingPrice ?? order.totalPrice ?? 0).toFixed(2)}</p>
-            <p><span className="text-muted-foreground">Cloth:</span> Rs. {(order.clothPrice ?? 0).toFixed(2)}</p>
-            <p><span className="text-muted-foreground">Total:</span> Rs. {(order.totalPrice ?? ((order.stitchingPrice ?? 0) + (order.clothPrice ?? 0))).toFixed(2)}</p>
+          <h2 className="text-lg font-semibold">Craft Payout &amp; Fabric Reference</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            <p>
+              <span className="text-muted-foreground">Your Craft Payout:</span>{" "}
+              <strong className="text-foreground">Rs. {(order.payoutAmount ?? order.payoutRate ?? 0).toFixed(2)}</strong>
+            </p>
+            <p>
+              <span className="text-muted-foreground">Payout Status:</span>{" "}
+              <Badge variant="outline">{order.payoutStatus || "PENDING"}</Badge>
+            </p>
           </div>
           {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
-          <div className="flex gap-3 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             {order.fabricImage ? (
-              <a className="text-sm underline text-primary" href={order.fabricImage} target="_blank" rel="noreferrer">
-                View Fabric Image
+              <a className="space-y-1.5 rounded-lg border p-2 hover:border-accent" href={order.fabricImage} target="_blank" rel="noreferrer">
+                <p className="text-xs font-medium text-muted-foreground">Fabric Photo</p>
+                <img src={order.fabricImage} alt="Fabric reference" className="h-32 w-full rounded object-cover" />
               </a>
             ) : null}
             {order.completedImage ? (
-              <a className="text-sm underline text-primary" href={order.completedImage} target="_blank" rel="noreferrer">
-                View Completed Image
+              <a className="space-y-1.5 rounded-lg border p-2 hover:border-accent" href={order.completedImage} target="_blank" rel="noreferrer">
+                <p className="text-xs font-medium text-muted-foreground">Completed Garment</p>
+                <img src={order.completedImage} alt="Completed garment" className="h-32 w-full rounded object-cover" />
               </a>
             ) : null}
           </div>

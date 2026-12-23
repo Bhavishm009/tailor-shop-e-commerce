@@ -1,5 +1,6 @@
 import { config } from "dotenv"
-config({ path: process.env.SEED_ENV_FILE || ".env.local", override: true })
+import { randomBytes } from "node:crypto"
+config({ path: ".env.local", override: true })
 config()
 import {
   BlogPost,
@@ -19,18 +20,33 @@ import { CLOTH_OPTIONS } from "@/lib/cloth-options"
 import { ensureDefaultPermissions } from "@/lib/permissions"
 import seedMedia from "@/lib/seed-media-urls.json"
 
+function assertLocalSeedOnly() {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("Seeding is disabled in production (NODE_ENV=production).")
+  }
+  const dbUrl = process.env.DATABASE_URL || ""
+  if (!dbUrl) {
+    throw new Error("DATABASE_URL is missing in apps/web/.env.local.")
+  }
+  let host = ""
+  try {
+    host = new URL(dbUrl).hostname.toLowerCase()
+  } catch {
+    host = ""
+  }
+  if (!["localhost", "127.0.0.1", "::1"].includes(host)) {
+    throw new Error(`Refusing to seed non-local database host "${host}". Production seeding is strictly disabled.`)
+  }
+}
+
+function generateLocalSeedPassword() {
+  return process.env.LOCAL_DEV_SEED_PASSWORD?.trim() || `Local#${randomBytes(6).toString("hex")}`
+}
+
 type MasterRecord = {
   id: string
   name: string
   slug: string
-}
-
-const ROLE_PASSWORDS = {
-  ADMIN: "Admin@123",
-  ACCOUNTANT: "Accountant@123",
-  CUSTOMER_CARE: "Care@123",
-  TAILOR: "Tailor@123",
-  CUSTOMER: "Customer@123",
 }
 
 function slugify(value: string) {
@@ -252,21 +268,16 @@ async function seedMasters() {
   return { categories, subcategories, clothTypes, materials, sizes, colors }
 }
 
-async function seedUsers() {
-  const adminHash = await hashPassword(ROLE_PASSWORDS.ADMIN)
-  const accountantHash = await hashPassword(ROLE_PASSWORDS.ACCOUNTANT)
-  const careHash = await hashPassword(ROLE_PASSWORDS.CUSTOMER_CARE)
-  const tailorHash = await hashPassword(ROLE_PASSWORDS.TAILOR)
-  const customerHash = await hashPassword(ROLE_PASSWORDS.CUSTOMER)
-
-  const ownerPassHash = await hashPassword("12345678")
+async function seedUsers(localPassword: string) {
+  const localHash = await hashPassword(localPassword)
 
   const admin = await db.user.create({
     data: {
-      email: "admin@tailorhub.com",
-      name: "Main Admin",
-      password: adminHash,
+      email: "admin@local.tailorhub.test",
+      name: "Local Admin",
+      password: localHash,
       role: UserRole.ADMIN,
+      roles: [UserRole.ADMIN],
       phone: "+919100000001",
       dateOfBirth: new Date("1990-01-15"),
       notifyPush: true,
@@ -276,34 +287,20 @@ async function seedUsers() {
   await db.user.createMany({
     data: [
       {
-        email: "bhavishm009@gmail.com",
-        name: "Bhavish Admin",
-        password: ownerPassHash,
-        role: UserRole.ADMIN,
-        phone: "+919970538195",
-        notifyPush: true,
-      },
-      {
-        email: "vptailors642@gmail.com",
-        name: "VP Tailors Admin",
-        password: ownerPassHash,
-        role: UserRole.ADMIN,
-        phone: "+919970538196",
-        notifyPush: true,
-      },
-      {
-        email: "cutter1@tailorhub.com",
-        name: "Ramesh Master Cutter",
-        password: tailorHash,
+        email: "cutter1@local.tailorhub.test",
+        name: "Local Master Cutter",
+        password: localHash,
         role: UserRole.CUTTER,
+        roles: [UserRole.CUTTER],
         phone: "+919200000099",
         notifyPush: true,
       },
       {
-        email: "manager@tailorhub.com",
-        name: "Vikram Studio Manager",
-        password: adminHash,
+        email: "manager@local.tailorhub.test",
+        name: "Local Studio Manager",
+        password: localHash,
         role: UserRole.MANAGER,
+        roles: [UserRole.MANAGER],
         phone: "+919100000002",
         notifyPush: true,
       },
@@ -313,10 +310,11 @@ async function seedUsers() {
 
   const accountant = await db.user.create({
     data: {
-      email: "accountant@tailorhub.com",
-      name: "Rohan Finance Lead",
-      password: accountantHash,
+      email: "accountant@local.tailorhub.test",
+      name: "Local Finance Lead",
+      password: localHash,
       role: UserRole.ACCOUNTANT,
+      roles: [UserRole.ACCOUNTANT],
       phone: "+919140000001",
       dateOfBirth: new Date("1992-04-11"),
       notifyPush: true,
@@ -325,10 +323,11 @@ async function seedUsers() {
 
   const customerCare = await db.user.create({
     data: {
-      email: "care@tailorhub.com",
-      name: "Priya Care Desk",
-      password: careHash,
+      email: "care@local.tailorhub.test",
+      name: "Local Care Desk",
+      password: localHash,
       role: UserRole.CUSTOMER_CARE,
+      roles: [UserRole.CUSTOMER_CARE],
       phone: "+919150000001",
       dateOfBirth: new Date("1993-08-22"),
       notifyPush: true,
@@ -339,10 +338,11 @@ async function seedUsers() {
   for (let i = 1; i <= 10; i += 1) {
     const tailor = await db.user.create({
       data: {
-        email: `tailor${i}@tailorhub.com`,
+        email: `tailor${i}@local.tailorhub.test`,
         name: `Tailor ${i}`,
-        password: tailorHash,
+        password: localHash,
         role: UserRole.TAILOR,
+        roles: [UserRole.TAILOR],
         phone: `+9192000000${String(i).padStart(2, "0")}`,
         dateOfBirth: new Date(1988, i % 12, Math.max(1, i)),
         notifyPush: true,
@@ -368,10 +368,11 @@ async function seedUsers() {
   for (let i = 1; i <= 12; i += 1) {
     const customer = await db.user.create({
       data: {
-        email: `customer${i}@example.com`,
+        email: `customer${i}@local.tailorhub.test`,
         name: `Customer ${i}`,
-        password: customerHash,
+        password: localHash,
         role: UserRole.CUSTOMER,
+        roles: [UserRole.CUSTOMER],
         phone: `+9193000000${String(i).padStart(2, "0")}`,
         dateOfBirth: new Date(1995, i % 12, Math.max(1, i + 5)),
         notifyPush: i % 2 === 0,
@@ -799,17 +800,19 @@ async function seedNotificationsAndPush(users: Awaited<ReturnType<typeof seedUse
 }
 
 async function main() {
-  console.log("Starting database seed...")
+  assertLocalSeedOnly()
+  const localPassword = generateLocalSeedPassword()
+  console.log("Starting local-only database seed...")
 
   try {
     await clearDatabase()
-    console.log("Cleared existing data")
+    console.log("Cleared existing local data")
 
     const masters = await seedMasters()
     console.log("Seeded product masters (10+ each type)")
 
-    const users = await seedUsers()
-    console.log("Seeded users (admin, accountant, customer care, 10 tailors, 12 customers)")
+    const users = await seedUsers(localPassword)
+    console.log("Seeded local dev users")
 
     await ensureDefaultPermissions("GLOBAL")
 
@@ -865,18 +868,8 @@ async function main() {
     await seedNotificationsAndPush(users)
     console.log("Seeded notifications and push subscriptions")
 
-    console.log("\nDefault login accounts:")
-    console.log(`- ADMIN (Owner): bhavishm009@gmail.com / 12345678`)
-    console.log(`- ADMIN (Owner): vptailors642@gmail.com / 12345678`)
-    console.log(`- ADMIN:         admin@tailorhub.com / ${ROLE_PASSWORDS.ADMIN}`)
-    console.log(`- MANAGER:       manager@tailorhub.com / ${ROLE_PASSWORDS.ADMIN}`)
-    console.log(`- ACCOUNTANT:    accountant@tailorhub.com / ${ROLE_PASSWORDS.ACCOUNTANT}`)
-    console.log(`- CUSTOMER_CARE: care@tailorhub.com / ${ROLE_PASSWORDS.CUSTOMER_CARE}`)
-    console.log(`- CUTTER:        cutter1@tailorhub.com / ${ROLE_PASSWORDS.TAILOR}`)
-    console.log(`- TAILOR:        tailor1@tailorhub.com / ${ROLE_PASSWORDS.TAILOR}`)
-    console.log(`- CUSTOMER:      customer1@example.com / ${ROLE_PASSWORDS.CUSTOMER}`)
-
-    console.log("\nDatabase seeded successfully.")
+    console.log("\nLocal-only dev login password (not stored in code):", localPassword)
+    console.log("Database seeded locally.")
   } catch (error) {
     console.error("Seeding error:", error)
     throw error

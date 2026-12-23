@@ -29,7 +29,7 @@ import { useCustomerData } from "../context/CustomerDataContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
 import { useGuestDrafts } from "../context/GuestDraftContext"
 import { CustomerHeader } from "../components/CustomerHeader"
-import { ContactPickerButton } from "../components/ContactPickerButton"
+import { ProductImage } from "../components/ProductImage"
 import { AddressMapPickerModal } from "../components/AddressMapPickerModal"
 import { LoginScreen } from "./LoginScreen"
 import { SignupScreen } from "./SignupScreen"
@@ -90,6 +90,8 @@ export function CustomerAccountScreen({
   const [city, setCity] = useState("")
   const [stateName, setStateName] = useState("")
   const [postalCode, setPostalCode] = useState("")
+  const [addressLatitude, setAddressLatitude] = useState<number | null>(null)
+  const [addressLongitude, setAddressLongitude] = useState<number | null>(null)
 
   // Profile Edit
   const [editName, setEditName] = useState(user?.name || "")
@@ -199,6 +201,8 @@ export function CustomerAccountScreen({
         state: stateName.trim(),
         postalCode: postalCode.trim(),
         country: "India",
+        latitude: addressLatitude,
+        longitude: addressLongitude,
         isDefault: addresses.length === 0,
       }),
     })
@@ -209,6 +213,8 @@ export function CustomerAccountScreen({
       setCity("")
       setStateName("")
       setPostalCode("")
+      setAddressLatitude(null)
+      setAddressLongitude(null)
       setShowAddAddr(false)
     }
   }
@@ -344,6 +350,8 @@ export function CustomerAccountScreen({
             if (picked.city) setCity(picked.city)
             if (picked.state) setStateName(picked.state)
             if (picked.postalCode) setPostalCode(picked.postalCode)
+            setAddressLatitude(picked.lat)
+            setAddressLongitude(picked.lng)
           }}
         />
         {section === "orders" ? (
@@ -371,13 +379,38 @@ export function CustomerAccountScreen({
                         {order.stitchingService}
                       </Text>
                       <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Tailor: {order.assignment?.tailor?.name || "Awaiting assignment"}
+                        {[
+                          order.cutterName ? `Cutter: ${order.cutterName}` : null,
+                          `Tailor: ${order.assignment?.tailor?.name || "Awaiting assignment"}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" • ")}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.accent }}>
                       Rs. {order.price.toLocaleString("en-IN")}
                     </Text>
                   </View>
+                  {order.fabricImage || order.completedImage ? (
+                    <View style={{ flexDirection: "row", gap: 8, marginTop: 6 }}>
+                      {order.fabricImage ? (
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <View style={{ height: 78, borderRadius: Math.max(6, tokens.radius - 2), overflow: "hidden", borderWidth: 1, borderColor: tokens.border }}>
+                            <ProductImage image={order.fabricImage} iconSize={16} />
+                          </View>
+                          <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>Fabric Photo</Text>
+                        </View>
+                      ) : null}
+                      {order.completedImage ? (
+                        <View style={{ flex: 1, gap: 3 }}>
+                          <View style={{ height: 78, borderRadius: Math.max(6, tokens.radius - 2), overflow: "hidden", borderWidth: 1, borderColor: tokens.border }}>
+                            <ProductImage image={order.completedImage} iconSize={16} />
+                          </View>
+                          <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>Completed Garment</Text>
+                        </View>
+                      ) : null}
+                    </View>
+                  ) : null}
                   {renderStepper(order.status, true)}
                 </View>
               ))}
@@ -580,14 +613,6 @@ export function CustomerAccountScreen({
                 value={editPhone}
                 onChangeText={setEditPhone}
                 keyboardType="phone-pad"
-                rightElement={
-                  <ContactPickerButton
-                    onSelectContact={(picked) => {
-                      setEditPhone(picked.phone)
-                      if (!editName && picked.name) setEditName(picked.name)
-                    }}
-                  />
-                }
               />
               <Pressable onPress={() => void saveProfile()} style={[styles.primaryBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}>
                 <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Save Profile</Text>

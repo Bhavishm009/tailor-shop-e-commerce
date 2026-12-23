@@ -31,7 +31,7 @@ export async function GET() {
 
     const options = await db.fabricOption.findMany({
       where: { isActive: true },
-      orderBy: [{ clothType: "asc" }, { name: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { name: "asc" }],
     })
 
     return NextResponse.json(

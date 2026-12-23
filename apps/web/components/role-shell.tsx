@@ -5,7 +5,7 @@ import { useEffect, useMemo, useState } from "react"
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
 import { signOut } from "next-auth/react"
-import { ChevronRight, LogOut, Menu, Settings, Store, User, X } from "lucide-react"
+import { LogOut, Menu, Settings, Store, User, X } from "lucide-react"
 import { BrandMark } from "@/components/brand-logo"
 import { useSiteAppearance } from "@/components/providers"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
@@ -79,8 +79,8 @@ export function RoleShell({
 
   if (isLoading) {
     return (
-      <div className="flex h-dvh flex-col overflow-hidden bg-background">
-        <header className="shrink-0 border-b border-border/80 px-4 py-3">
+      <div className="min-h-dvh bg-background">
+        <header className="fixed top-0 right-0 left-0 z-30 border-b border-border/80 bg-background/90 px-4 py-3 backdrop-blur-xl">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <Skeleton className="h-8 w-8 rounded-lg" />
@@ -89,15 +89,15 @@ export function RoleShell({
             <Skeleton className="h-9 w-9 rounded-full" />
           </div>
         </header>
-        <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="hidden w-64 shrink-0 border-r border-border bg-sidebar p-4 md:block">
+        <div className="flex min-h-dvh pt-14">
+          <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 shrink-0 border-r border-border bg-sidebar p-4 md:block">
             <div className="space-y-2">
               {Array.from({ length: 6 }).map((_, i) => (
                 <Skeleton key={i} className="h-9 w-full rounded-lg" />
               ))}
             </div>
           </aside>
-          <main className="flex-1 p-6">
+          <main className="flex-1 p-6 md:pl-[calc(16rem+1.5rem)]">
             <Skeleton className="mb-4 h-8 w-56" />
             <div className="grid gap-4 sm:grid-cols-4">
               <Skeleton className="h-28 rounded-xl" />
@@ -143,10 +143,10 @@ export function RoleShell({
         )
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-background">
+    <div className="min-h-dvh bg-background">
       {isMobile && mobileOpen ? (
         <button
-          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs"
+          className="fixed inset-0 z-40 bg-black/50 backdrop-blur-xs print:hidden"
           onClick={() => setMobileOpen(false)}
           aria-label="Close navigation menu"
         />
@@ -159,8 +159,8 @@ export function RoleShell({
             ? `fixed inset-y-0 left-0 z-50 w-64 transform border-r border-sidebar-border bg-sidebar text-sidebar-foreground transition-transform duration-200 ${
                 mobileOpen ? "translate-x-0" : "-translate-x-full"
               }`
-            : `${desktopOpen ? "h-full w-60 border-r border-sidebar-border xl:w-64" : "w-0 overflow-hidden border-r-0 pointer-events-none"} shrink-0 bg-sidebar text-sidebar-foreground transition-all duration-200`
-        } flex flex-col overflow-hidden`}
+            : `fixed inset-y-0 left-0 z-40 hidden md:flex ${desktopOpen ? "w-60 border-r border-sidebar-border xl:w-64" : "w-0 border-r-0 pointer-events-none"} shrink-0 bg-sidebar text-sidebar-foreground transition-all duration-200`
+        } flex flex-col overflow-hidden print:hidden`}
       >
         {/* Brand & Portal Workspace Box */}
         <div className="shrink-0 space-y-3 p-4 pb-2">
@@ -273,8 +273,16 @@ export function RoleShell({
       </aside>
 
       {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="z-30 shrink-0 border-b border-border/80 bg-background/90 backdrop-blur-xl">
+      <div
+        className={`flex min-h-dvh min-w-0 flex-1 flex-col transition-[padding] duration-200 ${
+          !isMobile && desktopOpen ? "md:pl-60 xl:pl-64" : "pl-0"
+        } print:pl-0`}
+      >
+        <header
+          className={`fixed top-0 right-0 z-30 border-b border-border/80 bg-background/90 backdrop-blur-xl transition-[left] duration-200 ${
+            !isMobile && desktopOpen ? "left-0 md:left-60 xl:left-64" : "left-0"
+          } print:hidden`}
+        >
           <div className="flex h-14 items-center justify-between gap-3 px-3 sm:px-6">
             <div className="flex min-w-0 items-center gap-2.5">
               <Button
@@ -286,10 +294,8 @@ export function RoleShell({
               >
                 <Menu className="h-4 w-4" />
               </Button>
-              <div className="flex min-w-0 items-center gap-1.5 text-xs sm:text-sm">
-                <span className="hidden text-muted-foreground sm:inline">{portalTitle}</span>
-                <ChevronRight className="hidden h-3.5 w-3.5 text-muted-foreground sm:inline" />
-                <span className="truncate font-medium text-foreground">{activeNav?.label || "Overview"}</span>
+              <div className="flex min-w-0 items-center text-sm">
+                <span className="truncate font-semibold text-foreground">{activeNav?.label || "Dashboard"}</span>
               </div>
             </div>
 
@@ -349,7 +355,7 @@ export function RoleShell({
           </div>
         </header>
 
-        <main className="h-full min-h-0 min-w-0 flex-1 overflow-y-auto bg-background">
+        <main className="min-w-0 flex-1 bg-background pt-14 print:pt-0">
           {(() => {
             if (permsLoading || Object.keys(permissions).length === 0) return children
             const requiredMod = activeNav?.permissionModule

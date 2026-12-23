@@ -15,6 +15,13 @@ type ScannedOrder = {
   orderCode: string
   stitchingService: string
   clothType: string
+  clothSource?: string
+  clothName?: string | null
+  fabricImage?: string | null
+  completedImage?: string | null
+  cutterName?: string | null
+  cutAt?: string | null
+  receivedBackAt?: string | null
   status: "PENDING" | "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED"
   customer: { name: string }
   notes?: string | null
@@ -244,9 +251,26 @@ export default function TailorScanOrderPage() {
               <Badge className={statusStyles[order.status]}>{order.status}</Badge>
             </div>
             <p className="text-sm">Service: <span className="font-medium">{order.stitchingService}</span></p>
-            <p className="text-sm">Cloth: <span className="font-medium">{order.clothType}</span></p>
+            <p className="text-sm">Cloth: <span className="font-medium">{order.clothType}{order.clothName ? ` • ${order.clothName}` : ""}</span></p>
             <p className="text-sm">Customer: <span className="font-medium">{order.customer.name}</span></p>
             {order.notes ? <p className="text-sm text-muted-foreground">Notes: {order.notes}</p> : null}
+
+            {order.fabricImage || order.completedImage ? (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {order.fabricImage ? (
+                  <a href={order.fabricImage} target="_blank" rel="noreferrer" className="rounded-lg border bg-background p-2 space-y-1 hover:border-accent">
+                    <p className="text-xs font-medium text-muted-foreground">Fabric Photo</p>
+                    <img src={order.fabricImage} alt="Fabric photo" className="h-32 w-full rounded object-cover" />
+                  </a>
+                ) : null}
+                {order.completedImage ? (
+                  <a href={order.completedImage} target="_blank" rel="noreferrer" className="rounded-lg border bg-background p-2 space-y-1 hover:border-accent">
+                    <p className="text-xs font-medium text-muted-foreground">Completed Garment Photo</p>
+                    <img src={order.completedImage} alt="Completed garment" className="h-32 w-full rounded object-cover" />
+                  </a>
+                ) : null}
+              </div>
+            ) : null}
 
             {order.measurement ? (
               <div className="rounded-lg border bg-muted/30 p-3 space-y-2">

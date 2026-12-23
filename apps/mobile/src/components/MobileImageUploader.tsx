@@ -3,6 +3,7 @@ import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } fr
 import * as ImagePicker from "expo-image-picker"
 import { ImagePlus, Trash2 } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
+import { appendImageToFormData } from "../utils/formUpload"
 import { UnderlineInput } from "./UnderlineInput"
 
 export function MobileImageUploader({
@@ -42,11 +43,7 @@ export function MobileImageUploader({
       const form = new FormData()
       const fileName = asset.fileName || `mobile-${Date.now()}.jpg`
       const mimeType = asset.mimeType || "image/jpeg"
-      form.append("file", {
-        uri: asset.uri,
-        name: fileName,
-        type: mimeType,
-      } as unknown as Blob)
+      await appendImageToFormData(form, "file", asset.uri, fileName, mimeType)
       form.append("folder", folder)
 
       const res = await authFetch("/api/uploads/imagekit", {

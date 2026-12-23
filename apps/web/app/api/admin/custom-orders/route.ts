@@ -3,7 +3,9 @@ import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { resolveMeasurementType } from "@/lib/measurement-presets"
-import { buildCustomOrderWhatsAppLinks } from "@/lib/whatsapp"
+import { buildCustomOrderWhatsAppLinks, buildOrderWhatsAppLinks } from "@/lib/whatsapp"
+import { normalizeUserRoles } from "@/lib/role-routes"
+import { roleWhere } from "@/lib/role-queries"
 import type { ClothType } from "@prisma/client"
 
 const CLOTH_TYPES: ClothType[] = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"]
@@ -67,7 +69,13 @@ export async function GET() {
       clothPrice: order.clothPrice,
       stitchingPrice: order.stitchingPrice,
       totalAmount: order.price,
+      fabricImage: order.fabricImage ?? null,
+      completedImage: order.completedImage ?? null,
       status: order.status,
+      cutterId: order.cutterId ?? null,
+      cutterName: order.cutterName ?? null,
+      cutAt: order.cutAt ?? null,
+      receivedBackAt: order.receivedBackAt ?? null,
       assignedTailorId: order.assignment?.tailorId ?? null,
       assignedTailorName: order.assignment?.tailor.name ?? null,
       payoutAmount: order.assignment?.payoutAmount ?? null,
@@ -89,6 +97,8 @@ export async function POST(request: NextRequest) {
 
     const body = (await request.json()) as {
       customerId: string
+      cutterId?: string
+      tailorId?: string
       items?: ItemInput[]
       contactName?: string
       contactPhone?: string
@@ -97,6 +107,8 @@ export async function POST(request: NextRequest) {
       addressState?: string
       addressPostalCode?: string
       addressCountry?: string
+      addressLatitude?: number | null
+      addressLongitude?: number | null
     }
 
     if (!body.customerId) {
@@ -128,6 +140,13 @@ export async function POST(request: NextRequest) {
       orderBy: [{ isDefault: "desc" }, { createdAt: "desc" }],
     })
 
+    const rawLat = Number(body.addressLatitude)
+    const rawLng = Number(body.addressLongitude)
+    const providedLat =
+      body.addressLatitude !== null && body.addressLatitude !== undefined && Number.isFinite(rawLat) ? rawLat : null
+    const providedLng =
+      body.addressLongitude !== null && body.addressLongitude !== undefined && Number.isFinite(rawLng) ? rawLng : null
+
     const address =
       body.addressLine1 && body.addressCity && body.addressState && body.addressPostalCode && body.addressCountry
         ? {
@@ -136,6 +155,8 @@ export async function POST(request: NextRequest) {
             addressState: body.addressState,
             addressPostalCode: body.addressPostalCode,
             addressCountry: body.addressCountry,
+            addressLatitude: providedLat,
+            addressLongitude: providedLng,
           }
         : fallbackAddress
           ? {
@@ -144,8 +165,40 @@ export async function POST(request: NextRequest) {
               addressState: fallbackAddress.state,
               addressPostalCode: fallbackAddress.postalCode,
               addressCountry: fallbackAddress.country,
+              addressLatitude: fallbackAddress.latitude ?? null,
+              addressLongitude: fallbackAddress.longitude ?? null,
             }
           : null
+
+    const assignedCutter = body.cutterId
+      ? await db.user.findFirst({
+          where: {
+            id: body.cutterId,
+            ...roleWhere(["CUTTER", "TAILOR"]),
+          },
+          select: { id: true, name: true, phone: true },
+        })
+      : null
+
+    if (body.cutterId && !assignedCutter) {
+      return NextResponse.json({ error: "Selected cutter was not found." }, { status: 400 })
+    }
+
+    const assignedTailor = body.tailorId
+      ? await db.user.findFirst({
+          where: {
+            id: body.tailorId,
+            ...roleWhere(["TAILOR", "CUTTER"]),
+          },
+          include: {
+            tailorProfile: { select: { id: true } },
+          },
+        })
+      : null
+
+    if (body.tailorId && !assignedTailor) {
+      return NextResponse.json({ error: "Selected tailor was not found." }, { status: 400 })
+    }
 
     const createdOrders = []
 
@@ -222,10 +275,16 @@ export async function POST(request: NextRequest) {
         clothName = fabric.name
         clothPrice = fabric.sellRatePerMeter * meters
         clothSource = "FROM_US"
-        fabricImage = fabric.image || null
+        fabricImage = item.fabricImage || fabric.image || null
+        if (!fabricImage) {
+          return NextResponse.json({ error: `Please upload a fabric photo for ${fabric.name}.` }, { status: 400 })
+        }
       } else if (mode === "WITH_OWN_FABRIC") {
         if (!CLOTH_TYPES.includes(clothType)) {
           return NextResponse.json({ error: "Cloth type is required for own fabric items." }, { status: 400 })
+        }
+        if (!item.fabricImage) {
+          return NextResponse.json({ error: "Please upload customer cloth photo when bringing own fabric." }, { status: 400 })
         }
         clothSource = "OWN"
       } else {
@@ -235,6 +294,11 @@ export async function POST(request: NextRequest) {
       }
 
       const stitchingPrice = service.customerPrice
+      const tailorRoles = assignedTailor ? normalizeUserRoles(assignedTailor.role, assignedTailor.roles) : []
+      const craftPayoutRate =
+        tailorRoles.includes("CUTTER") && !tailorRoles.includes("TAILOR")
+          ? service.cutterRate || service.tailorRate
+          : service.tailorRate
 
       for (let index = 0; index < quantity; index += 1) {
         const order = await db.stitchingOrder.create({
@@ -249,6 +313,10 @@ export async function POST(request: NextRequest) {
             serviceKey: service.key,
             stitchingService: service.name,
             price: stitchingPrice + clothPrice,
+            status: assignedTailor || assignedCutter ? "ASSIGNED" : "PENDING",
+            cutterId: assignedCutter?.id || null,
+            cutterName: assignedCutter?.name || null,
+            cutAt: assignedCutter ? new Date() : null,
             notes: item.notes || null,
             fabricImage,
             contactName: body.contactName || customer.name,
@@ -258,6 +326,21 @@ export async function POST(request: NextRequest) {
             addressState: address?.addressState || null,
             addressPostalCode: address?.addressPostalCode || null,
             addressCountry: address?.addressCountry || null,
+            addressLatitude: address?.addressLatitude ?? null,
+            addressLongitude: address?.addressLongitude ?? null,
+            ...(assignedTailor
+              ? {
+                  assignment: {
+                    create: {
+                      tailorId: assignedTailor.id,
+                      tailorProfileId: assignedTailor.tailorProfile?.id,
+                      payoutRate: craftPayoutRate,
+                      payoutAmount: craftPayoutRate,
+                      payoutStatus: "PENDING",
+                    },
+                  },
+                }
+              : {}),
           },
         })
         createdOrders.push(order)
@@ -273,26 +356,73 @@ export async function POST(request: NextRequest) {
           type: "CUSTOM_ORDER_CREATED",
           link: "/customer/orders",
         }),
+        ...(assignedCutter
+          ? [
+              createOrderNotification({
+                userId: assignedCutter.id,
+                title: `${createdOrders.length} new cutting job(s) assigned`,
+                message: `Admin booked and assigned ${createdOrders.length} cutting item(s) for ${customer.name}.`,
+                type: "CUSTOM_ORDER_CUTTER_ASSIGNED",
+                link: "/tailor/orders",
+              }),
+            ]
+          : []),
+        ...(assignedTailor
+          ? [
+              createOrderNotification({
+                userId: assignedTailor.id,
+                title: `${createdOrders.length} new custom order(s) assigned`,
+                message: `Admin booked and assigned ${createdOrders.length} item(s) for ${customer.name}.`,
+                type: "CUSTOM_ORDER_ASSIGNED",
+                link: "/tailor/orders",
+              }),
+            ]
+          : []),
       ])
     } catch (notifyError) {
       console.error("[admin/custom-orders/create/notify]", notifyError)
     }
 
     const siteOrigin = new URL(request.url).origin
+    const orderCodes = createdOrders.map((o) => `ST-${o.id.slice(-6).toUpperCase()}`)
     const customerWa = buildCustomOrderWhatsAppLinks({
       toPhone: body.contactPhone || customer.phone,
       customerName: body.contactName || customer.name,
-      orderCodes: createdOrders.map((o) => `ST-${o.id.slice(-6).toUpperCase()}`),
+      orderCodes,
       services: Array.from(new Set(createdOrders.map((o) => o.stitchingService))),
       totalAmount: createdOrders.reduce((sum, o) => sum + o.price, 0),
       orderUrl: `${siteOrigin}/customer/orders`,
     })
+    const cutterWa =
+      assignedCutter && assignedCutter.phone
+        ? buildOrderWhatsAppLinks({
+            toPhone: assignedCutter.phone,
+            recipientName: assignedCutter.name,
+            title: `${createdOrders.length} Cutting Job(s) Assigned`,
+            message: `Orders: ${orderCodes.join(", ")} for ${customer.name} (${Array.from(new Set(createdOrders.map((o) => o.stitchingService))).join(", ")}).`,
+            orderUrl: `${siteOrigin}/tailor/orders`,
+          })
+        : null
+    const tailorWa =
+      assignedTailor && assignedTailor.phone
+        ? buildOrderWhatsAppLinks({
+            toPhone: assignedTailor.phone,
+            recipientName: assignedTailor.name,
+            title: `${createdOrders.length} Custom Order(s) Assigned`,
+            message: `Orders: ${orderCodes.join(", ")} for ${customer.name} (${Array.from(new Set(createdOrders.map((o) => o.stitchingService))).join(", ")}).`,
+            orderUrl: `${siteOrigin}/tailor/orders`,
+          })
+        : null
 
     return NextResponse.json({
       count: createdOrders.length,
       orderIds: createdOrders.map((item) => item.id),
       orders: createdOrders,
-      whatsappLinks: customerWa ? [customerWa] : [],
+      whatsappLinks: [
+        ...(customerWa ? [customerWa] : []),
+        ...(cutterWa ? [{ userId: assignedCutter?.id, name: assignedCutter?.name, role: "CUTTER", ...cutterWa }] : []),
+        ...(tailorWa ? [{ userId: assignedTailor?.id, name: assignedTailor?.name, role: "TAILOR", ...tailorWa }] : []),
+      ],
     }, { status: 201 })
   } catch (error) {
     console.error("[admin/custom-orders/create]", error)

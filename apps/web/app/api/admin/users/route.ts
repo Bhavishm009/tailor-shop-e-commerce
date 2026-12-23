@@ -55,6 +55,24 @@ export async function GET(request: Request) {
   }
 }
 
+type AddressPayload = {
+  label?: string
+  street?: string
+  city?: string
+  state?: string
+  postalCode?: string
+  country?: string
+  latitude?: number | null
+  longitude?: number | null
+  isDefault?: boolean
+}
+
+function asCoord(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null
+  const num = Number(value)
+  return Number.isFinite(num) ? num : null
+}
+
 export async function POST(request: Request) {
   try {
     const { session, response } = await requirePermission("users", "add")
@@ -67,13 +85,8 @@ export async function POST(request: Request) {
       role?: AppRole
       roles?: AppRole[]
       dateOfBirth?: string
-      address?: {
-        street?: string
-        city?: string
-        state?: string
-        postalCode?: string
-        country?: string
-      }
+      address?: AddressPayload
+      addresses?: AddressPayload[]
       measurement?: {
         name?: string
         serviceKey?: string
@@ -87,6 +100,19 @@ export async function POST(request: Request) {
         sleeveLength?: number | string
         garmentLength?: number | string
       }
+      measurements?: Array<{
+        name?: string
+        serviceKey?: string
+        measurementType?: string
+        measurementData?: Record<string, number | string | null>
+        notes?: string
+        chest?: number | string
+        waist?: number | string
+        hip?: number | string
+        shoulder?: number | string
+        sleeveLength?: number | string
+        garmentLength?: number | string
+      }>
     }
 
     const name = body.name?.trim() || ""
@@ -113,27 +139,59 @@ export async function POST(request: Request) {
       }
     }
 
-    const address = body.address || {}
-    const hasAnyAddressValue = [address.street, address.city, address.state, address.postalCode, address.country].some(
-      (value) => typeof value === "string" && value.trim().length > 0,
-    )
-    const hasCompleteAddress =
-      typeof address.street === "string" &&
-      typeof address.city === "string" &&
-      typeof address.state === "string" &&
-      typeof address.postalCode === "string" &&
-      typeof address.country === "string" &&
-      address.street.trim() &&
-      address.city.trim() &&
-      address.state.trim() &&
-      address.postalCode.trim() &&
-      address.country.trim()
+    const rawAddressList: AddressPayload[] = [
+      ...(Array.isArray(body.addresses) ? body.addresses : []),
+      ...(body.address ? [body.address] : []),
+    ]
+    const validAddresses: Array<{
+      label: string | null
+      street: string
+      city: string
+      state: string
+      postalCode: string
+      country: string
+      latitude: number | null
+      longitude: number | null
+      isDefault: boolean
+    }> = []
 
-    if (hasAnyAddressValue && !hasCompleteAddress) {
-      return NextResponse.json({ error: "Provide complete address or leave it empty." }, { status: 400 })
+    for (const addr of rawAddressList) {
+      const hasAny = [addr?.street, addr?.city, addr?.state, addr?.postalCode, addr?.country].some(
+        (v) => typeof v === "string" && v.trim().length > 0,
+      )
+      if (!hasAny) continue
+      const complete =
+        typeof addr.street === "string" &&
+        typeof addr.city === "string" &&
+        typeof addr.state === "string" &&
+        typeof addr.postalCode === "string" &&
+        typeof addr.country === "string" &&
+        addr.street.trim() &&
+        addr.city.trim() &&
+        addr.state.trim() &&
+        addr.postalCode.trim() &&
+        addr.country.trim()
+      if (!complete) {
+        return NextResponse.json({ error: "Provide complete address or leave it empty." }, { status: 400 })
+      }
+      if (!/^\d{6}$/.test(addr.postalCode!.trim())) {
+        return NextResponse.json({ error: "PIN code must be 6 digits" }, { status: 400 })
+      }
+      validAddresses.push({
+        label: addr.label?.trim() || null,
+        street: addr.street!.trim(),
+        city: addr.city!.trim(),
+        state: addr.state!.trim(),
+        postalCode: addr.postalCode!.trim(),
+        country: addr.country!.trim(),
+        latitude: asCoord(addr.latitude),
+        longitude: asCoord(addr.longitude),
+        isDefault: Boolean(addr.isDefault),
+      })
     }
-    if (hasCompleteAddress && !/^\d{6}$/.test(address.postalCode!.trim())) {
-      return NextResponse.json({ error: "PIN code must be 6 digits" }, { status: 400 })
+
+    if (validAddresses.length > 0 && !validAddresses.some((a) => a.isDefault)) {
+      validAddresses[0].isDefault = true
     }
 
     const existing = await db.user.findUnique({ where: { email } })
@@ -149,6 +207,7 @@ export async function POST(request: Request) {
         return Number.isFinite(parsed) ? parsed : undefined
       }
       let createdMeasurementId: string | null = null
+      const createdMeasurementIds: string[] = []
 
       const createdUser = await tx.user.create({
         data: {
@@ -183,47 +242,64 @@ export async function POST(request: Request) {
         })
       }
 
-      if (hasCompleteAddress) {
-        await tx.address.create({
-          data: {
-            userId: createdUser.id,
-            street: address.street!.trim(),
-            city: address.city!.trim(),
-            state: address.state!.trim(),
-            postalCode: address.postalCode!.trim(),
-            country: address.country!.trim(),
-            isDefault: true,
-          },
-        })
+      if (validAddresses.length > 0) {
+        let defaultAssigned = false
+        for (const addr of validAddresses) {
+          const isDef = addr.isDefault && !defaultAssigned
+          if (isDef) defaultAssigned = true
+          await tx.address.create({
+            data: {
+              userId: createdUser.id,
+              label: addr.label,
+              street: addr.street,
+              city: addr.city,
+              state: addr.state,
+              postalCode: addr.postalCode,
+              country: addr.country,
+              latitude: addr.latitude,
+              longitude: addr.longitude,
+              isDefault: isDef,
+            },
+          })
+        }
       }
 
-      if ((roles.includes("CUSTOMER") || createdUser.role === "CUSTOMER") && body.measurement?.name?.trim()) {
-        const measurementData = body.measurement.measurementData || {}
-        const measurement = await tx.measurement.create({
-          data: {
-            userId: createdUser.id,
-            name: body.measurement.name.trim(),
-            notes: body.measurement.notes?.trim() || "Added and verified by admin",
-            isVerified: true,
-            source: "ADMIN",
-            verifiedByAdminId: session.user.id,
-            verifiedAt: new Date(),
-            measurementType: body.measurement.measurementType || null,
-            measurementData,
-            chest: asNumber(body.measurement.chest ?? measurementData.chest),
-            waist: asNumber(body.measurement.waist ?? measurementData.waist),
-            hip: asNumber(body.measurement.hip ?? measurementData.hip),
-            shoulder: asNumber(body.measurement.shoulder ?? measurementData.shoulder),
-            sleeveLength: asNumber(body.measurement.sleeveLength ?? measurementData.sleeveLength),
-            garmentLength: asNumber(body.measurement.garmentLength ?? measurementData.garmentLength),
-          },
-        })
-        createdMeasurementId = measurement.id
+      const incomingMeasurements = [
+        ...(Array.isArray(body.measurements) ? body.measurements : []),
+        ...(body.measurement ? [body.measurement] : []),
+      ].filter((m) => Boolean(m?.name?.trim()))
+
+      if ((roles.includes("CUSTOMER") || createdUser.role === "CUSTOMER") && incomingMeasurements.length > 0) {
+        for (const itemMeas of incomingMeasurements) {
+          const measurementData = itemMeas.measurementData || {}
+          const measurement = await tx.measurement.create({
+            data: {
+              userId: createdUser.id,
+              name: itemMeas.name!.trim(),
+              notes: itemMeas.notes?.trim() || "Added and verified by admin",
+              isVerified: true,
+              source: "ADMIN",
+              verifiedByAdminId: session.user.id,
+              verifiedAt: new Date(),
+              measurementType: itemMeas.measurementType || null,
+              measurementData,
+              chest: asNumber(itemMeas.chest ?? measurementData.chest),
+              waist: asNumber(itemMeas.waist ?? measurementData.waist),
+              hip: asNumber(itemMeas.hip ?? measurementData.hip),
+              shoulder: asNumber(itemMeas.shoulder ?? measurementData.shoulder),
+              sleeveLength: asNumber(itemMeas.sleeveLength ?? measurementData.sleeveLength),
+              garmentLength: asNumber(itemMeas.garmentLength ?? measurementData.garmentLength),
+            },
+          })
+          createdMeasurementIds.push(measurement.id)
+        }
+        createdMeasurementId = createdMeasurementIds[0] ?? null
       }
 
       return {
         ...createdUser,
         createdMeasurementId,
+        createdMeasurementIds,
       }
     })
 

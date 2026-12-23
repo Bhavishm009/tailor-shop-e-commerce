@@ -28,7 +28,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (response) return response
 
     const { id } = await params
-    const body = (await request.json()) as { tailorId?: string }
+    const body = (await request.json().catch(() => ({}))) as {
+      tailorId?: string
+      cutterId?: string
+      assignMode?: "TAILOR" | "CUTTER" | "AUTO"
+    }
 
     const order = await db.stitchingOrder.findUnique({
       where: { id },
@@ -36,6 +40,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         customer: {
           select: { id: true, name: true },
         },
+        assignment: true,
       },
     })
 
@@ -43,8 +48,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Custom order not found" }, { status: 404 })
     }
 
-    if (order.status !== "PENDING") {
-      return NextResponse.json({ error: "Only pending custom orders can be assigned" }, { status: 400 })
+    if (order.status === "CANCELLED" || order.status === "DELIVERED") {
+      return NextResponse.json({ error: "Completed or cancelled orders cannot be reassigned." }, { status: 400 })
     }
 
     const service = await db.stitchingService.findFirst({
@@ -56,12 +61,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Invalid service configuration" }, { status: 400 })
     }
 
-    let selectedTailorId = body.tailorId
+    let selectedCutterId = body.cutterId?.trim() || ""
+    let selectedTailorId = body.tailorId?.trim() || ""
 
-    if (!selectedTailorId) {
+    // Legacy / auto-assign path when neither cutterId nor tailorId is explicitly provided
+    if (!selectedCutterId && !selectedTailorId && body.assignMode !== "CUTTER") {
       const eligibleTailors = await db.user.findMany({
         where: {
-          ...roleWhere(["TAILOR", "CUTTER"]),
+          ...roleWhere(["TAILOR"]),
           tailorProfile: {
             is: {
               isActive: true,
@@ -73,9 +80,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           assignments: {
             include: {
               stitchingOrder: {
-                select: {
-                  status: true,
-                },
+                select: { status: true },
               },
             },
           },
@@ -87,7 +92,6 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       )
 
       const sourceTailors = matchedTailors.length > 0 ? matchedTailors : eligibleTailors
-
       const ranked = sourceTailors
         .map((tailor) => {
           const activeLoad = tailor.assignments.filter(
@@ -95,84 +99,159 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
               assignment.stitchingOrder.status === "ASSIGNED" ||
               assignment.stitchingOrder.status === "STITCHING",
           ).length
-          return {
-            tailorId: tailor.id,
-            activeLoad,
-          }
+          return { tailorId: tailor.id, activeLoad }
         })
         .sort((a, b) => a.activeLoad - b.activeLoad)
 
-      selectedTailorId = ranked[0]?.tailorId
+      selectedTailorId = ranked[0]?.tailorId || ""
+      if (!selectedTailorId) {
+        return NextResponse.json({ error: "No active tailor available for this service" }, { status: 400 })
+      }
     }
 
-    if (!selectedTailorId) {
-      return NextResponse.json({ error: "No active tailor available for this service" }, { status: 400 })
+    const assignedCutter = selectedCutterId
+      ? await db.user.findUnique({
+          where: { id: selectedCutterId },
+          include: { tailorProfile: true },
+        })
+      : null
+
+    if (selectedCutterId) {
+      const cutterRoles = assignedCutter ? normalizeUserRoles(assignedCutter.role, assignedCutter.roles) : []
+      if (!assignedCutter || (!cutterRoles.includes("CUTTER") && !cutterRoles.includes("TAILOR"))) {
+        return NextResponse.json({ error: "Selected cutter was not found" }, { status: 404 })
+      }
     }
 
-    const tailor = await db.user.findUnique({
-      where: { id: selectedTailorId },
-      include: { tailorProfile: true },
-    })
+    const assignedTailor = selectedTailorId
+      ? await db.user.findUnique({
+          where: { id: selectedTailorId },
+          include: { tailorProfile: true },
+        })
+      : null
 
-    const tailorRoles = tailor ? normalizeUserRoles(tailor.role, tailor.roles) : []
-    const isTailor = tailorRoles.includes("TAILOR")
-    const isCutter = tailorRoles.includes("CUTTER")
-    if (!tailor || (!isTailor && !isCutter)) {
-      return NextResponse.json({ error: "Tailor or Cutter not found" }, { status: 404 })
+    if (selectedTailorId) {
+      const tailorRoles = assignedTailor ? normalizeUserRoles(assignedTailor.role, assignedTailor.roles) : []
+      if (!assignedTailor || (!tailorRoles.includes("TAILOR") && !tailorRoles.includes("CUTTER"))) {
+        return NextResponse.json({ error: "Selected tailor was not found" }, { status: 404 })
+      }
     }
 
-    const effectiveCraftRole = isCutter && !isTailor ? "CUTTER" : "TAILOR"
-    const payoutRate = effectiveCraftRole === "CUTTER" ? (service.cutterRate || service.tailorRate) : service.tailorRate
+    if (assignedTailor && !assignedCutter && normalizeUserRoles(assignedTailor.role, assignedTailor.roles).every((r) => r !== "TAILOR") && body.assignMode !== "TAILOR") {
+      // Respect cutter-only role if someone assigned a cutter without specifying assignMode
+      const updatedOrder = await db.stitchingOrder.update({
+        where: { id: order.id },
+        data: {
+          cutterId: assignedTailor.id,
+          cutterName: assignedTailor.name,
+          cutAt: order.cutAt || new Date(),
+          status: order.status === "PENDING" ? "ASSIGNED" : order.status,
+        },
+      })
+      const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
+      const siteUrl = new URL(request.url).origin
+      const notifyResult = await notifyOrderLifecycle({
+        type: "CUSTOM_ORDER_CUTTER_ASSIGNED",
+        title: `Order ${orderCode} assigned to Cutter`,
+        message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} has been assigned to Cutter ${assignedTailor.name}.`,
+        targetUserIds: [assignedTailor.id, order.customerId],
+        includeStaff: true,
+        link: "/tailor/orders",
+        siteUrl,
+      })
+      return NextResponse.json({ updatedOrder, whatsappLinks: notifyResult.whatsappLinks })
+    }
 
+    const tailorPayoutRate = service.tailorRate
     const updated = await db.$transaction(async (tx) => {
+      const nextStatus =
+        order.status === "PENDING" && (assignedCutter || assignedTailor)
+          ? "ASSIGNED"
+          : order.status
+
       const updatedOrder = await tx.stitchingOrder.update({
         where: { id: order.id },
-        data: { status: "ASSIGNED" },
+        data: {
+          status: nextStatus,
+          ...(assignedCutter
+            ? {
+                cutterId: assignedCutter.id,
+                cutterName: assignedCutter.name,
+                cutAt: order.cutAt || new Date(),
+                receivedBackAt: order.cutterId === assignedCutter.id ? order.receivedBackAt : null,
+              }
+            : {}),
+        },
       })
 
-      const assignment = await tx.assignment.upsert({
-        where: { stitchingOrderId: order.id },
-        create: {
-          stitchingOrderId: order.id,
-          tailorId: tailor.id,
-          tailorProfileId: tailor.tailorProfile?.id,
-          payoutRate,
-          payoutAmount: payoutRate,
-          payoutStatus: "PENDING",
-        },
-        update: {
-          tailorId: tailor.id,
-          tailorProfileId: tailor.tailorProfile?.id,
-          payoutRate,
-          payoutAmount: payoutRate,
-          payoutStatus: "PENDING",
-          paidAt: null,
-          assignedAt: new Date(),
-          completedAt: null,
-        },
-      })
+      let assignment = order.assignment
+      if (assignedTailor) {
+        assignment = await tx.assignment.upsert({
+          where: { stitchingOrderId: order.id },
+          create: {
+            stitchingOrderId: order.id,
+            tailorId: assignedTailor.id,
+            tailorProfileId: assignedTailor.tailorProfile?.id,
+            payoutRate: tailorPayoutRate,
+            payoutAmount: tailorPayoutRate,
+            payoutStatus: "PENDING",
+          },
+          update: {
+            tailorId: assignedTailor.id,
+            tailorProfileId: assignedTailor.tailorProfile?.id,
+            payoutRate: tailorPayoutRate,
+            payoutAmount: tailorPayoutRate,
+            payoutStatus: "PENDING",
+            paidAt: null,
+            assignedAt: new Date(),
+            completedAt: null,
+          },
+        })
+      }
 
       return { updatedOrder, assignment }
     })
 
     const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
     const siteUrl = new URL(request.url).origin
-    const notifyResult = await notifyOrderLifecycle({
-      type: "CUSTOM_ORDER_ASSIGNED",
-      title: `Order ${orderCode} assigned to ${effectiveCraftRole === "CUTTER" ? "Cutter" : "Tailor"}`,
-      message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} has been assigned to ${tailor.name}.`,
-      targetUserIds: [tailor.id, order.customerId],
-      includeStaff: true,
-      link: "/tailor/orders",
-      siteUrl,
-    })
+    const allWhatsappLinks: Awaited<ReturnType<typeof notifyOrderLifecycle>>["whatsappLinks"] = []
+
+    if (assignedCutter) {
+      const notifyCutter = await notifyOrderLifecycle({
+        type: "CUSTOM_ORDER_CUTTER_ASSIGNED",
+        title: `Order ${orderCode} assigned to Cutter`,
+        message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} assigned to Cutter ${assignedCutter.name}.`,
+        targetUserIds: [assignedCutter.id, order.customerId],
+        includeStaff: true,
+        link: "/tailor/orders",
+        siteUrl,
+      })
+      allWhatsappLinks.push(...notifyCutter.whatsappLinks)
+    }
+
+    if (assignedTailor) {
+      const notifyTailor = await notifyOrderLifecycle({
+        type: "CUSTOM_ORDER_ASSIGNED",
+        title: `Order ${orderCode} assigned to Tailor`,
+        message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} assigned to Tailor ${assignedTailor.name}.`,
+        targetUserIds: [assignedTailor.id, order.customerId],
+        includeStaff: true,
+        link: "/tailor/orders",
+        siteUrl,
+      })
+      for (const link of notifyTailor.whatsappLinks) {
+        if (!allWhatsappLinks.some((x) => x.userId === link.userId && x.role === link.role)) {
+          allWhatsappLinks.push(link)
+        }
+      }
+    }
 
     return NextResponse.json({
       ...updated,
-      whatsappLinks: notifyResult.whatsappLinks,
+      whatsappLinks: allWhatsappLinks,
     })
   } catch (error) {
     console.error("[admin/custom-orders/assign]", error)
-    return NextResponse.json({ error: "Failed to assign tailor" }, { status: 500 })
+    return NextResponse.json({ error: "Failed to assign workshop staff" }, { status: 500 })
   }
 }

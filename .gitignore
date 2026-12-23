@@ -32,6 +32,10 @@ yarn-error.log*
 apps/web/.env*
 apps/mobile/.env*
 
+# local-only login credentials (never commit or push)
+LOCAL_CREDENTIALS.md
+LOCAL_*.md
+
 # vercel & cloudflare
 .vercel
 apps/web/.vercel

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DatePicker } from "@/components/ui/date-picker"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FeedbackToasts } from "@/components/admin/feedback-toasts"
 import { ResponsiveFilterModal } from "@/components/ui/responsive-filter-modal"
 import {
@@ -44,6 +45,9 @@ type DashboardData = {
   summary: {
     activeTailors: number
     pendingTailorPayout: number
+    cutterPendingPayout?: number
+    tailorOnlyPendingPayout?: number
+    paidStaffPayout?: number
     activeProducts: number
     publishedBlogs: number
     approvedReviews: number
@@ -53,6 +57,8 @@ type DashboardData = {
     orderStatusData: Array<{ name: string; value: number; fill: string }>
     fabricStockByFabric: Array<{ fabricId: string; fabricName: string; clothType: string; stockMeters: number; inventoryValue: number }>
     fabricRateByType: Array<{ fabricName: string; clothType: string; avgBuyRate: number; avgSellRate: number; marginPercent: number }>
+    workshopPipeline?: Array<{ stage: string; count: number; fill: string }>
+    payoutBreakdown?: Array<{ role: string; amount: number }>
   }
   filters: {
     dateRange: string
@@ -219,25 +225,24 @@ export default function AdminDashboard() {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs font-medium text-muted-foreground">Account summary</p>
           <div className="flex flex-wrap items-center gap-2">
-            <select
-              id="dashboard-date-range"
-              aria-label="Date range"
-              className="h-8 w-auto min-w-34 px-2 text-xs"
-              value={dateRangeFilter}
-              onChange={(e) => setDateRangeFilter(e.target.value)}
-            >
-              <option value="ALL">All</option>
-              <option value="TODAY">Today</option>
-              <option value="YESTERDAY">Yesterday</option>
-              <option value="THIS_WEEK">This Week</option>
-              <option value="LAST_WEEK">Last Week</option>
-              <option value="THIS_MONTH">This Month</option>
-              <option value="LAST_MONTH">Last Month</option>
-              <option value="LAST_3_MONTHS">Last 3 Months</option>
-              <option value="LAST_6_MONTHS">Last 6 Months</option>
-              <option value="LAST_YEAR">Last Year</option>
-              <option value="CUSTOM">Custom</option>
-            </select>
+            <Select value={dateRangeFilter} onValueChange={setDateRangeFilter}>
+              <SelectTrigger id="dashboard-date-range" aria-label="Date range" size="sm" className="w-[148px] text-xs">
+                <SelectValue placeholder="Date range" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All</SelectItem>
+                <SelectItem value="TODAY">Today</SelectItem>
+                <SelectItem value="YESTERDAY">Yesterday</SelectItem>
+                <SelectItem value="THIS_WEEK">This Week</SelectItem>
+                <SelectItem value="LAST_WEEK">Last Week</SelectItem>
+                <SelectItem value="THIS_MONTH">This Month</SelectItem>
+                <SelectItem value="LAST_MONTH">Last Month</SelectItem>
+                <SelectItem value="LAST_3_MONTHS">Last 3 Months</SelectItem>
+                <SelectItem value="LAST_6_MONTHS">Last 6 Months</SelectItem>
+                <SelectItem value="LAST_YEAR">Last Year</SelectItem>
+                <SelectItem value="CUSTOM">Custom</SelectItem>
+              </SelectContent>
+            </Select>
 
             <Button
               type="button"
@@ -287,68 +292,68 @@ export default function AdminDashboard() {
             <label htmlFor="dashboard-order-source" className="text-xs font-medium text-muted-foreground">
               Order source
             </label>
-            <select
-              id="dashboard-order-source"
-              className="h-9 w-full px-1 text-sm"
-              value={orderSourceFilter}
-              onChange={(e) => setOrderSourceFilter(e.target.value)}
-            >
-              <option value="ALL">All</option>
-              <option value="READY_MADE">Ready-Made</option>
-              <option value="CUSTOM">Custom Stitching</option>
-            </select>
+            <Select value={orderSourceFilter} onValueChange={setOrderSourceFilter}>
+              <SelectTrigger id="dashboard-order-source" size="sm" className="w-full text-sm">
+                <SelectValue placeholder="All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All</SelectItem>
+                <SelectItem value="READY_MADE">Ready-Made</SelectItem>
+                <SelectItem value="CUSTOM">Custom Stitching</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <label htmlFor="dashboard-order-status" className="text-xs font-medium text-muted-foreground">
               Order status
             </label>
-            <select
-              id="dashboard-order-status"
-              className="h-9 w-full px-1 text-sm"
-              value={orderStatusFilter}
-              onChange={(e) => setOrderStatusFilter(e.target.value)}
-            >
-              {(data?.filterOptions.orderStatus || ["ALL"]).map((status) => (
-                <option key={status} value={status}>
-                  {status}
-                </option>
-              ))}
-            </select>
+            <Select value={orderStatusFilter} onValueChange={setOrderStatusFilter}>
+              <SelectTrigger id="dashboard-order-status" size="sm" className="w-full text-sm">
+                <SelectValue placeholder="ALL" />
+              </SelectTrigger>
+              <SelectContent>
+                {(data?.filterOptions.orderStatus || ["ALL"]).map((status) => (
+                  <SelectItem key={status} value={status}>
+                    {status}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <label htmlFor="dashboard-fabric-type" className="text-xs font-medium text-muted-foreground">
               Fabric type
             </label>
-            <select
-              id="dashboard-fabric-type"
-              className="h-9 w-full px-1 text-sm"
-              value={fabricTypeFilter}
-              onChange={(e) => setFabricTypeFilter(e.target.value)}
-            >
-              {(data?.filterOptions.fabricTypes || ["ALL"]).map((fabricType) => (
-                <option key={fabricType} value={fabricType}>
-                  {fabricType}
-                </option>
-              ))}
-            </select>
+            <Select value={fabricTypeFilter} onValueChange={setFabricTypeFilter}>
+              <SelectTrigger id="dashboard-fabric-type" size="sm" className="w-full text-sm">
+                <SelectValue placeholder="ALL" />
+              </SelectTrigger>
+              <SelectContent>
+                {(data?.filterOptions.fabricTypes || ["ALL"]).map((fabricType) => (
+                  <SelectItem key={fabricType} value={fabricType}>
+                    {fabricType}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
 
           <div className="space-y-1">
             <label htmlFor="dashboard-fabric-status" className="text-xs font-medium text-muted-foreground">
               Fabric status
             </label>
-            <select
-              id="dashboard-fabric-status"
-              className="h-9 w-full px-1 text-sm"
-              value={fabricStatusFilter}
-              onChange={(e) => setFabricStatusFilter(e.target.value)}
-            >
-              <option value="ALL">All</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
+            <Select value={fabricStatusFilter} onValueChange={setFabricStatusFilter}>
+              <SelectTrigger id="dashboard-fabric-status" size="sm" className="w-full text-sm">
+                <SelectValue placeholder="All" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="ALL">All</SelectItem>
+                <SelectItem value="ACTIVE">Active</SelectItem>
+                <SelectItem value="INACTIVE">Inactive</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
         </ResponsiveFilterModal>
       </div>
@@ -535,6 +540,68 @@ export default function AdminDashboard() {
                     </Badge>
                   ))}
               </div>
+            </Card>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:gap-6 lg:grid-cols-2">
+            <Card className="p-5 sm:p-6">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">Custom Production Pipeline</h2>
+                  <p className="text-xs text-muted-foreground">Cutter to tailor live stage counts</p>
+                </div>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/admin/custom-orders">View Queue</Link>
+                </Button>
+              </div>
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={data?.charts.workshopPipeline || []}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="stage" stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--popover)",
+                      borderColor: "var(--border)",
+                      borderRadius: "0.75rem",
+                      color: "var(--popover-foreground)",
+                    }}
+                  />
+                  <Bar dataKey="count" radius={[6, 6, 0, 0]} name="Garments">
+                    {(data?.charts.workshopPipeline || []).map((entry, idx) => (
+                      <Cell key={`pipe-${idx}`} fill={entry.fill} />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            </Card>
+
+            <Card className="p-5 sm:p-6">
+              <div className="mb-4 flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-semibold">Tailor &amp; Cutter Payouts</h2>
+                  <p className="text-xs text-muted-foreground">Pending vs settled workshop wages (Rs.)</p>
+                </div>
+                <Button variant="outline" size="sm" asChild>
+                  <Link href="/admin/tailor-accounts">Settle Payouts</Link>
+                </Button>
+              </div>
+              <ResponsiveContainer width="100%" height={260}>
+                <BarChart data={data?.charts.payoutBreakdown || []}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="role" stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--popover)",
+                      borderColor: "var(--border)",
+                      borderRadius: "0.75rem",
+                      color: "var(--popover-foreground)",
+                    }}
+                  />
+                  <Bar dataKey="amount" fill="var(--chart-1)" radius={[6, 6, 0, 0]} name="Amount (Rs.)" />
+                </BarChart>
+              </ResponsiveContainer>
             </Card>
           </div>
 

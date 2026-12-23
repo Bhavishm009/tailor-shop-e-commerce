@@ -12,7 +12,6 @@ import {
 import { UserPlus } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
-import { ContactPickerButton } from "../components/ContactPickerButton"
 import { UnderlineInput } from "../components/UnderlineInput"
 
 export function SignupScreen({
@@ -139,14 +138,6 @@ export function SignupScreen({
           placeholder="9876543210"
           keyboardType="phone-pad"
           errorText={submitted && !isPhoneValid ? "Enter a valid 10-digit Indian mobile number." : ""}
-          rightElement={
-            <ContactPickerButton
-              onSelectContact={(picked) => {
-                setPhone(picked.phone)
-                if (!name && picked.name) setName(picked.name)
-              }}
-            />
-          }
         />
 
         <UnderlineInput

@@ -20,6 +20,7 @@ import { formatDisplayDate } from "@/lib/date-format"
 type TailorOrder = {
   id: string
   assignmentId: string
+  staffRole?: "TAILOR" | "CUTTER"
   customerId: string
   customerName: string
   customerEmail: string
@@ -27,11 +28,11 @@ type TailorOrder = {
   clothType: string
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
-  clothPrice?: number
-  stitchingPrice?: number
-  totalPrice?: number
   fabricImage?: string | null
   completedImage?: string | null
+  cutAt?: string | null
+  receivedBackAt?: string | null
+  cutterName?: string | null
   status: "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED"
   payoutRate: number
   payoutAmount: number
@@ -118,7 +119,7 @@ export default function TailorOrdersPage() {
     [orders],
   )
 
-  const updateStatus = async (orderId: string, status: "STITCHING" | "COMPLETED", completedImage?: string) => {
+  const updateStatus = async (orderId: string, status: "STITCHING" | "COMPLETED" | "CUTTING_COMPLETED", completedImage?: string) => {
     setUpdatingId(orderId)
     setError("")
     setSuccess("")
@@ -137,7 +138,7 @@ export default function TailorOrdersPage() {
         return
       }
 
-      setSuccess(`Order marked as ${status}.`)
+      setSuccess(status === "CUTTING_COMPLETED" ? "Cutting marked completed." : `Order marked as ${status}.`)
       await loadOrders()
     } finally {
       setUpdatingId(null)
@@ -214,10 +215,28 @@ export default function TailorOrdersPage() {
                   : "Client Own Cloth"}
               </p>
               <p>
-                <span className="text-muted-foreground">Order Value:</span> ₹
-                {(order.totalPrice ?? (order.stitchingPrice ?? 0) + (order.clothPrice ?? 0)).toLocaleString("en-IN")}
+                <span className="text-muted-foreground">Your {order.staffRole === "CUTTER" ? "Cutting" : "Stitching"} Payout:</span>{" "}
+                <strong className="text-foreground">₹{(order.payoutAmount || 0).toLocaleString("en-IN")}</strong> ({order.payoutStatus})
               </p>
             </div>
+
+            {order.fabricImage ? (
+              <div className="flex items-center gap-3 pt-1" onClick={(e) => e.stopPropagation()}>
+                <a href={order.fabricImage} target="_blank" rel="noreferrer" className="shrink-0">
+                  <img
+                    src={order.fabricImage}
+                    alt={`${order.stitchingService} fabric`}
+                    className="h-14 w-14 rounded-lg border border-border object-cover"
+                  />
+                </a>
+                <div className="text-xs">
+                  <p className="font-semibold text-foreground">Fabric Reference Attached</p>
+                  <a href={order.fabricImage} target="_blank" rel="noreferrer" className="text-accent underline">
+                    Open full fabric photo
+                  </a>
+                </div>
+              </div>
+            ) : null}
 
             {order.notes ? (
               <p className="rounded-lg bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
@@ -282,7 +301,21 @@ export default function TailorOrdersPage() {
               Order Chat
             </Button>
 
-            {canEditAssignment && order.status === "ASSIGNED" ? (
+            {canEditAssignment && order.staffRole === "CUTTER" && !order.receivedBackAt ? (
+              <Button
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  void updateStatus(order.id, "CUTTING_COMPLETED")
+                }}
+                disabled={updatingId === order.id}
+              >
+                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                {updatingId === order.id ? "Updating..." : "Mark Cutting Done"}
+              </Button>
+            ) : null}
+
+            {canEditAssignment && order.staffRole !== "CUTTER" && order.status === "ASSIGNED" ? (
               <Button
                 size="sm"
                 onClick={(e) => {
@@ -296,7 +329,7 @@ export default function TailorOrdersPage() {
               </Button>
             ) : null}
 
-            {canEditAssignment && order.status === "STITCHING" ? (
+            {canEditAssignment && order.staffRole !== "CUTTER" && order.status === "STITCHING" ? (
               <div
                 className="space-y-1.5 rounded-lg border border-dashed border-border p-2.5"
                 onClick={(e) => e.stopPropagation()}

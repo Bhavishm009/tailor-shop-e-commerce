@@ -87,11 +87,11 @@ export async function GET() {
       clothType: assignment.stitchingOrder.clothType,
       clothSource: assignment.stitchingOrder.clothSource,
       clothName: assignment.stitchingOrder.clothName,
-      clothPrice: assignment.stitchingOrder.clothPrice,
-      stitchingPrice: assignment.stitchingOrder.stitchingPrice,
-      totalPrice: assignment.stitchingOrder.price,
       fabricImage: assignment.stitchingOrder.fabricImage,
       completedImage: assignment.stitchingOrder.completedImage,
+      cutAt: assignment.stitchingOrder.cutAt,
+      receivedBackAt: assignment.stitchingOrder.receivedBackAt,
+      cutterName: assignment.stitchingOrder.cutterName,
       status: assignment.stitchingOrder.status,
       payoutRate: assignment.payoutRate,
       payoutAmount: assignment.payoutAmount,
@@ -112,10 +112,13 @@ export async function GET() {
           0
         const paid = paidByCutterOrder.get(order.id) || 0
         const pending = Math.max(0, cutterRate - paid)
+        const isCuttingDone =
+          Boolean(order.receivedBackAt) ||
+          ["STITCHING", "QC", "COMPLETED", "DELIVERED"].includes(order.status)
         const payoutStatus =
           cutterRate > 0 && pending <= 0
             ? "PAID"
-            : paid > 0 || (order.cutAt && ["STITCHING", "QC", "COMPLETED", "DELIVERED"].includes(order.status))
+            : paid > 0 || isCuttingDone
               ? "APPROVED"
               : "PENDING"
         return {
@@ -130,11 +133,11 @@ export async function GET() {
           clothType: order.clothType,
           clothSource: order.clothSource,
           clothName: order.clothName,
-          clothPrice: order.clothPrice,
-          stitchingPrice: order.stitchingPrice,
-          totalPrice: order.price,
           fabricImage: order.fabricImage,
           completedImage: order.completedImage,
+          cutAt: order.cutAt,
+          receivedBackAt: order.receivedBackAt,
+          cutterName: order.cutterName,
           status: order.status,
           payoutRate: cutterRate,
           payoutAmount: cutterRate,

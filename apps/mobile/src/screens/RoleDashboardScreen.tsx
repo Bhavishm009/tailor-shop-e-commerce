@@ -15,6 +15,7 @@ import {
   View,
 } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
+import Svg, { Line, Rect, Text as SvgText } from "react-native-svg"
 import {
   AlertTriangle,
   BarChart3,
@@ -32,6 +33,7 @@ import {
   MessageSquare,
   Moon,
   Package,
+  QrCode,
   Ruler,
   Scissors,
   Settings,
@@ -58,6 +60,7 @@ import { useAuth } from "../context/AuthContext"
 import { BrandLogoMark } from "../components/BrandLogoMark"
 import { AnimatedPressable, FadeSlideView, PulseDot } from "../components/Motion"
 import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
+import { MobileQrScannerModal } from "../components/MobileQrScannerModal"
 import { RoleOrdersPanel } from "../components/role/RoleOrdersPanel"
 import { RoleCatalogAndContentPanel } from "../components/role/RoleCatalogAndContentPanel"
 import { RolePeopleAndPermissionsPanel } from "../components/role/RolePeopleAndPermissionsPanel"
@@ -73,6 +76,22 @@ type MetricCard = {
 type TrendPoint = {
   month: string
   revenue: number
+  orders: number
+}
+
+type PipelineStage = {
+  label: string
+  count: number
+}
+
+type PayoutBreakdownItem = {
+  label: string
+  amount: number
+}
+
+type TailorMonthlyPoint = {
+  month: string
+  earnings: number
   orders: number
 }
 
@@ -136,6 +155,7 @@ export function RoleDashboardScreen({
 
   const [drawerMounted, setDrawerMounted] = useState(false)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false)
+  const [scannerOpen, setScannerOpen] = useState(false)
   const [activeNavKey, setActiveNavKey] = useState<RoleNavKey>("dashboard")
   const [chatTargetOrderId, setChatTargetOrderId] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
@@ -159,6 +179,10 @@ export function RoleDashboardScreen({
 
   const [metrics, setMetrics] = useState<MetricCard[]>([])
   const [trendPoints, setTrendPoints] = useState<TrendPoint[]>([])
+  const [pipelineStages, setPipelineStages] = useState<PipelineStage[]>([])
+  const [payoutBreakdown, setPayoutBreakdown] = useState<PayoutBreakdownItem[]>([])
+  const [tailorTrend, setTailorTrend] = useState<TailorMonthlyPoint[]>([])
+  const [roleBars, setRoleBars] = useState<Array<{ label: string; value: number; formatted: string }>>([])
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -269,6 +293,10 @@ export function RoleDashboardScreen({
     try {
       const nextMetrics: MetricCard[] = []
       let nextTrend: TrendPoint[] = []
+      let nextPipeline: PipelineStage[] = []
+      let nextPayoutBreakdown: PayoutBreakdownItem[] = []
+      let nextTailorTrend: TailorMonthlyPoint[] = []
+      const nextRoleBars: Array<{ label: string; value: number; formatted: string }> = []
       if (userRoles.includes("ADMIN") || userRoles.includes("MANAGER") || can("dashboard", "view")) {
         const dashRes = await authFetch("/api/admin/dashboard")
         if (dashRes.ok) {
@@ -282,11 +310,16 @@ export function RoleDashboardScreen({
             summary?: {
               activeTailors?: number
               pendingTailorPayout?: number
+              cutterPendingPayout?: number
+              tailorOnlyPendingPayout?: number
+              paidStaffPayout?: number
               activeProducts?: number
               publishedBlogs?: number
             }
             charts?: {
               revenueTrend?: TrendPoint[]
+              workshopPipeline?: PipelineStage[]
+              payoutBreakdown?: PayoutBreakdownItem[]
             }
           }
           const m = data.metrics || {}
@@ -312,6 +345,12 @@ export function RoleDashboardScreen({
           if (Array.isArray(data.charts?.revenueTrend)) {
             nextTrend = data.charts.revenueTrend
           }
+          if (Array.isArray(data.charts?.workshopPipeline)) {
+            nextPipeline = data.charts.workshopPipeline
+          }
+          if (Array.isArray(data.charts?.payoutBreakdown)) {
+            nextPayoutBreakdown = data.charts.payoutBreakdown
+          }
         }
       }
       if (nextMetrics.length === 0 && (user.role === "TAILOR" || user.role === "CUTTER")) {
@@ -324,42 +363,85 @@ export function RoleDashboardScreen({
           const list = Array.isArray(d) ? d : d.orders || []
           nextMetrics.push({ label: "Assigned Orders", value: String(list.length), targetKey: "custom_orders" })
           const activeCount = list.filter((x) => x.status === "ASSIGNED" || x.status === "STITCHING").length
+          const completedCount = list.filter((x) => x.status === "COMPLETED" || x.status === "DELIVERED").length
           nextMetrics.push({ label: "In Progress", value: String(activeCount), targetKey: "custom_orders" })
+          nextRoleBars.push(
+            { label: "In Progress", value: activeCount, formatted: String(activeCount) },
+            { label: "Completed", value: completedCount, formatted: String(completedCount) },
+          )
         }
         if (earnRes && earnRes.ok) {
-          const e = (await earnRes.json()) as { totalEarnings?: number; approvedPending?: number }
+          const e = (await earnRes.json()) as {
+            totalEarnings?: number
+            approvedPending?: number
+            paidTotal?: number
+            monthlyTrend?: TailorMonthlyPoint[]
+          }
           if (typeof e.totalEarnings === "number") {
             nextMetrics.push({ label: "Total Earnings", value: `Rs. ${e.totalEarnings.toLocaleString("en-IN")}`, targetKey: "earnings" })
           }
           if (typeof e.approvedPending === "number") {
             nextMetrics.push({ label: "Pending Payout", value: `Rs. ${e.approvedPending.toLocaleString("en-IN")}`, targetKey: "tailor_accounts" })
           }
+          if (Array.isArray(e.monthlyTrend)) {
+            nextTailorTrend = e.monthlyTrend
+          }
         }
       } else if (user.role === "ACCOUNTANT") {
         const res = await authFetch("/api/accountant/overview")
         if (res.ok) {
-          const data = (await res.json()) as { pendingPayouts?: number; paidAmount?: number }
+          const data = (await res.json()) as {
+            pendingPayouts?: number
+            paidAmount?: number
+            stitchingRevenue?: number
+            ecommerceRevenue?: number
+            pendingPayoutAmount?: number
+            approvedPayoutAmount?: number
+            paidPayoutAmount?: number
+          }
           if (typeof data.pendingPayouts === "number") {
             nextMetrics.push({ label: "Pending Payouts", value: String(data.pendingPayouts), targetKey: "tailor_accounts" })
           }
           if (typeof data.paidAmount === "number") {
             nextMetrics.push({ label: "Paid Total", value: `Rs. ${data.paidAmount.toLocaleString("en-IN")}`, targetKey: "tailor_accounts" })
           }
+          nextRoleBars.push(
+            { label: "Custom Stitching", value: data.stitchingRevenue || 0, formatted: `Rs. ${Number(data.stitchingRevenue || 0).toLocaleString("en-IN")}` },
+            { label: "Ready-Made", value: data.ecommerceRevenue || 0, formatted: `Rs. ${Number(data.ecommerceRevenue || 0).toLocaleString("en-IN")}` },
+            { label: "Approved Pending", value: data.approvedPayoutAmount || 0, formatted: `Rs. ${Number(data.approvedPayoutAmount || 0).toLocaleString("en-IN")}` },
+            { label: "Paid Staff", value: data.paidPayoutAmount || data.paidAmount || 0, formatted: `Rs. ${Number(data.paidPayoutAmount || data.paidAmount || 0).toLocaleString("en-IN")}` },
+          )
         }
       } else if (user.role === "CUSTOMER_CARE") {
         const res = await authFetch("/api/customer-care/overview")
         if (res.ok) {
-          const data = (await res.json()) as { openComplaints?: number; totalOrders?: number }
+          const data = (await res.json()) as {
+            openComplaints?: number
+            inReviewComplaints?: number
+            resolvedComplaints?: number
+            activeChats?: number
+            totalOrders?: number
+          }
           if (typeof data.openComplaints === "number") {
             nextMetrics.push({ label: "Open Complaints", value: String(data.openComplaints), targetKey: "complaints" })
           }
           if (typeof data.totalOrders === "number") {
             nextMetrics.push({ label: "Tracked Orders", value: String(data.totalOrders), targetKey: "custom_orders" })
           }
+          nextRoleBars.push(
+            { label: "Open Tickets", value: data.openComplaints || 0, formatted: String(data.openComplaints || 0) },
+            { label: "In Review", value: data.inReviewComplaints || 0, formatted: String(data.inReviewComplaints || 0) },
+            { label: "Resolved", value: data.resolvedComplaints || 0, formatted: String(data.resolvedComplaints || 0) },
+            { label: "Active Chats", value: data.activeChats || 0, formatted: String(data.activeChats || 0) },
+          )
         }
       }
       setMetrics(nextMetrics)
       setTrendPoints(nextTrend)
+      setPipelineStages(nextPipeline)
+      setPayoutBreakdown(nextPayoutBreakdown)
+      setTailorTrend(nextTailorTrend)
+      setRoleBars(nextRoleBars)
     } catch {
       // ignore offline error
     } finally {
@@ -696,60 +778,181 @@ export function RoleDashboardScreen({
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Revenue Trend</Text>
               <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>Last {trendPoints.length} months</Text>
             </View>
-            <View style={{ flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", height: 92, paddingTop: 10 }}>
-              {(() => {
-                const maxRev = Math.max(1, ...trendPoints.map((pt) => pt.revenue))
-                return trendPoints.map((pt) => {
-                  const h = Math.max(8, Math.round((pt.revenue / maxRev) * 60))
-                  return (
-                    <View key={pt.month} style={{ alignItems: "center", gap: 4, flex: 1 }}>
-                      <View style={{ width: 16, height: h, borderRadius: 6, backgroundColor: tokens.accent }} />
-                      <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{pt.month}</Text>
-                    </View>
-                  )
-                })
-              })()}
-            </View>
+            {(() => {
+              const chartW = 300
+              const chartH = 126
+              const maxRev = Math.max(1, ...trendPoints.map((pt) => pt.revenue))
+              const barSlot = chartW / Math.max(1, trendPoints.length)
+              const barW = Math.min(28, Math.max(12, barSlot * 0.56))
+              return (
+                <Svg width="100%" height={chartH} viewBox={`0 0 ${chartW} ${chartH}`}>
+                  <Line x1={0} y1={chartH - 22} x2={chartW} y2={chartH - 22} stroke={tokens.border} strokeWidth={1} />
+                  {trendPoints.map((pt, i) => {
+                    const barH = Math.max(6, Math.round((pt.revenue / maxRev) * (chartH - 42)))
+                    const x = i * barSlot + (barSlot - barW) / 2
+                    const y = chartH - 22 - barH
+                    return (
+                      <React.Fragment key={pt.month}>
+                        <Rect x={x} y={y} width={barW} height={barH} rx={5} fill={tokens.accent} />
+                        <SvgText
+                          x={x + barW / 2}
+                          y={chartH - 6}
+                          fontSize={10}
+                          fill={tokens.mutedForeground}
+                          textAnchor="middle"
+                        >
+                          {pt.month}
+                        </SvgText>
+                      </React.Fragment>
+                    )
+                  })}
+                </Svg>
+              )
+            })()}
           </View>
         ) : null}
 
-        {/* Quick Workspace Grid showing all role features right on home */}
-        <View style={{ gap: 10 }}>
-          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.mutedForeground, letterSpacing: 0.6 }}>
-            ALL WORKSPACE MODULES ({visibleNavItems.filter((i) => i.key !== "dashboard").length})
-          </Text>
-          <View style={styles.quickGrid}>
-            {visibleNavItems
-              .filter((item) => item.key !== "dashboard")
-              .map((item) => {
-                const Icon = getNavIcon(item.key)
-                return (
-                  <AnimatedPressable
-                    key={item.key}
-                    scaleTo={0.96}
-                    onPress={() => setActiveNavKey(item.key)}
-                    style={[styles.quickTile, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
-                  >
-                    <View style={[styles.quickIcon, { backgroundColor: tokens.sidebarAccent }]}>
-                      <Icon size={16} color={tokens.sidebarAccentForeground} />
-                    </View>
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                      {item.label}
-                    </Text>
-                    <ChevronRight size={13} color={tokens.mutedForeground} />
-                  </AnimatedPressable>
-                )
-              })}
+        {pipelineStages.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Custom Production Pipeline</Text>
+              <Pressable onPress={() => setActiveNavKey("custom_orders")}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Open Orders</Text>
+              </Pressable>
+            </View>
+            {(() => {
+              const maxCount = Math.max(1, ...pipelineStages.map((s) => s.count))
+              return (
+                <View style={{ gap: 8 }}>
+                  {pipelineStages.map((stage) => {
+                    const pct = Math.max(6, Math.round((stage.count / maxCount) * 100))
+                    return (
+                      <View key={stage.label} style={{ gap: 3 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{stage.label}</Text>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>{stage.count}</Text>
+                        </View>
+                        <View style={{ height: 8, borderRadius: 999, backgroundColor: tokens.secondary, overflow: "hidden" }}>
+                          <View style={{ width: `${pct}%`, height: "100%", borderRadius: 999, backgroundColor: tokens.primary }} />
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              )
+            })()}
           </View>
-        </View>
+        ) : null}
 
-        {renderPermissionsReadOnly()}
+        {payoutBreakdown.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Tailor &amp; Cutter Payouts</Text>
+              <Pressable onPress={() => setActiveNavKey("tailor_accounts")}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Settle</Text>
+              </Pressable>
+            </View>
+            {(() => {
+              const maxAmt = Math.max(1, ...payoutBreakdown.map((p) => p.amount))
+              return (
+                <View style={{ gap: 8 }}>
+                  {payoutBreakdown.map((p) => {
+                    const pct = Math.max(6, Math.round((p.amount / maxAmt) * 100))
+                    return (
+                      <View key={p.label} style={{ gap: 3 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{p.label}</Text>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                            Rs. {p.amount.toLocaleString("en-IN")}
+                          </Text>
+                        </View>
+                        <View style={{ height: 8, borderRadius: 999, backgroundColor: tokens.secondary, overflow: "hidden" }}>
+                          <View style={{ width: `${pct}%`, height: "100%", borderRadius: 999, backgroundColor: tokens.accent }} />
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              )
+            })()}
+          </View>
+        ) : null}
+
+        {tailorTrend.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Monthly Craft Earnings</Text>
+              <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>Your payouts only</Text>
+            </View>
+            {(() => {
+              const chartW = 300
+              const chartH = 120
+              const maxE = Math.max(1, ...tailorTrend.map((pt) => pt.earnings))
+              const barSlot = chartW / Math.max(1, tailorTrend.length)
+              const barW = Math.min(28, Math.max(12, barSlot * 0.56))
+              return (
+                <Svg width="100%" height={chartH} viewBox={`0 0 ${chartW} ${chartH}`}>
+                  <Line x1={0} y1={chartH - 22} x2={chartW} y2={chartH - 22} stroke={tokens.border} strokeWidth={1} />
+                  {tailorTrend.map((pt, i) => {
+                    const barH = Math.max(6, Math.round((pt.earnings / maxE) * (chartH - 40)))
+                    const x = i * barSlot + (barSlot - barW) / 2
+                    const y = chartH - 22 - barH
+                    return (
+                      <React.Fragment key={pt.month}>
+                        <Rect x={x} y={y} width={barW} height={barH} rx={5} fill={tokens.accent} />
+                        <SvgText x={x + barW / 2} y={chartH - 6} fontSize={10} fill={tokens.mutedForeground} textAnchor="middle">
+                          {pt.month}
+                        </SvgText>
+                      </React.Fragment>
+                    )
+                  })}
+                </Svg>
+              )
+            })()}
+          </View>
+        ) : null}
+
+        {roleBars.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Workload &amp; Split Overview</Text>
+            {(() => {
+              const maxVal = Math.max(1, ...roleBars.map((b) => b.value))
+              return (
+                <View style={{ gap: 8 }}>
+                  {roleBars.map((b) => {
+                    const pct = Math.max(6, Math.round((b.value / maxVal) * 100))
+                    return (
+                      <View key={b.label} style={{ gap: 3 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{b.label}</Text>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>{b.formatted}</Text>
+                        </View>
+                        <View style={{ height: 8, borderRadius: 999, backgroundColor: tokens.secondary, overflow: "hidden" }}>
+                          <View style={{ width: `${pct}%`, height: "100%", borderRadius: 999, backgroundColor: tokens.primary }} />
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              )
+            })()}
+          </View>
+        ) : null}
       </View>
     )
   }
 
   return (
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
+      <MobileQrScannerModal
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onUpdated={() => {
+          sectionCacheRef.current = {}
+          setRefreshTick((t) => t + 1)
+          void loadOverviewMetrics(true)
+        }}
+      />
       {/* Top Role Header */}
       <View style={[styles.topHeader, { backgroundColor: tokens.background, borderBottomColor: tokens.border }]}>
         <View style={styles.topHeaderLeft}>
@@ -757,17 +960,21 @@ export function RoleDashboardScreen({
             <Menu size={20} color={tokens.foreground} />
           </AnimatedPressable>
           <View style={styles.breadcrumbRow}>
-            <Text style={{ fontSize: 12, color: tokens.mutedForeground }} numberOfLines={1}>
-              {workspaceTitle}
-            </Text>
-            <ChevronRight size={14} color={tokens.mutedForeground} />
-            <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+            <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
               {activeNav?.label || "Dashboard"}
             </Text>
           </View>
         </View>
 
         <View style={styles.topHeaderRight}>
+          <AnimatedPressable
+            onPress={() => setScannerOpen(true)}
+            style={[styles.headerIconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+            accessibilityLabel="Scan Order QR"
+          >
+            <QrCode size={17} color={tokens.foreground} />
+          </AnimatedPressable>
+
           <AnimatedPressable
             onPress={toggleTheme}
             style={[styles.headerIconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}

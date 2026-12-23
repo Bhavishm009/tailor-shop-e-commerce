@@ -239,7 +239,15 @@ export async function GET(request: Request) {
       }),
       db.stitchingOrder.findMany({
         where: dateWhere ? { createdAt: dateWhere } : undefined,
-        select: { createdAt: true, price: true, status: true },
+        select: {
+          createdAt: true,
+          price: true,
+          status: true,
+          cutterId: true,
+          cutAt: true,
+          receivedBackAt: true,
+          assignment: { select: { id: true } },
+        },
       }),
       db.assignment.findMany({
         select: { id: true, payoutAmount: true },
@@ -379,6 +387,45 @@ export async function GET(request: Request) {
 
     const unifiedLedger = await loadUnifiedStaffPayoutLedger().catch(() => null)
     const pendingTailorPayout = unifiedLedger ? unifiedLedger.totals.pendingPayout : 0
+    const cutterPendingPayout = unifiedLedger ? unifiedLedger.totals.cutterPending : 0
+    const tailorOnlyPendingPayout = unifiedLedger ? unifiedLedger.totals.tailorPending : 0
+    const paidStaffPayout = unifiedLedger ? unifiedLedger.totals.paidPayout : 0
+
+    let unassigned = 0
+    let inCutting = 0
+    let cuttingDone = 0
+    let inStitching = 0
+    let workshopCompleted = 0
+    for (const sOrder of stitchingOrders) {
+      if (sOrder.status === "CANCELLED") continue
+      if (sOrder.status === "COMPLETED" || sOrder.status === "DELIVERED") {
+        workshopCompleted += 1
+      } else if (sOrder.status === "STITCHING" || sOrder.status === "QC") {
+        inStitching += 1
+      } else if (sOrder.cutterId && !sOrder.receivedBackAt) {
+        inCutting += 1
+      } else if (sOrder.receivedBackAt && !sOrder.assignment) {
+        cuttingDone += 1
+      } else if (!sOrder.cutterId && !sOrder.assignment && sOrder.status === "PENDING") {
+        unassigned += 1
+      } else {
+        inStitching += 1
+      }
+    }
+
+    const workshopPipeline = [
+      { stage: "Unassigned", count: unassigned, fill: "#f59e0b" },
+      { stage: "In Cutting", count: inCutting, fill: "#0ea5e9" },
+      { stage: "Cut Ready", count: cuttingDone, fill: "#6366f1" },
+      { stage: "Stitching", count: inStitching, fill: "#8b5cf6" },
+      { stage: "Completed", count: workshopCompleted, fill: "#10b981" },
+    ]
+
+    const payoutBreakdown = [
+      { role: "Tailors Pending", amount: Math.round(tailorOnlyPendingPayout) },
+      { role: "Cutters Pending", amount: Math.round(cutterPendingPayout) },
+      { role: "Settled Total", amount: Math.round(paidStaffPayout) },
+    ]
 
     const filteredFabrics = fabrics.filter((fabric) => {
       const typeMatch = fabricTypeFilter === "ALL" || fabric.clothType === fabricTypeFilter
@@ -426,6 +473,9 @@ export async function GET(request: Request) {
       summary: {
         activeTailors,
         pendingTailorPayout,
+        cutterPendingPayout,
+        tailorOnlyPendingPayout,
+        paidStaffPayout,
         activeProducts: totalProducts,
         publishedBlogs: totalBlogs,
         approvedReviews: totalReviews,
@@ -435,6 +485,8 @@ export async function GET(request: Request) {
         orderStatusData,
         fabricStockByFabric,
         fabricRateByType,
+        workshopPipeline,
+        payoutBreakdown,
       },
       filters: {
         dateRange,

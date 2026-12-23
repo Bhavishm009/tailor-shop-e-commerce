@@ -64,6 +64,11 @@ type AdminOrderDetail = {
   stitchingPrice?: number
   status: "PENDING" | "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED"
   price: number
+  cutterId?: string | null
+  cutterName?: string | null
+  cutAt?: string | null
+  receivedBackAt?: string | null
+  serviceRates?: { tailorRate: number; cutterRate: number } | null
   contactName?: string | null
   contactPhone?: string | null
   addressLine1?: string | null
@@ -149,9 +154,12 @@ export default function AdminCustomOrderDetailPage() {
   const orderId = typeof params?.id === "string" ? params.id : ""
   const [order, setOrder] = useState<AdminOrderDetail | null>(null)
   const [tailors, setTailors] = useState<EligibleTailor[]>([])
+  const [cutters, setCutters] = useState<EligibleTailor[]>([])
   const [selectedTailor, setSelectedTailor] = useState("")
+  const [selectedCutter, setSelectedCutter] = useState("")
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [savingCutter, setSavingCutter] = useState(false)
   const [downloadingSlip, setDownloadingSlip] = useState<"" | "CUSTOMER" | "CUTTER" | "TAILOR">("")
   const [error, setError] = useState("")
   const [qrCodeUrl, setQrCodeUrl] = useState("")
@@ -167,6 +175,15 @@ export default function AdminCustomOrderDetailPage() {
         searchText: `${tailor.name} ${tailor.email} ${tailor.specializations}`,
       })),
     [tailors],
+  )
+  const cutterSelectOptions = useMemo(
+    () =>
+      cutters.map((cutter) => ({
+        value: cutter.id,
+        label: `${cutter.name} (${cutter.activeOrders} active)`,
+        searchText: `${cutter.name} ${cutter.email} ${cutter.specializations}`,
+      })),
+    [cutters],
   )
   const measurementItems = useMemo(() => getMeasurementItems(order), [order])
   const tailorPayout = Number(order?.assignment?.payoutAmount || 0)
@@ -186,9 +203,10 @@ export default function AdminCustomOrderDetailPage() {
         return
       }
 
-      const [orderResponse, tailorResponse] = await Promise.all([
+      const [orderResponse, tailorResponse, cutterResponse] = await Promise.all([
         fetch(`/api/admin/custom-orders/${orderId}`, { cache: "no-store" }),
-        fetch(`/api/admin/custom-orders/${orderId}/tailors`, { cache: "no-store" }),
+        fetch(`/api/admin/custom-orders/${orderId}/tailors?craftRole=TAILOR`, { cache: "no-store" }),
+        fetch(`/api/admin/custom-orders/${orderId}/tailors?craftRole=CUTTER`, { cache: "no-store" }),
       ])
 
       if (!orderResponse.ok) {
@@ -217,6 +235,11 @@ export default function AdminCustomOrderDetailPage() {
         const tailorsData = (await tailorResponse.json()) as EligibleTailor[]
         setTailors(tailorsData)
         setSelectedTailor(orderData.assignment?.tailor?.id || tailorsData[0]?.id || "")
+      }
+      if (cutterResponse.ok) {
+        const cuttersData = (await cutterResponse.json()) as EligibleTailor[]
+        setCutters(cuttersData)
+        setSelectedCutter(orderData.cutterId || cuttersData[0]?.id || "")
       }
     } finally {
       setLoading(false)
@@ -406,7 +429,7 @@ export default function AdminCustomOrderDetailPage() {
       const response = await fetch(`/api/admin/custom-orders/${order.id}/assign`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ tailorId: selectedTailor }),
+        body: JSON.stringify({ tailorId: selectedTailor, assignMode: "TAILOR" }),
       })
       if (!response.ok) {
         const data = (await response.json().catch(() => ({ error: "Failed to assign tailor." }))) as { error?: string }
@@ -418,7 +441,7 @@ export default function AdminCustomOrderDetailPage() {
       const data = (await response.json().catch(() => ({}))) as { whatsappLinks?: WhatsAppLinkItem[] }
       const links = Array.isArray(data.whatsappLinks) ? data.whatsappLinks : []
       setAssignWhatsappLinks(links)
-      const primaryCraft = links.find((l) => l.role === "TAILOR" || l.role === "CUTTER") || links[0]
+      const primaryCraft = links.find((l) => l.role === "TAILOR") || links[0]
       toast.success("Tailor assigned successfully.", {
         duration: 10000,
         action: primaryCraft
@@ -431,6 +454,42 @@ export default function AdminCustomOrderDetailPage() {
       await loadData()
     } finally {
       setSaving(false)
+    }
+  }
+
+  const onAssignCutter = async () => {
+    if (!order || !selectedCutter) return
+    setSavingCutter(true)
+    setError("")
+    try {
+      const response = await fetch(`/api/admin/custom-orders/${order.id}/assign`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cutterId: selectedCutter, assignMode: "CUTTER" }),
+      })
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({ error: "Failed to assign cutter." }))) as { error?: string }
+        const msg = data.error || "Failed to assign cutter."
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+      const data = (await response.json().catch(() => ({}))) as { whatsappLinks?: WhatsAppLinkItem[] }
+      const links = Array.isArray(data.whatsappLinks) ? data.whatsappLinks : []
+      setAssignWhatsappLinks(links)
+      const cutterLink = links.find((l) => l.role === "CUTTER") || links[0]
+      toast.success("Cutter assigned successfully.", {
+        duration: 10000,
+        action: cutterLink
+          ? {
+              label: "Send on WhatsApp",
+              onClick: () => openWhatsAppUrl(cutterLink.whatsappUrl, cutterLink.whatsappMobileUrl),
+            }
+          : undefined,
+      })
+      await loadData()
+    } finally {
+      setSavingCutter(false)
     }
   }
 
@@ -533,27 +592,99 @@ export default function AdminCustomOrderDetailPage() {
       </Card>
 
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">Assignment</h2>
-          <p className="text-sm">
-            <span className="text-muted-foreground">Assigned Tailor:</span>{" "}
-            {order.assignment?.tailor?.name ? `${order.assignment.tailor.name} (${order.assignment.tailor.email})` : "Not assigned"}
-          </p>
-          <div className="space-y-2">
-            <label className="text-sm font-medium">Select Tailor</label>
-            <SearchableSelect
-              id="custom-order-assign-tailor"
-              value={selectedTailor}
-              onValueChange={setSelectedTailor}
-              options={tailorSelectOptions}
-              placeholder="Select tailor"
-              searchPlaceholder="Search tailors..."
-              emptyLabel="No tailor found."
-            />
+        <Card className="p-5 space-y-4">
+          <h2 className="text-lg font-semibold">Workshop Assignment (Cutter &amp; Tailor)</h2>
+
+          {/* Cutter Stage */}
+          <div className="space-y-2 rounded-lg border bg-muted/20 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                1. Master Cutter Stage
+              </p>
+              {order.receivedBackAt ? (
+                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-700 border-emerald-500/30">
+                  Cutting Completed
+                </Badge>
+              ) : order.cutterId ? (
+                <Badge variant="outline">In Cutting</Badge>
+              ) : (
+                <Badge variant="secondary">Not Assigned</Badge>
+              )}
+            </div>
+            <p className="text-sm">
+              <span className="text-muted-foreground">Assigned Cutter:</span>{" "}
+              <strong className="text-foreground">{order.cutterName || "Not assigned"}</strong>
+              {order.serviceRates?.cutterRate ? (
+                <span className="ml-2 text-xs text-muted-foreground">
+                  (Rate: Rs. {order.serviceRates.cutterRate.toFixed(0)})
+                </span>
+              ) : null}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <SearchableSelect
+                  id="custom-order-assign-cutter"
+                  value={selectedCutter}
+                  onValueChange={setSelectedCutter}
+                  options={cutterSelectOptions}
+                  placeholder="Select cutter"
+                  searchPlaceholder="Search cutters..."
+                  emptyLabel="No cutter found."
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onAssignCutter}
+                disabled={!selectedCutter || savingCutter || order.status === "DELIVERED" || order.status === "CANCELLED"}
+              >
+                {savingCutter ? <><Spinner className="mr-2 h-4 w-4" />Assigning...</> : order.cutterId ? "Reassign Cutter" : "Assign Cutter"}
+              </Button>
+            </div>
           </div>
-          <Button onClick={onAssign} disabled={!selectedTailor || saving || order.status !== "PENDING"}>
-            {saving ? <><Spinner className="mr-2 h-4 w-4" />Assigning...</> : order.status === "PENDING" ? "Assign Tailor" : "Already Assigned"}
-          </Button>
+
+          {/* Tailor Stage */}
+          <div className="space-y-2 rounded-lg border bg-muted/20 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                2. Master Tailor Stage
+              </p>
+              {order.assignment?.tailor ? (
+                <Badge variant="outline">{order.status}</Badge>
+              ) : (
+                <Badge variant="secondary">Awaiting Tailor</Badge>
+              )}
+            </div>
+            <p className="text-sm">
+              <span className="text-muted-foreground">Assigned Tailor:</span>{" "}
+              <strong className="text-foreground">
+                {order.assignment?.tailor?.name
+                  ? `${order.assignment.tailor.name} (${order.assignment.tailor.email})`
+                  : "Not assigned"}
+              </strong>
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="min-w-0 flex-1">
+                <SearchableSelect
+                  id="custom-order-assign-tailor"
+                  value={selectedTailor}
+                  onValueChange={setSelectedTailor}
+                  options={tailorSelectOptions}
+                  placeholder="Select tailor"
+                  searchPlaceholder="Search tailors..."
+                  emptyLabel="No tailor found."
+                />
+              </div>
+              <Button
+                type="button"
+                onClick={onAssign}
+                disabled={!selectedTailor || saving || order.status === "DELIVERED" || order.status === "CANCELLED"}
+              >
+                {saving ? <><Spinner className="mr-2 h-4 w-4" />Assigning...</> : order.assignment?.tailor ? "Reassign Tailor" : "Assign Tailor"}
+              </Button>
+            </div>
+          </div>
+
           {assignWhatsappLinks.length > 0 ? (
             <div className="space-y-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 p-3">
               <p className="text-xs font-semibold text-foreground">Share Assignment on WhatsApp:</p>
@@ -577,7 +708,7 @@ export default function AdminCustomOrderDetailPage() {
 
         <Card className="p-5 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">QR + Payment Summary</h2>
+            <h2 className="text-lg font-semibold">QR + Fabric &amp; Payment Summary</h2>
             {canViewAnySlip ? (
               <Button type="button" size="sm" variant="outline" asChild>
                 <Link href={`/admin/custom-orders/${order.id}/slip`}>Print PDF Slip (QR)</Link>
@@ -585,9 +716,23 @@ export default function AdminCustomOrderDetailPage() {
             ) : null}
           </div>
           <p className="text-sm text-muted-foreground">
-            Advance is customer payment received. Tailor payout is managed from Tailor Accounts.
+            Advance is customer payment received. Cutter &amp; Tailor payouts are settled in Tailor Accounts.
           </p>
-          {qrCodeUrl ? <img src={qrCodeUrl} alt="Order scan QR" className="h-44 w-44 border rounded-md p-2" /> : null}
+          <div className="flex flex-wrap items-start gap-4">
+            {qrCodeUrl ? <img src={qrCodeUrl} alt="Order scan QR" className="h-36 w-36 border rounded-md p-1.5" /> : null}
+            {order.fabricImage ? (
+              <a href={order.fabricImage} target="_blank" rel="noreferrer" className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Fabric Photo</p>
+                <img src={order.fabricImage} alt="Order fabric" className="h-36 w-44 rounded-md border object-cover" />
+              </a>
+            ) : null}
+            {order.completedImage ? (
+              <a href={order.completedImage} target="_blank" rel="noreferrer" className="space-y-1">
+                <p className="text-xs font-medium text-muted-foreground">Completed Garment</p>
+                <img src={order.completedImage} alt="Completed garment" className="h-36 w-44 rounded-md border object-cover" />
+              </a>
+            ) : null}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
             <div>
               <p className="text-muted-foreground">Customer Advance</p>

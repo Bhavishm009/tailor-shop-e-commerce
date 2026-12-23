@@ -383,7 +383,7 @@ export default function CustomerCustomOrderDetailPage() {
         </Card>
 
         <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">Assignment & Contact</h2>
+          <h2 className="text-lg font-semibold">Assignment &amp; Contact</h2>
           <p className="text-sm">
             <span className="text-muted-foreground">Tailor:</span> {order.assignment?.tailor?.name || "Waiting for assignment"}
           </p>
@@ -401,18 +401,40 @@ export default function CustomerCustomOrderDetailPage() {
               <span className="text-muted-foreground">Notes:</span> {order.notes}
             </p>
           ) : null}
-          <div className="flex gap-3 pt-2">
-            {order.fabricImage ? (
-              <a className="text-sm underline text-primary" href={order.fabricImage} target="_blank" rel="noreferrer">
-                View Fabric Image
-              </a>
-            ) : null}
-            {order.completedImage ? (
-              <a className="text-sm underline text-primary" href={order.completedImage} target="_blank" rel="noreferrer">
-                View Completed Image
-              </a>
-            ) : null}
-          </div>
+          {order.fabricImage || order.completedImage ? (
+            <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-2">
+              {order.fabricImage ? (
+                <a
+                  href={order.fabricImage}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border p-2 space-y-1.5 hover:border-accent"
+                >
+                  <p className="text-xs font-medium text-muted-foreground">Your Fabric / Swatch Photo</p>
+                  <img
+                    src={order.fabricImage}
+                    alt="Fabric reference"
+                    className="h-32 w-full rounded object-cover"
+                  />
+                </a>
+              ) : null}
+              {order.completedImage ? (
+                <a
+                  href={order.completedImage}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border p-2 space-y-1.5 hover:border-accent"
+                >
+                  <p className="text-xs font-medium text-muted-foreground">Completed Garment Photo</p>
+                  <img
+                    src={order.completedImage}
+                    alt="Completed garment"
+                    className="h-32 w-full rounded object-cover"
+                  />
+                </a>
+              ) : null}
+            </div>
+          ) : null}
         </Card>
       </div>
 

@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react"
 import { Crosshair, Loader2, MapPin, Search, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 
 export type PickedMapAddress = {
@@ -14,6 +15,14 @@ export type PickedMapAddress = {
   displayName?: string
   lat: number
   lng: number
+}
+
+type SearchSuggestion = {
+  placeId: string
+  displayName: string
+  lat: number
+  lng: number
+  parsed: PickedMapAddress
 }
 
 function parseNominatimAddress(
@@ -55,6 +64,8 @@ export function AddressMapPickerModal({
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [searchText, setSearchText] = useState("")
+  const [suggestions, setSuggestions] = useState<SearchSuggestion[]>([])
+  const [houseLandmark, setHouseLandmark] = useState("")
   const [searching, setSearching] = useState(false)
   const [locating, setLocating] = useState(false)
   const [resolving, setResolving] = useState(false)
@@ -154,6 +165,58 @@ notifyParent(${initialLat}, ${initialLng});
     void reverseGeocode(lat, lng)
   }
 
+  useEffect(() => {
+    if (!open) {
+      setSuggestions([])
+      return
+    }
+    const q = searchText.trim()
+    if (q.length < 3) {
+      setSuggestions([])
+      return
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=5&countrycodes=in`,
+          { headers: { Accept: "application/json" } },
+        )
+        if (!res.ok) return
+        const list = (await res.json()) as Array<{
+          place_id?: string | number
+          lat: string
+          lon: string
+          display_name?: string
+          address?: Record<string, string | undefined>
+        }>
+        if (!Array.isArray(list)) return
+        setSuggestions(
+          list.map((item, idx) => {
+            const lat = Number(item.lat)
+            const lng = Number(item.lon)
+            return {
+              placeId: String(item.place_id ?? `${idx}-${lat}-${lng}`),
+              displayName: item.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+              lat,
+              lng,
+              parsed: parseNominatimAddress(lat, lng, item.address || {}, item.display_name),
+            }
+          }),
+        )
+      } catch {
+        // ignore autocomplete errors
+      }
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [open, searchText])
+
+  const selectSuggestion = (s: SearchSuggestion) => {
+    setSuggestions([])
+    setError("")
+    iframeRef.current?.contentWindow?.postMessage({ type: "TAILORHUB_MAP_MOVE", lat: s.lat, lng: s.lng }, "*")
+    setPicked(s.parsed)
+  }
+
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault()
     const q = searchText.trim()
@@ -162,10 +225,11 @@ notifyParent(${initialLat}, ${initialLng});
     setError("")
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=1`,
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=5`,
         { headers: { Accept: "application/json" } },
       )
       const list = (await res.json()) as Array<{
+        place_id?: string | number
         lat: string
         lon: string
         display_name?: string
@@ -173,13 +237,24 @@ notifyParent(${initialLat}, ${initialLng});
       }>
       if (!Array.isArray(list) || list.length === 0) {
         setError("Location not found. Try a nearby street, area, or PIN code.")
+        setSuggestions([])
         return
       }
-      const top = list[0]
-      const lat = Number(top.lat)
-      const lng = Number(top.lon)
-      moveMapPin(lat, lng)
-      setPicked(parseNominatimAddress(lat, lng, top.address || {}, top.display_name))
+      const mapped = list.map((item, idx) => {
+        const lat = Number(item.lat)
+        const lng = Number(item.lon)
+        return {
+          placeId: String(item.place_id ?? `${idx}-${lat}-${lng}`),
+          displayName: item.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+          lat,
+          lng,
+          parsed: parseNominatimAddress(lat, lng, item.address || {}, item.display_name),
+        }
+      })
+      const top = mapped[0]
+      iframeRef.current?.contentWindow?.postMessage({ type: "TAILORHUB_MAP_MOVE", lat: top.lat, lng: top.lng }, "*")
+      setPicked(top.parsed)
+      setSuggestions(mapped.length > 1 ? mapped : [])
     } catch {
       setError("Location search failed. Tap directly on the map instead.")
     } finally {
@@ -207,23 +282,20 @@ notifyParent(${initialLat}, ${initialLng});
     )
   }
 
-  if (!open) return null
-
   return (
-    <div
-      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+      <DialogContent
+        showCloseButton={false}
+        className="z-[120] flex max-h-[92dvh] w-full max-w-[calc(100%-1rem)] flex-col gap-0 overflow-hidden rounded-2xl border border-border bg-card p-0 shadow-2xl sm:max-w-2xl"
       >
-        <div className="flex items-center justify-between border-b border-border px-5 py-3.5">
+        <div className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-5 sm:py-3.5">
           <div className="flex items-center gap-2">
             <MapPin className="h-4 w-4 text-accent" />
             <div>
-              <h3 className="text-base font-semibold">Select Delivery Location on Map</h3>
-              <p className="text-xs text-muted-foreground">Tap or drag the pin to fill your delivery address</p>
+              <DialogTitle className="text-base font-semibold">Select Delivery Location on Map</DialogTitle>
+              <DialogDescription className="text-xs text-muted-foreground">
+                Search area, use GPS, or drag the pin to fill your address
+              </DialogDescription>
             </div>
           </div>
           <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close map">
@@ -231,14 +303,14 @@ notifyParent(${initialLat}, ${initialLng});
           </Button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 border-b border-border px-5 py-3">
+        <div className="relative flex flex-wrap items-center gap-2 border-b border-border px-4 py-2.5 sm:px-5 sm:py-3">
           <form onSubmit={handleSearch} className="flex min-w-0 flex-1 items-center gap-2">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
                 value={searchText}
                 onChange={(e) => setSearchText(e.target.value)}
-                placeholder="Search area, landmark, city, or PIN code..."
+                placeholder="Search area, street, landmark, or PIN code..."
                 className="pl-9"
               />
             </div>
@@ -250,9 +322,25 @@ notifyParent(${initialLat}, ${initialLng});
             {locating ? <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" /> : <Crosshair className="mr-1.5 h-3.5 w-3.5" />}
             Current GPS
           </Button>
+
+          {suggestions.length > 0 ? (
+            <div className="absolute top-full right-4 left-4 z-30 mt-1 max-h-52 overflow-y-auto rounded-xl border border-border bg-popover p-1 shadow-xl sm:right-5 sm:left-5">
+              {suggestions.map((item) => (
+                <button
+                  key={item.placeId}
+                  type="button"
+                  onClick={() => selectSuggestion(item)}
+                  className="flex w-full items-start gap-2 rounded-lg px-3 py-2 text-left text-xs hover:bg-muted"
+                >
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="line-clamp-2 text-foreground">{item.displayName}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
 
-        <div className="relative h-72 w-full bg-muted sm:h-80">
+        <div className="relative h-60 w-full bg-muted sm:h-76">
           <iframe
             ref={iframeRef}
             title="Select delivery address on map"
@@ -261,16 +349,22 @@ notifyParent(${initialLat}, ${initialLng});
           />
         </div>
 
-        <div className="space-y-3 border-t border-border p-4">
+        <div className="space-y-3 overflow-y-auto border-t border-border p-4">
           {error ? <p className="text-xs font-medium text-destructive">{error}</p> : null}
-          <div className="rounded-xl border border-border bg-background p-3">
+          <div className="space-y-2 rounded-xl border border-border bg-background p-3">
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-accent">
                 Pinned Address
               </span>
-              {resolving ? <span className="text-xs text-muted-foreground">Resolving address...</span> : null}
+              {resolving ? (
+                <span className="text-xs text-muted-foreground">Resolving address...</span>
+              ) : picked ? (
+                <span className="text-[11px] tabular-nums text-muted-foreground">
+                  {picked.lat.toFixed(5)}, {picked.lng.toFixed(5)}
+                </span>
+              ) : null}
             </div>
-            <p className="mt-1 text-sm font-semibold text-foreground">
+            <p className="text-sm font-semibold text-foreground">
               {picked?.street || "Tap anywhere on the map"}
             </p>
             {picked?.city || picked?.state || picked?.postalCode ? (
@@ -278,6 +372,12 @@ notifyParent(${initialLat}, ${initialLng});
                 {[picked.city, picked.state, picked.postalCode, picked.country].filter(Boolean).join(", ")}
               </p>
             ) : null}
+            <Input
+              value={houseLandmark}
+              onChange={(e) => setHouseLandmark(e.target.value)}
+              placeholder="Optional: Flat / House No. / Shop Floor / Landmark"
+              className="h-9 text-xs"
+            />
           </div>
 
           <div className="flex justify-end gap-2">
@@ -289,7 +389,13 @@ notifyParent(${initialLat}, ${initialLng});
               disabled={!picked || resolving}
               onClick={() => {
                 if (!picked) return
-                onSelectAddress(picked)
+                const extra = houseLandmark.trim()
+                const finalStreet = extra && !picked.street.toLowerCase().includes(extra.toLowerCase())
+                  ? `${extra}, ${picked.street}`
+                  : picked.street
+                onSelectAddress({ ...picked, street: finalStreet })
+                setHouseLandmark("")
+                setSuggestions([])
                 onClose()
               }}
             >
@@ -297,7 +403,7 @@ notifyParent(${initialLat}, ${initialLng});
             </Button>
           </div>
         </div>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   )
 }

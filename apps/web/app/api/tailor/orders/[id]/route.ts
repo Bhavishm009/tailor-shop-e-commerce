@@ -32,15 +32,19 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({
         id: assignment.stitchingOrder.id,
         orderCode: `ST-${assignment.stitchingOrder.id.slice(-6).toUpperCase()}`,
+        staffRole: "TAILOR",
         customer: assignment.stitchingOrder.customer,
         stitchingService: assignment.stitchingOrder.stitchingService,
         clothType: assignment.stitchingOrder.clothType,
         clothSource: assignment.stitchingOrder.clothSource,
         clothName: assignment.stitchingOrder.clothName,
-        clothPrice: assignment.stitchingOrder.clothPrice,
-        stitchingPrice: assignment.stitchingOrder.stitchingPrice,
-        totalPrice: assignment.stitchingOrder.price,
+        payoutRate: assignment.payoutRate,
+        payoutAmount: assignment.payoutAmount,
+        payoutStatus: assignment.payoutStatus,
         status: assignment.stitchingOrder.status,
+        cutAt: assignment.stitchingOrder.cutAt,
+        receivedBackAt: assignment.stitchingOrder.receivedBackAt,
+        cutterName: assignment.stitchingOrder.cutterName,
         notes: assignment.stitchingOrder.notes,
         fabricImage: assignment.stitchingOrder.fabricImage,
         completedImage: assignment.stitchingOrder.completedImage,
@@ -70,18 +74,48 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json({ error: "Order not found" }, { status: 404 })
     }
 
+    const cutterSvc = await db.stitchingService.findFirst({
+      where: {
+        OR: [{ key: cutterOrder.serviceKey || "" }, { name: cutterOrder.stitchingService }],
+      },
+      select: { cutterRate: true },
+    })
+    const cutterPayments = await db.payment.findMany({
+      where: {
+        customerId: session.user.id,
+        status: "COMPLETED",
+        notes: `CUTTER_PAYOUT:${cutterOrder.id}`,
+      },
+      select: { amount: true },
+    })
+    const cutterPaid = cutterPayments.reduce((sum, p) => sum + p.amount, 0)
+    const cutterDue = cutterSvc?.cutterRate ?? 0
+    const cutterPending = Math.max(0, cutterDue - cutterPaid)
+    const cutterPayoutStatus =
+      cutterDue > 0 && cutterPending <= 0
+        ? "PAID"
+        : cutterPaid > 0 ||
+            Boolean(cutterOrder.receivedBackAt) ||
+            ["STITCHING", "QC", "COMPLETED", "DELIVERED"].includes(cutterOrder.status)
+          ? "APPROVED"
+          : "PENDING"
+
     return NextResponse.json({
       id: cutterOrder.id,
       orderCode: `ST-${cutterOrder.id.slice(-6).toUpperCase()}`,
+      staffRole: "CUTTER",
       customer: cutterOrder.customer,
       stitchingService: cutterOrder.stitchingService,
       clothType: cutterOrder.clothType,
       clothSource: cutterOrder.clothSource,
       clothName: cutterOrder.clothName,
-      clothPrice: cutterOrder.clothPrice,
-      stitchingPrice: cutterOrder.stitchingPrice,
-      totalPrice: cutterOrder.price,
+      payoutRate: cutterDue,
+      payoutAmount: cutterDue,
+      payoutStatus: cutterPayoutStatus,
       status: cutterOrder.status,
+      cutAt: cutterOrder.cutAt,
+      receivedBackAt: cutterOrder.receivedBackAt,
+      cutterName: cutterOrder.cutterName,
       notes: cutterOrder.notes,
       fabricImage: cutterOrder.fabricImage,
       completedImage: cutterOrder.completedImage,

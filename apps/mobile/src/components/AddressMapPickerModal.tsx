@@ -1,8 +1,9 @@
-import React, { useMemo, useRef, useState } from "react"
+import React, { useEffect, useMemo, useRef, useState } from "react"
 import {
   ActivityIndicator,
   Modal,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -24,6 +25,14 @@ export type PickedMobileMapAddress = {
   displayName?: string
   lat: number
   lng: number
+}
+
+type MobileSearchSuggestion = {
+  placeId: string
+  displayName: string
+  lat: number
+  lng: number
+  parsed: PickedMobileMapAddress
 }
 
 function parseNominatim(
@@ -68,11 +77,58 @@ export function AddressMapPickerModal({
   const webRef = useRef<any>(null)
 
   const [searchQuery, setSearchQuery] = useState("")
+  const [suggestions, setSuggestions] = useState<MobileSearchSuggestion[]>([])
+  const [houseLandmark, setHouseLandmark] = useState("")
   const [searching, setSearching] = useState(false)
   const [locating, setLocating] = useState(false)
   const [resolving, setResolving] = useState(false)
   const [picked, setPicked] = useState<PickedMobileMapAddress | null>(null)
   const [error, setError] = useState("")
+
+  useEffect(() => {
+    if (!visible) {
+      setSuggestions([])
+      return
+    }
+    const q = searchQuery.trim()
+    if (q.length < 3) {
+      setSuggestions([])
+      return
+    }
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch(
+          `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=5&countrycodes=in`,
+          { headers: { Accept: "application/json", "User-Agent": "TailorHubMobile/1.1" } },
+        )
+        if (!res.ok) return
+        const list = (await res.json()) as Array<{
+          place_id?: string | number
+          lat: string
+          lon: string
+          display_name?: string
+          address?: Record<string, string | undefined>
+        }>
+        if (!Array.isArray(list)) return
+        setSuggestions(
+          list.map((item, idx) => {
+            const lat = Number(item.lat)
+            const lng = Number(item.lon)
+            return {
+              placeId: String(item.place_id ?? `${idx}-${lat}-${lng}`),
+              displayName: item.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+              lat,
+              lng,
+              parsed: parseNominatim(lat, lng, item.address || {}, item.display_name),
+            }
+          }),
+        )
+      } catch {
+        // ignore autocomplete errors
+      }
+    }, 350)
+    return () => clearTimeout(timer)
+  }, [searchQuery, visible])
 
   const mapHtml = useMemo(
     () => `<!DOCTYPE html>
@@ -162,6 +218,13 @@ sendPin(${initialLat}, ${initialLng});
     }
   }
 
+  const selectSuggestion = (s: MobileSearchSuggestion) => {
+    setSuggestions([])
+    setError("")
+    webRef.current?.injectJavaScript(`window.movePin && window.movePin(${s.lat}, ${s.lng}); true;`)
+    setPicked(s.parsed)
+  }
+
   const handleSearch = async () => {
     const q = searchQuery.trim()
     if (!q) return
@@ -169,10 +232,11 @@ sendPin(${initialLat}, ${initialLng});
     setError("")
     try {
       const res = await fetch(
-        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=1`,
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}&addressdetails=1&limit=5`,
         { headers: { Accept: "application/json", "User-Agent": "TailorHubMobile/1.1" } },
       )
       const list = (await res.json()) as Array<{
+        place_id?: string | number
         lat: string
         lon: string
         display_name?: string
@@ -180,13 +244,24 @@ sendPin(${initialLat}, ${initialLng});
       }>
       if (!Array.isArray(list) || list.length === 0) {
         setError("Location not found. Try a nearby landmark or PIN code.")
+        setSuggestions([])
         return
       }
-      const top = list[0]
-      const lat = Number(top.lat)
-      const lng = Number(top.lon)
-      moveMapPin(lat, lng)
-      setPicked(parseNominatim(lat, lng, top.address || {}, top.display_name))
+      const mapped = list.map((item, idx) => {
+        const lat = Number(item.lat)
+        const lng = Number(item.lon)
+        return {
+          placeId: String(item.place_id ?? `${idx}-${lat}-${lng}`),
+          displayName: item.display_name || `${lat.toFixed(4)}, ${lng.toFixed(4)}`,
+          lat,
+          lng,
+          parsed: parseNominatim(lat, lng, item.address || {}, item.display_name),
+        }
+      })
+      const top = mapped[0]
+      webRef.current?.injectJavaScript(`window.movePin && window.movePin(${top.lat}, ${top.lng}); true;`)
+      setPicked(top.parsed)
+      setSuggestions(mapped.length > 1 ? mapped : [])
     } catch {
       setError("Search unavailable. Tap anywhere on the map to pin your address.")
     } finally {
@@ -280,6 +355,26 @@ sendPin(${initialLat}, ${initialLng});
           </Pressable>
         </View>
 
+        {/* Search Suggestions */}
+        {suggestions.length > 0 ? (
+          <View style={[styles.suggestionsBox, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>
+            <ScrollView style={{ maxHeight: 170 }} keyboardShouldPersistTaps="handled">
+              {suggestions.map((s) => (
+                <Pressable
+                  key={s.placeId}
+                  onPress={() => selectSuggestion(s)}
+                  style={[styles.suggestionRow, { borderBottomColor: tokens.border }]}
+                >
+                  <MapPin size={14} color={tokens.accent} style={{ marginTop: 2 }} />
+                  <Text style={{ flex: 1, fontSize: 12, color: tokens.foreground }} numberOfLines={2}>
+                    {s.displayName}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </View>
+        ) : null}
+
         {/* Interactive Map WebView */}
         <View style={styles.mapWrap}>
           <NativeWebView
@@ -301,7 +396,13 @@ sendPin(${initialLat}, ${initialLng});
               <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent, textTransform: "uppercase" }}>
                 Pinned Location
               </Text>
-              {resolving ? <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>Looking up address...</Text> : null}
+              {resolving ? (
+                <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>Looking up address...</Text>
+              ) : picked ? (
+                <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                  {picked.lat.toFixed(5)}, {picked.lng.toFixed(5)}
+                </Text>
+              ) : null}
             </View>
             <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={2}>
               {picked?.street || "Tap anywhere on map to place pin"}
@@ -311,13 +412,37 @@ sendPin(${initialLat}, ${initialLng});
                 {[picked.city, picked.state, picked.postalCode, picked.country].filter(Boolean).join(", ")}
               </Text>
             ) : null}
+            <TextInput
+              value={houseLandmark}
+              onChangeText={setHouseLandmark}
+              placeholder="Optional: Flat / House No. / Landmark"
+              placeholderTextColor={tokens.mutedForeground}
+              style={{
+                marginTop: 6,
+                borderWidth: 1,
+                borderColor: tokens.border,
+                backgroundColor: tokens.card,
+                color: tokens.foreground,
+                borderRadius: Math.max(8, tokens.radius - 2),
+                paddingHorizontal: 10,
+                paddingVertical: 7,
+                fontSize: 12,
+              }}
+            />
           </View>
 
           <Pressable
             disabled={!picked || resolving}
             onPress={() => {
               if (!picked) return
-              onConfirm(picked)
+              const extra = houseLandmark.trim()
+              const finalStreet =
+                extra && !picked.street.toLowerCase().includes(extra.toLowerCase())
+                  ? `${extra}, ${picked.street}`
+                  : picked.street
+              onConfirm({ ...picked, street: finalStreet })
+              setHouseLandmark("")
+              setSuggestions([])
               onClose()
             }}
             style={[
@@ -380,6 +505,20 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  suggestionsBox: {
+    marginHorizontal: 14,
+    marginBottom: 8,
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  suggestionRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   mapWrap: {
     flex: 1,

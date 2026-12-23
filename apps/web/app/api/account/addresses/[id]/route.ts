@@ -9,11 +9,14 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const { id } = await params
     const body = (await request.json()) as {
+      label?: string | null
       street?: string
       city?: string
       state?: string
       postalCode?: string
       country?: string
+      latitude?: number | null
+      longitude?: number | null
       isDefault?: boolean
     }
 
@@ -28,6 +31,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Address not found" }, { status: 404 })
     }
 
+    const latNum = Number(body.latitude)
+    const lngNum = Number(body.longitude)
+
     const updated = await db.$transaction(async (tx) => {
       if (body.isDefault) {
         await tx.address.updateMany({
@@ -39,11 +45,24 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return tx.address.update({
         where: { id: existing.id },
         data: {
+          label: body.label !== undefined ? (body.label?.trim() || null) : existing.label,
           street: body.street?.trim() ?? existing.street,
           city: body.city?.trim() ?? existing.city,
           state: body.state?.trim() ?? existing.state,
           postalCode: body.postalCode?.trim() ?? existing.postalCode,
           country: body.country?.trim() ?? existing.country,
+          latitude:
+            body.latitude !== undefined
+              ? body.latitude !== null && Number.isFinite(latNum)
+                ? latNum
+                : null
+              : existing.latitude,
+          longitude:
+            body.longitude !== undefined
+              ? body.longitude !== null && Number.isFinite(lngNum)
+                ? lngNum
+                : null
+              : existing.longitude,
           isDefault: typeof body.isDefault === "boolean" ? body.isDefault : existing.isDefault,
         },
       })

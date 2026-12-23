@@ -77,3 +77,42 @@ export function formatFileSize(bytes: number): string {
   const i = Math.floor(Math.log(bytes) / Math.log(k))
   return Math.round((bytes / Math.pow(k, i)) * 100) / 100 + " " + sizes[i]
 }
+
+export function compressImageToDataUrl(file: File, maxDim = 960, quality = 0.8): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const src = typeof reader.result === "string" ? reader.result : ""
+      if (!src) {
+        reject(new Error("Could not read selected image."))
+        return
+      }
+      const img = new Image()
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim))
+        const width = Math.max(1, Math.round(img.width * scale))
+        const height = Math.max(1, Math.round(img.height * scale))
+        const canvas = document.createElement("canvas")
+        canvas.width = width
+        canvas.height = height
+        const ctx = canvas.getContext("2d")
+        if (!ctx) {
+          resolve(src)
+          return
+        }
+        ctx.drawImage(img, 0, 0, width, height)
+        resolve(canvas.toDataURL("image/jpeg", quality))
+      }
+      img.onerror = () => reject(new Error("Invalid image file."))
+      img.src = src
+    }
+    reader.onerror = () => reject(new Error("Failed to read file."))
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function dataUrlToFile(dataUrl: string, filename = `fabric-${Date.now()}.jpg`): Promise<File> {
+  const res = await fetch(dataUrl)
+  const blob = await res.blob()
+  return new File([blob], filename, { type: blob.type || "image/jpeg" })
+}

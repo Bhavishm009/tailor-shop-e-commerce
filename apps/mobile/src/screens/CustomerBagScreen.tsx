@@ -81,6 +81,8 @@ export function CustomerBagScreen({
   const [city, setCity] = useState(guestAddress?.city || "")
   const [stateName, setStateName] = useState(guestAddress?.state || "")
   const [postalCode, setPostalCode] = useState(guestAddress?.postalCode || "")
+  const [addressLatitude, setAddressLatitude] = useState<number | null>(guestAddress?.latitude ?? null)
+  const [addressLongitude, setAddressLongitude] = useState<number | null>(guestAddress?.longitude ?? null)
   const [savingAddr, setSavingAddr] = useState(false)
   const [addrSubmitted, setAddrSubmitted] = useState(false)
   const [placing, setPlacing] = useState(false)
@@ -170,6 +172,8 @@ export function CustomerBagScreen({
     city: string
     state: string
     postalCode: string
+    latitude?: number | null
+    longitude?: number | null
   }): Promise<AddressItem | null> => {
     const res = await authFetch("/api/account/addresses", {
       method: "POST",
@@ -179,6 +183,8 @@ export function CustomerBagScreen({
         state: addrPayload.state.trim(),
         postalCode: addrPayload.postalCode.trim(),
         country: "India",
+        latitude: addrPayload.latitude ?? addressLatitude,
+        longitude: addrPayload.longitude ?? addressLongitude,
         isDefault: addresses.length === 0,
       }),
     })
@@ -208,6 +214,8 @@ export function CustomerBagScreen({
         state: stateName.trim(),
         postalCode: postalCode.trim(),
         country: "India",
+        latitude: addressLatitude,
+        longitude: addressLongitude,
       })
       setStep("auth")
       return
@@ -334,6 +342,8 @@ export function CustomerBagScreen({
           if (picked.city) setCity(picked.city)
           if (picked.state) setStateName(picked.state)
           if (picked.postalCode) setPostalCode(picked.postalCode)
+          setAddressLatitude(picked.lat)
+          setAddressLongitude(picked.lng)
         }}
       />
 

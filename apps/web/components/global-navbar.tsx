@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { useCart } from "@/components/cart-provider"
 import { ThemeToggle } from "@/components/theme-toggle"
+import { GlobalQrScannerButton } from "@/components/global-qr-scanner"
 import { SmartSearchInput } from "@/components/smart-search-input"
 import { Heart, Menu, Search, ShoppingCart, X } from "lucide-react"
 import { getDashboardByRole } from "@/lib/role-routes"
@@ -153,6 +154,7 @@ export function GlobalNavbar() {
               </Button>
 
               <ThemeToggle />
+              {session?.user ? <GlobalQrScannerButton userRole={session.user.role} /> : null}
 
               <div className="hidden items-center gap-2 lg:flex">
                 {session?.user ? (

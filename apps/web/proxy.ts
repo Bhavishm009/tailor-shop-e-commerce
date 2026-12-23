@@ -6,6 +6,16 @@ import { extractBearerToken, verifyMobileToken } from "@/lib/mobile-auth"
 import { getDashboardByRole, hasRoleAccess } from "@/lib/role-routes"
 
 export async function proxy(request: NextRequest) {
+  if (request.method === "OPTIONS") {
+    return new NextResponse(null, {
+      status: 204,
+      headers: {
+        "Access-Control-Allow-Origin": "*",
+        "Access-Control-Allow-Methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
+        "Access-Control-Allow-Headers": "Content-Type, Authorization, X-Requested-With",
+      },
+    })
+  }
   const secret = getAuthSecret()
   const token = await getToken({
     req: request,
@@ -28,6 +38,24 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  const pathname = request.nextUrl.pathname
+  const protectedPrefixes = [
+    "/admin",
+    "/accountant",
+    "/customer-care",
+    "/tailor",
+    "/customer",
+    "/api/admin",
+    "/api/accountant",
+    "/api/customer-care",
+    "/api/tailor",
+    "/api/customer",
+  ]
+  const requiresAuthMatch = protectedPrefixes.some((p) => pathname.startsWith(p))
+  if (!requiresAuthMatch) {
+    return NextResponse.next()
+  }
+
   if (!authenticated) {
     if (request.nextUrl.pathname.startsWith("/api/")) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
@@ -36,8 +64,6 @@ export async function proxy(request: NextRequest) {
     loginUrl.searchParams.set("callbackUrl", `${request.nextUrl.pathname}${request.nextUrl.search}`)
     return NextResponse.redirect(loginUrl)
   }
-
-  const pathname = request.nextUrl.pathname
 
   const checks: Array<{ prefix: string; required: "ADMIN" | "ACCOUNTANT" | "CUSTOMER_CARE" | "TAILOR" | "CUSTOMER" }> = [
     { prefix: "/admin", required: "ADMIN" },
@@ -76,10 +102,6 @@ export const config = {
     "/customer-care/:path*",
     "/tailor/:path*",
     "/customer/:path*",
-    "/api/admin/:path*",
-    "/api/accountant/:path*",
-    "/api/customer-care/:path*",
-    "/api/tailor/:path*",
-    "/api/customer/:path*",
+    "/api/:path*",
   ],
 }

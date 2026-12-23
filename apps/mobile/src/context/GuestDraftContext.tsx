@@ -3,6 +3,8 @@ import { Alert } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { useAuth } from "./AuthContext"
 import { useCartWishlist } from "./CartWishlistContext"
+import { normalizeMobileRoles } from "../config/roles"
+import { appendImageToFormData } from "../utils/formUpload"
 
 const GUEST_DRAFTS_KEY = "tailorhub_guest_order_drafts_v1"
 
@@ -14,6 +16,8 @@ export type GuestAddressDraft = {
   state: string
   postalCode: string
   country: string
+  latitude?: number | null
+  longitude?: number | null
 }
 
 export type GuestCheckoutDraft = {
@@ -23,16 +27,34 @@ export type GuestCheckoutDraft = {
   createdAt: number
 }
 
-export type GuestCustomOrderDraft = {
+export type GuestCustomOrderItemDraft = {
   serviceKey: string
   serviceName: string
-  quantity?: number
+  quantity: number
   fabricMode: "WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC" | "WITHOUT_FABRIC"
   clothType: string
   fabricOptionId?: string
   fabricMeters?: number
+  fabricImageUrl?: string
+  fabricImageUri?: string
+  measurementId?: string
   measurementName: string
-  measurementData: Record<string, number | string>
+  measurementData?: Record<string, number | string>
+  notes?: string
+}
+
+export type GuestCustomOrderDraft = {
+  items?: GuestCustomOrderItemDraft[]
+  // Legacy single-item fallback fields
+  serviceKey?: string
+  serviceName?: string
+  quantity?: number
+  fabricMode?: "WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC" | "WITHOUT_FABRIC"
+  clothType?: string
+  fabricOptionId?: string
+  fabricMeters?: number
+  measurementName?: string
+  measurementData?: Record<string, number | string>
   notes?: string
   address: GuestAddressDraft
   createdAt: number
@@ -136,7 +158,9 @@ export function GuestDraftProvider({
 
   // Auto-upload locally stored address, measurements & pending orders right after login/signup
   useEffect(() => {
-    if (!hydrated || !user || !token || user.role !== "CUSTOMER") return
+    if (!hydrated || !user || !token) return
+    const userRoles = normalizeMobileRoles(user.role, user.roles)
+    if (!userRoles.includes("CUSTOMER")) return
     if (!drafts.pendingCheckout && !drafts.pendingCustomOrder) return
     if (syncingRef.current) return
     syncingRef.current = true
@@ -158,6 +182,8 @@ export function GuestDraftProvider({
               state: addrSource.state,
               postalCode: addrSource.postalCode,
               country: addrSource.country || "India",
+              latitude: addrSource.latitude ?? null,
+              longitude: addrSource.longitude ?? null,
               isDefault: true,
             }),
           })
@@ -188,46 +214,106 @@ export function GuestDraftProvider({
           }
         }
 
-        // 3. Submit pending Custom Stitching Order if queued (includes saving measurement + contact info online)
+        // 3. Submit pending Custom Stitching Order if queued (supports multi-item basket)
         if (drafts.pendingCustomOrder) {
           const c = drafts.pendingCustomOrder
-          await authFetch("/api/measurements", {
-            method: "POST",
-            body: JSON.stringify({
-              name: c.measurementName,
-              ...c.measurementData,
-              notes: c.notes,
-            }),
-          }).catch(() => undefined)
+          const draftItems: GuestCustomOrderItemDraft[] =
+            Array.isArray(c.items) && c.items.length > 0
+              ? c.items
+              : c.serviceKey
+                ? [
+                    {
+                      serviceKey: c.serviceKey,
+                      serviceName: c.serviceName || "Garment",
+                      quantity: Math.max(1, c.quantity || 1),
+                      fabricMode: c.fabricMode || "WITH_SHOP_FABRIC",
+                      clothType: c.clothType || "COTTON",
+                      fabricOptionId: c.fabricOptionId,
+                      fabricMeters: c.fabricMeters,
+                      measurementName: c.measurementName || "Custom Fit",
+                      measurementData: c.measurementData,
+                      notes: c.notes,
+                    },
+                  ]
+                : []
 
-          const customRes = await authFetch("/api/stitching-orders", {
-            method: "POST",
-            body: JSON.stringify({
-              items: [
-                {
-                  serviceKey: c.serviceKey,
-                  quantity: Math.max(1, c.quantity || 1),
-                  fabricMode: c.fabricMode,
-                  clothType: c.clothType,
-                  fabricOptionId: c.fabricOptionId,
-                  fabricMeters: c.fabricMeters,
-                  measurementName: c.measurementName,
-                  measurementData: c.measurementData,
-                  notes: c.notes,
-                },
-              ],
-              contactName: c.address.contactName,
-              contactPhone: c.address.contactPhone,
-              addressLine1: c.address.street,
-              addressCity: c.address.city,
-              addressState: c.address.state,
-              addressPostalCode: c.address.postalCode,
-              addressCountry: c.address.country || "India",
-            }),
-          })
-          if (customRes.ok) {
-            delete nextDrafts.pendingCustomOrder
-            completedMessages.push(`Your custom ${c.serviceName} booking is confirmed!`)
+          const resolvedItems = []
+          for (const it of draftItems) {
+            let measId = it.measurementId
+            if (!measId && it.measurementData) {
+              const mRes = await authFetch("/api/measurements", {
+                method: "POST",
+                body: JSON.stringify({
+                  name: it.measurementName,
+                  ...it.measurementData,
+                  notes: it.notes,
+                }),
+              }).catch(() => null)
+              if (mRes?.ok) {
+                const mData = (await mRes.json().catch(() => ({}))) as { id?: string }
+                if (mData.id) measId = mData.id
+              }
+            }
+            let fabricImg = it.fabricImageUrl || ""
+            if (!fabricImg && it.fabricImageUri && it.fabricMode !== "WITHOUT_FABRIC") {
+              try {
+                const formData = new FormData()
+                await appendImageToFormData(formData, "file", it.fabricImageUri, `fabric-${Date.now()}.jpg`, "image/jpeg")
+                formData.append("folder", "/tailorhub/custom-orders/fabric")
+                const upRes = await authFetch("/api/uploads/imagekit", {
+                  method: "POST",
+                  body: formData,
+                })
+                if (upRes.ok) {
+                  const upJson = (await upRes.json().catch(() => ({}))) as { url?: string }
+                  if (upJson.url) fabricImg = upJson.url
+                }
+              } catch {
+                // fallback if upload fails
+              }
+            }
+            resolvedItems.push({
+              serviceKey: it.serviceKey,
+              quantity: Math.max(1, it.quantity || 1),
+              fabricMode: it.fabricMode,
+              clothType: it.clothType,
+              fabricOptionId: it.fabricOptionId,
+              fabricMeters: it.fabricMeters,
+              fabricImage: fabricImg || undefined,
+              measurementId: measId || undefined,
+              measurementName: measId ? undefined : it.measurementName,
+              measurementData: measId ? undefined : it.measurementData,
+              notes: it.notes,
+            })
+          }
+
+          if (resolvedItems.length > 0) {
+            const customRes = await authFetch("/api/stitching-orders", {
+              method: "POST",
+              body: JSON.stringify({
+                items: resolvedItems,
+                contactName: c.address.contactName,
+                contactPhone: c.address.contactPhone,
+                addressLine1: c.address.street,
+                addressCity: c.address.city,
+                addressState: c.address.state,
+                addressPostalCode: c.address.postalCode,
+                addressCountry: c.address.country || "India",
+                addressLatitude: c.address.latitude ?? null,
+                addressLongitude: c.address.longitude ?? null,
+              }),
+            })
+            if (customRes.ok) {
+              delete nextDrafts.pendingCustomOrder
+              const label =
+                draftItems.length > 1
+                  ? `${draftItems.length} custom garments`
+                  : draftItems[0]?.serviceName || "custom garment"
+              completedMessages.push(`Your ${label} booking is confirmed!`)
+            } else {
+              const errBody = (await customRes.json().catch(() => ({}))) as { error?: string }
+              Alert.alert("Order Sync Issue", errBody.error || "Could not finalize your custom order. Please retry.")
+            }
           }
         }
 

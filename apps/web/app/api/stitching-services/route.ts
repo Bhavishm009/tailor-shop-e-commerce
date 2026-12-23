@@ -24,7 +24,7 @@ export async function GET() {
     await ensureDefaultsIfEmpty()
     const services = await db.stitchingService.findMany({
       where: { isActive: true },
-      orderBy: [{ category: "asc" }, { name: "asc" }],
+      orderBy: [{ createdAt: "desc" }, { name: "asc" }],
     })
 
     return NextResponse.json(

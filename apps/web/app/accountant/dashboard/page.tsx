@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { ArrowRight, CheckCircle2, Clock, DollarSign, Scissors, ShoppingBag, Wallet } from "lucide-react"
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
 import { formatDisplayDate } from "@/lib/date-format"
 
 type AccountantOverview = {
@@ -120,6 +121,73 @@ export default function AccountantDashboardPage() {
                 Approved queue: ₹{data.approvedPayoutAmount.toLocaleString("en-IN")}
               </p>
             </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card className="p-5 sm:p-6">
+              <h2 className="mb-1 text-base font-semibold">Revenue Mix</h2>
+              <p className="mb-4 text-xs text-muted-foreground">Bespoke custom vs Ready-made store</p>
+              <ResponsiveContainer width="100%" height={230}>
+                <BarChart
+                  data={[
+                    { channel: "Custom Stitching", amount: Math.round(data.stitchingRevenue) },
+                    { channel: "Ready-Made Store", amount: Math.round(data.ecommerceRevenue) },
+                  ]}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
+                  <XAxis dataKey="channel" stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                  <YAxis stroke="var(--muted-foreground)" fontSize={12} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--popover)",
+                      borderColor: "var(--border)",
+                      borderRadius: "0.75rem",
+                      color: "var(--popover-foreground)",
+                    }}
+                  />
+                  <Bar dataKey="amount" fill="var(--chart-1)" radius={[6, 6, 0, 0]} name="Revenue (Rs.)" />
+                </BarChart>
+              </ResponsiveContainer>
+            </Card>
+
+            <Card className="p-5 sm:p-6">
+              <h2 className="mb-1 text-base font-semibold">Workshop Payout Settlement</h2>
+              <p className="mb-4 text-xs text-muted-foreground">Pending vs Approved vs Settled wages</p>
+              <ResponsiveContainer width="100%" height={200}>
+                <PieChart>
+                  <Pie
+                    data={[
+                      { name: "Settled", value: Math.round(data.paidPayoutAmount), fill: "#10b981" },
+                      { name: "Approved Queue", value: Math.round(data.approvedPayoutAmount), fill: "#3b82f6" },
+                      { name: "Pending", value: Math.round(data.pendingPayoutAmount), fill: "#f59e0b" },
+                    ]}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={48}
+                    outerRadius={76}
+                    paddingAngle={3}
+                    dataKey="value"
+                  >
+                    <Cell fill="#10b981" />
+                    <Cell fill="#3b82f6" />
+                    <Cell fill="#f59e0b" />
+                  </Pie>
+                  <Tooltip
+                    contentStyle={{
+                      backgroundColor: "var(--popover)",
+                      borderColor: "var(--border)",
+                      borderRadius: "0.75rem",
+                      color: "var(--popover-foreground)",
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
+              <div className="flex flex-wrap justify-center gap-2 text-xs">
+                <Badge variant="outline">Settled: ₹{data.paidPayoutAmount.toLocaleString("en-IN")}</Badge>
+                <Badge variant="outline">Approved: ₹{data.approvedPayoutAmount.toLocaleString("en-IN")}</Badge>
+                <Badge variant="outline">Pending: ₹{data.pendingPayoutAmount.toLocaleString("en-IN")}</Badge>
+              </div>
+            </Card>
           </div>
 
           <Card className="p-6">

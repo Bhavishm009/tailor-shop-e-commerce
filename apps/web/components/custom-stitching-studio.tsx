@@ -9,11 +9,14 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Copy,
   MapPin,
   Minus,
   Plus,
   Ruler,
   Scissors,
+  Search,
+  Trash2,
   Upload,
 } from "lucide-react"
 import { SiteFooter } from "@/components/site-footer"
@@ -24,10 +27,9 @@ import { Textarea } from "@/components/ui/textarea"
 import { Progress } from "@/components/ui/progress"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
-import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
 import { useI18n } from "@/components/i18n-provider"
-import { isValidImageFile, uploadFile } from "@/lib/file-upload"
+import { compressImageToDataUrl, dataUrlToFile, isValidImageFile, uploadFile } from "@/lib/file-upload"
 import { cn } from "@/lib/utils"
 
 const GUEST_CUSTOM_DRAFT_KEY = "tailorhub_web_guest_custom_draft_v1"
@@ -66,20 +68,24 @@ type MeasurementOption = {
 
 type SavedAddress = {
   id: string
+  label?: string | null
   street: string
   city: string
   state: string
   postalCode: string
   country: string
+  latitude?: number | null
+  longitude?: number | null
   isDefault: boolean
 }
 
 type FabricMode = "WITH_SHOP_FABRIC" | "WITH_OWN_FABRIC" | "WITHOUT_FABRIC"
 
-type WebCustomOrderDraft = {
-  step: 1 | 2 | 3 | 4
+export type StudioOrderItemDraft = {
+  clientId: string
   serviceKey: string
   quantity: number
+  quantityText: string
   fabricMode: FabricMode
   clothType: string
   fabricOptionId: string
@@ -94,6 +100,28 @@ type WebCustomOrderDraft = {
   hip: string
   sleeveLength: string
   notes: string
+}
+
+type WebCustomOrderDraft = {
+  step: 1 | 2 | 3 | 4
+  items?: StudioOrderItemDraft[]
+  // Legacy single-item fallback fields
+  serviceKey?: string
+  quantity?: number
+  fabricMode?: FabricMode
+  clothType?: string
+  fabricOptionId?: string
+  fabricMeters?: string
+  fabricImageUrl?: string
+  selectedMeasurementId?: string
+  measurementName?: string
+  chest?: string
+  waist?: string
+  shoulder?: string
+  garmentLength?: string
+  hip?: string
+  sleeveLength?: string
+  notes?: string
   contactName: string
   contactPhone: string
   addressLine1: string
@@ -101,6 +129,8 @@ type WebCustomOrderDraft = {
   addressState: string
   addressPostalCode: string
   addressCountry: string
+  addressLatitude?: number | null
+  addressLongitude?: number | null
   pendingAutoSubmit?: boolean
   createdAt: number
 }
@@ -120,6 +150,41 @@ const METER_PRESETS = ["1.5", "2", "2.5", "3", "3.5"]
 const formatCurrency = (value: number) =>
   new Intl.NumberFormat("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(value)
 
+function makeDraftId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID()
+  }
+  return `garment_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+}
+
+function createStudioItem(
+  serviceKey = "",
+  fabricOptionId = "",
+  overrides?: Partial<StudioOrderItemDraft>,
+): StudioOrderItemDraft {
+  return {
+    clientId: makeDraftId(),
+    serviceKey,
+    quantity: 1,
+    quantityText: "1",
+    fabricMode: "WITH_SHOP_FABRIC",
+    clothType: "COTTON",
+    fabricOptionId,
+    fabricMeters: "2.5",
+    fabricImageUrl: "",
+    selectedMeasurementId: "",
+    measurementName: "",
+    chest: "40",
+    waist: "33",
+    shoulder: "17.5",
+    garmentLength: "29",
+    hip: "",
+    sleeveLength: "",
+    notes: "",
+    ...overrides,
+  }
+}
+
 export function CustomStitchingStudio({
   initialServices = [],
   initialFabrics = [],
@@ -133,6 +198,8 @@ export function CustomStitchingStudio({
   const role = session?.user?.role
   const isCustomer = Boolean(session?.user && role === "CUSTOMER")
 
+  const defaultFabricId = (initialFabrics.find((f) => f.stockMeters > 0) || initialFabrics[0])?.id || ""
+
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
   const [services, setServices] = useState<ServiceOption[]>(initialServices)
   const [fabrics, setFabrics] = useState<FabricOption[]>(initialFabrics)
@@ -140,27 +207,17 @@ export function CustomStitchingStudio({
   const [addresses, setAddresses] = useState<SavedAddress[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(initialServices.length === 0)
 
-  const [serviceKey, setServiceKey] = useState(() => initialServices[0]?.key || "")
-  const [quantity, setQuantity] = useState(1)
-  const [fabricMode, setFabricMode] = useState<FabricMode>("WITH_SHOP_FABRIC")
-  const [clothType, setClothType] = useState("COTTON")
-  const [fabricOptionId, setFabricOptionId] = useState(
-    () => (initialFabrics.find((f) => f.stockMeters > 0) || initialFabrics[0])?.id || "",
-  )
-  const [fabricMeters, setFabricMeters] = useState("2.5")
-  const [fabricImageUrl, setFabricImageUrl] = useState("")
-  const [uploadingFabric, setUploadingFabric] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState(0)
+  const [items, setItems] = useState<StudioOrderItemDraft[]>(() => [
+    createStudioItem(initialServices[0]?.key || "", defaultFabricId),
+  ])
+  const [activeItemIdx, setActiveItemIdx] = useState(0)
 
-  const [selectedMeasurementId, setSelectedMeasurementId] = useState("")
-  const [measurementName, setMeasurementName] = useState("")
-  const [chest, setChest] = useState("40")
-  const [waist, setWaist] = useState("33")
-  const [shoulder, setShoulder] = useState("17.5")
-  const [garmentLength, setGarmentLength] = useState("29")
-  const [hip, setHip] = useState("")
-  const [sleeveLength, setSleeveLength] = useState("")
-  const [notes, setNotes] = useState("")
+  const [serviceSearch, setServiceSearch] = useState("")
+  const [serviceCategory, setServiceCategory] = useState("ALL")
+  const [fabricSearch, setFabricSearch] = useState("")
+
+  const [uploadingItemId, setUploadingItemId] = useState<string | null>(null)
+  const [uploadProgress, setUploadProgress] = useState(0)
 
   const [selectedAddressId, setSelectedAddressId] = useState("")
   const [useNewAddress, setUseNewAddress] = useState(false)
@@ -171,6 +228,8 @@ export function CustomStitchingStudio({
   const [addressState, setAddressState] = useState("")
   const [addressPostalCode, setAddressPostalCode] = useState("")
   const [addressCountry, setAddressCountry] = useState("India")
+  const [addressLatitude, setAddressLatitude] = useState<number | null>(null)
+  const [addressLongitude, setAddressLongitude] = useState<number | null>(null)
   const [mapModalOpen, setMapModalOpen] = useState(false)
 
   const [submitting, setSubmitting] = useState(false)
@@ -181,12 +240,65 @@ export function CustomStitchingStudio({
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const autoSubmitTriggeredRef = useRef(false)
 
+  const safeIdx = Math.min(Math.max(0, activeItemIdx), Math.max(0, items.length - 1))
+  const activeItem = items[safeIdx] || items[0]
+
+  const updateActiveItem = (patch: Partial<StudioOrderItemDraft>) => {
+    setItems((prev) =>
+      prev.map((it, idx) => (idx === safeIdx ? { ...it, ...patch } : it)),
+    )
+  }
+
+  const addAnotherGarment = () => {
+    const availFab = fabrics.find((f) => f.stockMeters > 0) || fabrics[0]
+    const nextItem = createStudioItem(services[0]?.key || "", availFab?.id || "")
+    setItems((prev) => {
+      const next = [...prev, nextItem]
+      setActiveItemIdx(next.length - 1)
+      return next
+    })
+  }
+
+  const duplicateActiveGarment = () => {
+    if (!activeItem) return
+    const copy: StudioOrderItemDraft = { ...activeItem, clientId: makeDraftId() }
+    setItems((prev) => {
+      const next = [...prev.slice(0, safeIdx + 1), copy, ...prev.slice(safeIdx + 1)]
+      setActiveItemIdx(safeIdx + 1)
+      return next
+    })
+  }
+
+  const removeGarmentAt = (idxToRemove: number) => {
+    setItems((prev) => {
+      if (prev.length <= 1) return prev
+      const next = prev.filter((_, idx) => idx !== idxToRemove)
+      setActiveItemIdx((cur) => Math.min(cur, next.length - 1))
+      return next
+    })
+  }
+
+  const copyMeasurementsFromFirst = () => {
+    if (items.length < 2 || safeIdx === 0) return
+    const first = items[0]
+    updateActiveItem({
+      selectedMeasurementId: first.selectedMeasurementId,
+      measurementName: first.measurementName,
+      chest: first.chest,
+      waist: first.waist,
+      shoulder: first.shoulder,
+      garmentLength: first.garmentLength,
+      hip: first.hip,
+      sleeveLength: first.sleeveLength,
+    })
+  }
+
   // Sync query-selected service & refresh catalog only if initial SSR props were empty
   useEffect(() => {
     const params = new URLSearchParams(window.location.search)
     const requestedService = params.get("service")?.trim()
     if (requestedService && initialServices.some((s) => s.key === requestedService)) {
-      setServiceKey(requestedService)
+      setItems((prev) => prev.map((it, idx) => (idx === 0 ? { ...it, serviceKey: requestedService } : it)))
     }
     if (initialServices.length > 0 && initialFabrics.length > 0) {
       setLoadingCatalog(false)
@@ -207,18 +319,19 @@ export function CustomStitchingStudio({
         setServices(svcList)
         setFabrics(fabList)
 
-        setServiceKey((prev) => {
-          if (requestedService && svcList.some((s) => s.key === requestedService)) {
-            return requestedService
-          }
-          if (prev && svcList.some((s) => s.key === prev)) return prev
-          return svcList[0]?.key || ""
-        })
-
         const availableFabric = fabList.find((f) => f.stockMeters > 0) || fabList[0]
-        if (availableFabric) {
-          setFabricOptionId((prev) => prev || availableFabric.id)
-        }
+        setItems((prev) =>
+          prev.map((it, idx) => ({
+            ...it,
+            serviceKey:
+              idx === 0 && requestedService && svcList.some((s) => s.key === requestedService)
+                ? requestedService
+                : it.serviceKey && svcList.some((s) => s.key === it.serviceKey)
+                  ? it.serviceKey
+                  : svcList[0]?.key || "",
+            fabricOptionId: it.fabricOptionId || availableFabric?.id || "",
+          })),
+        )
       } finally {
         if (mounted) setLoadingCatalog(false)
       }
@@ -229,28 +342,43 @@ export function CustomStitchingStudio({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Restore draft from localStorage on mount
+  // Restore draft from localStorage on mount (supports both legacy single & multi-item drafts)
   useEffect(() => {
     if (typeof window === "undefined") return
     try {
       const raw = window.localStorage.getItem(GUEST_CUSTOM_DRAFT_KEY)
       if (!raw) return
       const draft = JSON.parse(raw) as Partial<WebCustomOrderDraft>
-      if (draft.serviceKey) setServiceKey(draft.serviceKey)
-      if (typeof draft.quantity === "number" && draft.quantity > 0) setQuantity(draft.quantity)
-      if (draft.fabricMode) setFabricMode(draft.fabricMode)
-      if (draft.clothType) setClothType(draft.clothType)
-      if (draft.fabricOptionId) setFabricOptionId(draft.fabricOptionId)
-      if (draft.fabricMeters) setFabricMeters(draft.fabricMeters)
-      if (draft.fabricImageUrl) setFabricImageUrl(draft.fabricImageUrl)
-      if (draft.measurementName) setMeasurementName(draft.measurementName)
-      if (draft.chest) setChest(draft.chest)
-      if (draft.waist) setWaist(draft.waist)
-      if (draft.shoulder) setShoulder(draft.shoulder)
-      if (draft.garmentLength) setGarmentLength(draft.garmentLength)
-      if (draft.hip) setHip(draft.hip)
-      if (draft.sleeveLength) setSleeveLength(draft.sleeveLength)
-      if (draft.notes) setNotes(draft.notes)
+      if (Array.isArray(draft.items) && draft.items.length > 0) {
+        setItems(
+          draft.items.map((it) => ({
+            ...createStudioItem(),
+            ...it,
+            clientId: it.clientId || makeDraftId(),
+            quantityText: it.quantityText || String(it.quantity || 1),
+          })),
+        )
+      } else if (draft.serviceKey) {
+        setItems([
+          createStudioItem(draft.serviceKey, draft.fabricOptionId || "", {
+            quantity: typeof draft.quantity === "number" && draft.quantity > 0 ? draft.quantity : 1,
+            quantityText: String(typeof draft.quantity === "number" && draft.quantity > 0 ? draft.quantity : 1),
+            fabricMode: draft.fabricMode || "WITH_SHOP_FABRIC",
+            clothType: draft.clothType || "COTTON",
+            fabricMeters: draft.fabricMeters || "2.5",
+            fabricImageUrl: draft.fabricImageUrl || "",
+            selectedMeasurementId: draft.selectedMeasurementId || "",
+            measurementName: draft.measurementName || "",
+            chest: draft.chest || "40",
+            waist: draft.waist || "33",
+            shoulder: draft.shoulder || "17.5",
+            garmentLength: draft.garmentLength || "29",
+            hip: draft.hip || "",
+            sleeveLength: draft.sleeveLength || "",
+            notes: draft.notes || "",
+          }),
+        ])
+      }
       if (draft.contactName) setContactName(draft.contactName)
       if (draft.contactPhone) setContactPhone(draft.contactPhone)
       if (draft.addressLine1) setAddressLine1(draft.addressLine1)
@@ -258,6 +386,8 @@ export function CustomStitchingStudio({
       if (draft.addressState) setAddressState(draft.addressState)
       if (draft.addressPostalCode) setAddressPostalCode(draft.addressPostalCode)
       if (draft.addressCountry) setAddressCountry(draft.addressCountry)
+      if (typeof draft.addressLatitude === "number") setAddressLatitude(draft.addressLatitude)
+      if (typeof draft.addressLongitude === "number") setAddressLongitude(draft.addressLongitude)
       if (draft.step && [1, 2, 3, 4].includes(draft.step)) {
         setStep(draft.step)
       }
@@ -266,7 +396,7 @@ export function CustomStitchingStudio({
     }
   }, [])
 
-  // Load saved customer measurements & addresses only when signed in as customer
+  // Load saved customer measurements & addresses when signed in as customer
   useEffect(() => {
     if (!isCustomer) {
       setMeasurements([])
@@ -304,42 +434,58 @@ export function CustomStitchingStudio({
     }
   }, [isCustomer, session?.user?.name])
 
-  const selectedService = useMemo(
-    () => services.find((s) => s.key === serviceKey) || null,
-    [serviceKey, services],
-  )
-  const selectedFabric = useMemo(
-    () => (fabricMode === "WITH_SHOP_FABRIC" ? fabrics.find((f) => f.id === fabricOptionId) || null : null),
-    [fabricMode, fabricOptionId, fabrics],
+  const serviceCategories = useMemo(
+    () => ["ALL", ...Array.from(new Set(services.map((s) => s.category).filter(Boolean)))],
+    [services],
   )
 
-  const metersNum = Number(fabricMeters)
-  const safeMeters = Number.isFinite(metersNum) && metersNum > 0 ? metersNum : 0
-  const unitStitchingPrice = selectedService?.customerPrice || 0
-  const unitFabricPrice =
-    fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.sellRatePerMeter * safeMeters : 0
-  const estimatedTotal = (unitStitchingPrice + unitFabricPrice) * Math.max(1, quantity)
+  const filteredServices = useMemo(() => {
+    const q = serviceSearch.trim().toLowerCase()
+    return services.filter((s) => {
+      if (serviceCategory !== "ALL" && s.category !== serviceCategory) return false
+      if (!q) return true
+      return `${s.name} ${s.category} ${s.key}`.toLowerCase().includes(q)
+    })
+  }, [serviceCategory, serviceSearch, services])
+
+  const filteredFabrics = useMemo(() => {
+    const q = fabricSearch.trim().toLowerCase()
+    if (!q) return fabrics
+    return fabrics.filter((f) => `${f.name} ${f.clothType} ${f.description || ""}`.toLowerCase().includes(q))
+  }, [fabricSearch, fabrics])
+
+  const itemBreakdowns = useMemo(() => {
+    return items.map((item) => {
+      const svc = services.find((s) => s.key === item.serviceKey) || null
+      const fab =
+        item.fabricMode === "WITH_SHOP_FABRIC" ? fabrics.find((f) => f.id === item.fabricOptionId) || null : null
+      const meters = Number(item.fabricMeters)
+      const safeMeters = Number.isFinite(meters) && meters > 0 ? meters : 0
+      const qty = Math.max(1, item.quantity || 1)
+      const unitStitching = svc?.customerPrice || 0
+      const unitFabric = fab ? fab.sellRatePerMeter * safeMeters : 0
+      return {
+        item,
+        svc,
+        fab,
+        safeMeters,
+        qty,
+        unitStitching,
+        unitFabric,
+        lineTotal: (unitStitching + unitFabric) * qty,
+      }
+    })
+  }, [fabrics, items, services])
+
+  const totalPieces = itemBreakdowns.reduce((sum, b) => sum + b.qty, 0)
+  const totalStitching = itemBreakdowns.reduce((sum, b) => sum + b.unitStitching * b.qty, 0)
+  const totalFabric = itemBreakdowns.reduce((sum, b) => sum + b.unitFabric * b.qty, 0)
+  const estimatedTotal = totalStitching + totalFabric
 
   const buildDraftPayload = useCallback(
     (pendingAutoSubmit: boolean): WebCustomOrderDraft => ({
       step,
-      serviceKey,
-      quantity,
-      fabricMode,
-      clothType:
-        fabricMode === "WITH_SHOP_FABRIC" && selectedFabric ? selectedFabric.clothType : clothType || "COTTON",
-      fabricOptionId,
-      fabricMeters,
-      fabricImageUrl,
-      selectedMeasurementId,
-      measurementName,
-      chest,
-      waist,
-      shoulder,
-      garmentLength,
-      hip,
-      sleeveLength,
-      notes,
+      items,
       contactName,
       contactPhone,
       addressLine1,
@@ -347,43 +493,51 @@ export function CustomStitchingStudio({
       addressState,
       addressPostalCode,
       addressCountry,
+      addressLatitude,
+      addressLongitude,
       pendingAutoSubmit,
       createdAt: Date.now(),
     }),
     [
       addressCity,
       addressCountry,
+      addressLatitude,
       addressLine1,
+      addressLongitude,
       addressPostalCode,
       addressState,
-      chest,
-      clothType,
       contactName,
       contactPhone,
-      fabricImageUrl,
-      fabricMeters,
-      fabricMode,
-      fabricOptionId,
-      garmentLength,
-      hip,
-      measurementName,
-      notes,
-      quantity,
-      selectedFabric,
-      selectedMeasurementId,
-      serviceKey,
-      shoulder,
-      sleeveLength,
+      items,
       step,
-      waist,
     ],
   )
 
   const submitDraftOrder = useCallback(
     async (draft: WebCustomOrderDraft, chosenSavedAddress?: SavedAddress) => {
-      const targetService = services.find((s) => s.key === draft.serviceKey)
-      const targetFabric =
-        draft.fabricMode === "WITH_SHOP_FABRIC" ? fabrics.find((f) => f.id === draft.fabricOptionId) : null
+      const draftItems: StudioOrderItemDraft[] =
+        Array.isArray(draft.items) && draft.items.length > 0
+          ? draft.items
+          : draft.serviceKey
+            ? [
+                createStudioItem(draft.serviceKey, draft.fabricOptionId || "", {
+                  quantity: draft.quantity || 1,
+                  fabricMode: draft.fabricMode || "WITH_SHOP_FABRIC",
+                  clothType: draft.clothType || "COTTON",
+                  fabricMeters: draft.fabricMeters || "2.5",
+                  fabricImageUrl: draft.fabricImageUrl || "",
+                  selectedMeasurementId: draft.selectedMeasurementId || "",
+                  measurementName: draft.measurementName || "",
+                  chest: draft.chest || "40",
+                  waist: draft.waist || "33",
+                  shoulder: draft.shoulder || "17.5",
+                  garmentLength: draft.garmentLength || "29",
+                  hip: draft.hip || "",
+                  sleeveLength: draft.sleeveLength || "",
+                  notes: draft.notes || "",
+                }),
+              ]
+            : []
 
       const addrPayload = chosenSavedAddress
         ? {
@@ -394,6 +548,8 @@ export function CustomStitchingStudio({
             addressState: chosenSavedAddress.state,
             addressPostalCode: chosenSavedAddress.postalCode,
             addressCountry: chosenSavedAddress.country || "India",
+            addressLatitude: chosenSavedAddress.latitude ?? null,
+            addressLongitude: chosenSavedAddress.longitude ?? null,
           }
         : {
             contactName: draft.contactName.trim() || session?.user?.name || undefined,
@@ -403,6 +559,8 @@ export function CustomStitchingStudio({
             addressState: draft.addressState.trim() || undefined,
             addressPostalCode: draft.addressPostalCode.trim() || undefined,
             addressCountry: draft.addressCountry.trim() || "India",
+            addressLatitude: draft.addressLatitude ?? null,
+            addressLongitude: draft.addressLongitude ?? null,
           }
 
       if (
@@ -421,45 +579,61 @@ export function CustomStitchingStudio({
             state: draft.addressState.trim(),
             postalCode: draft.addressPostalCode.trim(),
             country: draft.addressCountry.trim() || "India",
+            latitude: draft.addressLatitude ?? null,
+            longitude: draft.addressLongitude ?? null,
             isDefault: true,
           }),
         }).catch(() => undefined)
       }
 
-      const measurementData: Record<string, number> = {
-        chest: Number(draft.chest) || 40,
-        waist: Number(draft.waist) || 33,
-        shoulder: Number(draft.shoulder) || 17.5,
-        garmentLength: Number(draft.garmentLength) || 29,
+      const payloadItems = []
+      for (const it of draftItems) {
+        const targetService = services.find((s) => s.key === it.serviceKey)
+        const targetFabric = it.fabricMode === "WITH_SHOP_FABRIC" ? fabrics.find((f) => f.id === it.fabricOptionId) : null
+        let resolvedFabricImage = it.fabricImageUrl || ""
+        if (resolvedFabricImage.startsWith("data:image/")) {
+          const fileFromDraft = await dataUrlToFile(resolvedFabricImage, `fabric-${it.clientId}.jpg`)
+          const uploaded = await uploadFile(fileFromDraft, "/tailorhub/custom-orders/fabric")
+          resolvedFabricImage = uploaded.url
+        }
+        const measurementData: Record<string, number> = {
+          chest: Number(it.chest) || 40,
+          waist: Number(it.waist) || 33,
+          shoulder: Number(it.shoulder) || 17.5,
+          garmentLength: Number(it.garmentLength) || 29,
+        }
+        if (Number(it.hip) > 0) measurementData.hip = Number(it.hip)
+        if (Number(it.sleeveLength) > 0) measurementData.sleeveLength = Number(it.sleeveLength)
+
+        payloadItems.push({
+          serviceKey: it.serviceKey,
+          quantity: Math.max(1, it.quantity || 1),
+          fabricMode: it.fabricMode,
+          clothType:
+            it.fabricMode === "WITH_SHOP_FABRIC" && targetFabric ? targetFabric.clothType : it.clothType || "COTTON",
+          fabricOptionId: it.fabricMode === "WITH_SHOP_FABRIC" ? it.fabricOptionId : undefined,
+          fabricMeters: it.fabricMode === "WITH_SHOP_FABRIC" ? Number(it.fabricMeters) || 2.5 : undefined,
+          fabricImage:
+            it.fabricMode === "WITH_OWN_FABRIC"
+              ? resolvedFabricImage || null
+              : it.fabricMode === "WITH_SHOP_FABRIC"
+                ? resolvedFabricImage || targetFabric?.image || null
+                : null,
+          measurementId: it.selectedMeasurementId || undefined,
+          measurementName: it.selectedMeasurementId
+            ? undefined
+            : it.measurementName.trim() || `${targetService?.name || "Garment"} Custom Fit`,
+          measurementData: it.selectedMeasurementId ? undefined : measurementData,
+          notes: it.notes.trim() || undefined,
+        })
       }
-      if (Number(draft.hip) > 0) measurementData.hip = Number(draft.hip)
-      if (Number(draft.sleeveLength) > 0) measurementData.sleeveLength = Number(draft.sleeveLength)
 
       const response = await fetch("/api/stitching-orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           ...addrPayload,
-          items: [
-            {
-              serviceKey: draft.serviceKey,
-              quantity: Math.max(1, draft.quantity || 1),
-              fabricMode: draft.fabricMode,
-              clothType:
-                draft.fabricMode === "WITH_SHOP_FABRIC" && targetFabric
-                  ? targetFabric.clothType
-                  : draft.clothType || "COTTON",
-              fabricOptionId: draft.fabricMode === "WITH_SHOP_FABRIC" ? draft.fabricOptionId : undefined,
-              fabricMeters: draft.fabricMode === "WITH_SHOP_FABRIC" ? Number(draft.fabricMeters) || 2.5 : undefined,
-              fabricImage: draft.fabricMode === "WITH_OWN_FABRIC" ? draft.fabricImageUrl || null : null,
-              measurementId: draft.selectedMeasurementId || undefined,
-              measurementName: draft.selectedMeasurementId
-                ? undefined
-                : draft.measurementName.trim() || `${targetService?.name || "Garment"} Custom Fit`,
-              measurementData: draft.selectedMeasurementId ? undefined : measurementData,
-              notes: draft.notes.trim() || undefined,
-            },
-          ],
+          items: payloadItems,
         }),
       })
 
@@ -496,7 +670,8 @@ export function CustomStitchingStudio({
 
     try {
       const draft = JSON.parse(raw) as WebCustomOrderDraft
-      if (!draft.pendingAutoSubmit || !draft.serviceKey) return
+      const hasItems = (Array.isArray(draft.items) && draft.items.length > 0) || Boolean(draft.serviceKey)
+      if (!draft.pendingAutoSubmit || !hasItems) return
       autoSubmitTriggeredRef.current = true
       setAutoFinalizing(true)
       setError("")
@@ -512,33 +687,67 @@ export function CustomStitchingStudio({
 
   const validateBeforeStep = (targetStep: 1 | 2 | 3 | 4): boolean => {
     setError("")
-    if (targetStep >= 2 && !serviceKey) {
-      setError("Please select a garment service first.")
-      return false
-    }
-    if (targetStep >= 3) {
-      if (fabricMode === "WITH_SHOP_FABRIC") {
-        if (!fabricOptionId) {
-          setError("Please select an atelier fabric.")
-          return false
-        }
-        if (!Number.isFinite(metersNum) || metersNum <= 0) {
-          setError("Enter valid required fabric meters.")
-          return false
-        }
-        if (selectedFabric && metersNum * quantity > selectedFabric.stockMeters) {
-          setError(`Only ${selectedFabric.stockMeters.toFixed(2)}m available for ${selectedFabric.name}.`)
-          return false
-        }
-      } else if (!clothType) {
-        setError("Please select a cloth type.")
+    if (targetStep >= 2) {
+      const missingServiceIdx = items.findIndex((it) => !it.serviceKey)
+      if (missingServiceIdx >= 0) {
+        setActiveItemIdx(missingServiceIdx)
+        setError(`Please select a garment service for Item #${missingServiceIdx + 1}.`)
         return false
       }
     }
-    if (targetStep >= 4 && !selectedMeasurementId) {
-      if (!(Number(chest) > 0) || !(Number(waist) > 0) || !(Number(shoulder) > 0) || !(Number(garmentLength) > 0)) {
-        setError("Please enter valid measurements (chest, waist, shoulder, and length).")
-        return false
+    if (targetStep >= 3) {
+      const shopTotals = new Map<string, number>()
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const it = items[idx]
+        if (it.fabricMode === "WITH_SHOP_FABRIC") {
+          if (!it.fabricOptionId) {
+            setActiveItemIdx(idx)
+            setError(`Please select an atelier fabric for Item #${idx + 1}.`)
+            return false
+          }
+          const m = Number(it.fabricMeters)
+          if (!Number.isFinite(m) || m <= 0) {
+            setActiveItemIdx(idx)
+            setError(`Enter valid required meters for Item #${idx + 1}.`)
+            return false
+          }
+          const needed = m * Math.max(1, it.quantity || 1)
+          shopTotals.set(it.fabricOptionId, (shopTotals.get(it.fabricOptionId) || 0) + needed)
+          const fab = fabrics.find((f) => f.id === it.fabricOptionId)
+          if (fab && !fab.image && !it.fabricImageUrl) {
+            setActiveItemIdx(idx)
+            setError(`Please upload a fabric photo for ${fab.name} on Item #${idx + 1}.`)
+            return false
+          }
+        } else if (!it.clothType) {
+          setActiveItemIdx(idx)
+          setError(`Please select a cloth type for Item #${idx + 1}.`)
+          return false
+        } else if (it.fabricMode === "WITH_OWN_FABRIC" && !it.fabricImageUrl) {
+          setActiveItemIdx(idx)
+          setError(`Please upload your cloth photo for Item #${idx + 1}.`)
+          return false
+        }
+      }
+      for (const [fabId, totalNeeded] of shopTotals.entries()) {
+        const fab = fabrics.find((f) => f.id === fabId)
+        if (fab && totalNeeded > fab.stockMeters) {
+          setError(`Only ${fab.stockMeters.toFixed(2)}m available for ${fab.name}. Total needed: ${totalNeeded.toFixed(2)}m.`)
+          return false
+        }
+      }
+    }
+    if (targetStep >= 4) {
+      for (let idx = 0; idx < items.length; idx += 1) {
+        const it = items[idx]
+        if (
+          !it.selectedMeasurementId &&
+          (!(Number(it.chest) > 0) || !(Number(it.waist) > 0) || !(Number(it.shoulder) > 0) || !(Number(it.garmentLength) > 0))
+        ) {
+          setActiveItemIdx(idx)
+          setError(`Please enter valid chest, waist, shoulder, and length for Item #${idx + 1}.`)
+          return false
+        }
       }
     }
     return true
@@ -546,14 +755,6 @@ export function CustomStitchingStudio({
 
   const validateBookingInputs = (): boolean => {
     if (!validateBeforeStep(4)) return false
-    if (!selectedMeasurementId) {
-      if (!(Number(chest) > 0) || !(Number(waist) > 0) || !(Number(shoulder) > 0) || !(Number(garmentLength) > 0)) {
-        setError("Please enter valid measurements (chest, waist, shoulder, and length).")
-        setStep(3)
-        return false
-      }
-    }
-
     const usingSavedAddress = isCustomer && addresses.length > 0 && !useNewAddress
     if (!usingSavedAddress) {
       if (!contactName.trim() || !contactPhone.trim()) {
@@ -603,6 +804,7 @@ export function CustomStitchingStudio({
   }
 
   const handleFabricImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!activeItem) return
     const file = e.target.files?.[0]
     e.target.value = ""
     if (!file) return
@@ -611,17 +813,79 @@ export function CustomStitchingStudio({
       setError("Fabric image must be JPG, PNG, WebP, or GIF under 10MB.")
       return
     }
-    setUploadingFabric(true)
+    setUploadingItemId(activeItem.clientId)
     setUploadProgress(0)
     try {
-      const uploaded = await uploadFile(file, "/tailorhub/custom-orders/fabric", setUploadProgress)
-      setFabricImageUrl(uploaded.url)
+      if (isCustomer) {
+        const uploaded = await uploadFile(file, "/tailorhub/custom-orders/fabric", setUploadProgress)
+        updateActiveItem({ fabricImageUrl: uploaded.url })
+      } else {
+        setUploadProgress(50)
+        const previewDataUrl = await compressImageToDataUrl(file, 960, 0.8)
+        setUploadProgress(100)
+        updateActiveItem({ fabricImageUrl: previewDataUrl })
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to upload fabric image.")
     } finally {
-      setUploadingFabric(false)
+      setUploadingItemId(null)
     }
   }
+
+  const renderItemSelectorStrip = () => (
+    <div className="space-y-2 rounded-xl border border-border/80 bg-secondary/25 p-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+          Garments in Order ({items.length}) • {totalPieces} piece(s)
+        </span>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button type="button" variant="outline" size="sm" className="h-7 px-2.5 text-xs" onClick={duplicateActiveGarment}>
+            <Copy className="mr-1 h-3 w-3" />
+            Duplicate
+          </Button>
+          <Button type="button" variant="secondary" size="sm" className="h-7 px-2.5 text-xs" onClick={addAnotherGarment}>
+            <Plus className="mr-1 h-3 w-3" />
+            Add Garment
+          </Button>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {items.map((it, idx) => {
+          const svcName = services.find((s) => s.key === it.serviceKey)?.name || "Pick garment"
+          const isActive = idx === safeIdx
+          return (
+            <div
+              key={it.clientId}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border pl-3 pr-1.5 py-1 text-xs font-medium transition-colors",
+                isActive
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-background text-foreground hover:border-accent/50",
+              )}
+            >
+              <button type="button" onClick={() => setActiveItemIdx(idx)} className="truncate max-w-[170px] text-left">
+                {idx + 1}. {svcName} × {it.quantity}
+              </button>
+              {items.length > 1 ? (
+                <button
+                  type="button"
+                  aria-label={`Remove garment ${idx + 1}`}
+                  onClick={() => removeGarmentAt(idx)}
+                  className={cn(
+                    "rounded-full p-0.5 transition-colors",
+                    isActive ? "hover:bg-primary-foreground/20" : "text-muted-foreground hover:text-destructive",
+                  )}
+                >
+                  <Trash2 className="h-3 w-3" />
+                </button>
+              ) : null}
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
 
   const baseUrl = process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"
   const serviceSchema = {
@@ -652,7 +916,7 @@ export function CustomStitchingStudio({
         {/* 4-Step Studio Progress Bar */}
         <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
           {[
-            { id: 1 as const, shortLabel: "1. Garment", label: "1. Garment" },
+            { id: 1 as const, shortLabel: "1. Garment", label: "1. Garments" },
             { id: 2 as const, shortLabel: "2. Fabric", label: "2. Fabric" },
             { id: 3 as const, shortLabel: "3. Fit", label: "3. Measurements" },
             { id: 4 as const, shortLabel: "4. Book", label: "4. Book" },
@@ -692,41 +956,70 @@ export function CustomStitchingStudio({
             <Spinner className="h-6 w-6 text-accent" />
             <h2 className="text-lg font-semibold">Finalizing Your Custom Order...</h2>
             <p className="text-sm text-muted-foreground">
-              Saving your measurements, address, and submitting your tailoring request.
+              Saving your measurements, address, and submitting all garment items.
             </p>
           </Card>
         ) : (
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_330px]">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[1fr_340px]">
             <div className="min-w-0 space-y-4">
               {loadingCatalog ? (
                 <Card className="flex items-center gap-3 p-6 text-sm text-muted-foreground">
                   <Spinner />
                   <span>Loading tailoring garments and fabrics...</span>
                 </Card>
-              ) : step === 1 ? (
-                <Card className="space-y-5 p-5 sm:p-6">
+              ) : step === 1 && activeItem ? (
+                <Card className="space-y-4 p-5 sm:p-6">
+                  {renderItemSelectorStrip()}
+
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <h2 className="text-lg font-semibold sm:text-xl">Select Garment Service</h2>
+                      <h2 className="text-lg font-semibold sm:text-xl">
+                        Garment #{safeIdx + 1}: Select Service
+                      </h2>
                       <p className="text-xs text-muted-foreground sm:text-sm">
-                        Pick what you want stitched. You can customize fabric and fit next.
+                        Pick a garment below or add multiple garments to the same order.
                       </p>
                     </div>
-                    <div className="flex items-center gap-2 rounded-full border border-border bg-background px-2.5 py-1">
-                      <span className="text-xs font-medium text-muted-foreground">Qty</span>
+                    <div className="flex items-center gap-1.5 rounded-full border border-border bg-background px-2 py-1">
+                      <span className="text-xs font-medium text-muted-foreground pl-1">Qty</span>
                       <button
                         type="button"
                         aria-label="Decrease quantity"
-                        onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                        onClick={() => {
+                          const nextQ = Math.max(1, (activeItem.quantity || 1) - 1)
+                          updateActiveItem({ quantity: nextQ, quantityText: String(nextQ) })
+                        }}
                         className="rounded-full p-1 hover:bg-secondary"
                       >
                         <Minus className="h-3.5 w-3.5" />
                       </button>
-                      <span className="min-w-5 text-center text-sm font-semibold tabular-nums">{quantity}</span>
+                      <Input
+                        type="text"
+                        inputMode="numeric"
+                        aria-label="Quantity"
+                        value={activeItem.quantityText}
+                        onChange={(e) => {
+                          const digits = e.target.value.replace(/\D/g, "")
+                          const parsed = digits ? Number.parseInt(digits, 10) : 1
+                          updateActiveItem({
+                            quantityText: digits,
+                            quantity: Number.isFinite(parsed) && parsed > 0 ? Math.min(50, parsed) : 1,
+                          })
+                        }}
+                        onBlur={() => {
+                          const parsed = activeItem.quantityText ? Number.parseInt(activeItem.quantityText, 10) : 1
+                          const normalized = Number.isFinite(parsed) && parsed > 0 ? Math.min(50, parsed) : 1
+                          updateActiveItem({ quantity: normalized, quantityText: String(normalized) })
+                        }}
+                        className="h-7 w-12 border-0 bg-transparent px-1 text-center text-sm font-semibold tabular-nums focus-visible:ring-0"
+                      />
                       <button
                         type="button"
                         aria-label="Increase quantity"
-                        onClick={() => setQuantity((q) => Math.min(20, q + 1))}
+                        onClick={() => {
+                          const nextQ = Math.min(50, (activeItem.quantity || 1) + 1)
+                          updateActiveItem({ quantity: nextQ, quantityText: String(nextQ) })
+                        }}
                         className="rounded-full p-1 hover:bg-secondary"
                       >
                         <Plus className="h-3.5 w-3.5" />
@@ -734,17 +1027,52 @@ export function CustomStitchingStudio({
                     </div>
                   </div>
 
-                  {services.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No active stitching services available right now.</p>
+                  {/* Search & Wrap Category Filters (no horizontal scroll) */}
+                  <div className="space-y-2.5">
+                    <div className="relative">
+                      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                      <Input
+                        value={serviceSearch}
+                        onChange={(e) => setServiceSearch(e.target.value)}
+                        placeholder="Search shirt, kurta, blazer, blouse..."
+                        className="pl-9"
+                      />
+                    </div>
+                    {serviceCategories.length > 2 ? (
+                      <div className="flex flex-wrap gap-1.5">
+                        {serviceCategories.map((cat) => {
+                          const active = serviceCategory === cat
+                          return (
+                            <button
+                              key={cat}
+                              type="button"
+                              onClick={() => setServiceCategory(cat)}
+                              className={cn(
+                                "rounded-full border px-3 py-1 text-xs font-medium transition-colors",
+                                active
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-background text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {cat === "ALL" ? "All Services" : cat}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    ) : null}
+                  </div>
+
+                  {filteredServices.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">No matching stitching services found.</p>
                   ) : (
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      {services.map((svc) => {
-                        const selected = serviceKey === svc.key
+                      {filteredServices.map((svc) => {
+                        const selected = activeItem.serviceKey === svc.key
                         return (
                           <button
                             key={svc.id}
                             type="button"
-                            onClick={() => setServiceKey(svc.key)}
+                            onClick={() => updateActiveItem({ serviceKey: svc.key })}
                             className={cn(
                               "group flex items-center gap-3.5 rounded-2xl border p-3 text-left transition-all",
                               selected
@@ -779,7 +1107,11 @@ export function CustomStitchingStudio({
                     </div>
                   )}
 
-                  <div className="flex flex-col pt-2 sm:flex-row sm:justify-end">
+                  <div className="flex flex-col gap-2 pt-2 sm:flex-row sm:items-center sm:justify-between">
+                    <Button type="button" variant="outline" onClick={addAnotherGarment}>
+                      <Plus className="mr-1.5 h-4 w-4" />
+                      Add Another Garment
+                    </Button>
                     <Button
                       type="button"
                       className="w-full sm:w-auto"
@@ -792,10 +1124,14 @@ export function CustomStitchingStudio({
                     </Button>
                   </div>
                 </Card>
-              ) : step === 2 ? (
-                <Card className="space-y-5 p-5 sm:p-6">
+              ) : step === 2 && activeItem ? (
+                <Card className="space-y-4 p-5 sm:p-6">
+                  {items.length > 1 ? renderItemSelectorStrip() : null}
+
                   <div>
-                    <h2 className="text-lg font-semibold sm:text-xl">Choose Fabric Option</h2>
+                    <h2 className="text-lg font-semibold sm:text-xl">
+                      {items.length > 1 ? `Item #${safeIdx + 1}: ` : ""}Choose Fabric Option
+                    </h2>
                     <p className="text-xs text-muted-foreground sm:text-sm">
                       Select from our atelier fabric catalog, send your own cloth, or book stitching only.
                     </p>
@@ -807,17 +1143,18 @@ export function CustomStitchingStudio({
                       { id: "WITH_OWN_FABRIC" as const, title: "Send Own Cloth", desc: "We pick up or you drop off" },
                       { id: "WITHOUT_FABRIC" as const, title: "Stitching Only", desc: "Specify cloth type only" },
                     ].map((opt) => {
-                      const active = fabricMode === opt.id
+                      const active = activeItem.fabricMode === opt.id
                       return (
                         <button
                           key={opt.id}
                           type="button"
                           onClick={() => {
-                            setFabricMode(opt.id)
-                            if (opt.id === "WITH_SHOP_FABRIC" && !fabricOptionId) {
+                            const patch: Partial<StudioOrderItemDraft> = { fabricMode: opt.id }
+                            if (opt.id === "WITH_SHOP_FABRIC" && !activeItem.fabricOptionId) {
                               const firstAvailable = fabrics.find((f) => f.stockMeters > 0) || fabrics[0]
-                              if (firstAvailable) setFabricOptionId(firstAvailable.id)
+                              if (firstAvailable) patch.fabricOptionId = firstAvailable.id
                             }
+                            updateActiveItem(patch)
                           }}
                           className={cn(
                             "rounded-xl border p-3 text-left transition-all",
@@ -840,19 +1177,19 @@ export function CustomStitchingStudio({
                     })}
                   </div>
 
-                  {fabricMode === "WITH_SHOP_FABRIC" ? (
+                  {activeItem.fabricMode === "WITH_SHOP_FABRIC" ? (
                     <div className="space-y-4">
                       <div className="space-y-2">
-                        <label className="text-sm font-medium">Required Fabric Meters</label>
+                        <label className="text-sm font-medium">Required Fabric Meters (per piece)</label>
                         <div className="flex flex-wrap items-center gap-2">
                           {METER_PRESETS.map((preset) => (
                             <button
                               key={preset}
                               type="button"
-                              onClick={() => setFabricMeters(preset)}
+                              onClick={() => updateActiveItem({ fabricMeters: preset })}
                               className={cn(
                                 "rounded-full border px-3 py-1 text-xs font-semibold transition-colors",
-                                fabricMeters === preset
+                                activeItem.fabricMeters === preset
                                   ? "border-accent bg-sidebar-accent text-sidebar-accent-foreground"
                                   : "border-border bg-background text-muted-foreground hover:text-foreground",
                               )}
@@ -864,24 +1201,34 @@ export function CustomStitchingStudio({
                             type="number"
                             min={0.5}
                             step={0.1}
-                            value={fabricMeters}
-                            onChange={(e) => setFabricMeters(e.target.value)}
+                            value={activeItem.fabricMeters}
+                            onChange={(e) => updateActiveItem({ fabricMeters: e.target.value })}
                             className="h-8 w-24 text-sm"
                             aria-label="Custom fabric meters"
                           />
                         </div>
                       </div>
 
+                      <div className="relative">
+                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                        <Input
+                          value={fabricSearch}
+                          onChange={(e) => setFabricSearch(e.target.value)}
+                          placeholder="Search fabrics by name or material (Cotton, Silk, Linen)..."
+                          className="pl-9"
+                        />
+                      </div>
+
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        {fabrics.map((fab) => {
-                          const selected = fabricOptionId === fab.id
+                        {filteredFabrics.map((fab) => {
+                          const selected = activeItem.fabricOptionId === fab.id
                           const outOfStock = fab.stockMeters <= 0
                           return (
                             <button
                               key={fab.id}
                               type="button"
                               disabled={outOfStock}
-                              onClick={() => setFabricOptionId(fab.id)}
+                              onClick={() => updateActiveItem({ fabricOptionId: fab.id, clothType: fab.clothType })}
                               className={cn(
                                 "flex items-center gap-3 rounded-2xl border p-3 text-left transition-all",
                                 outOfStock && "cursor-not-allowed opacity-50",
@@ -911,37 +1258,24 @@ export function CustomStitchingStudio({
                           )
                         })}
                       </div>
-                    </div>
-                  ) : (
-                    <div className="space-y-4">
-                      <div className="space-y-2">
-                        <label className="text-sm font-medium">Cloth Type</label>
-                        <div className="flex flex-wrap gap-2">
-                          {CLOTH_TYPES.map((ct) => (
-                            <button
-                              key={ct.value}
-                              type="button"
-                              onClick={() => setClothType(ct.value)}
-                              className={cn(
-                                "rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
-                                clothType === ct.value
-                                  ? "border-primary bg-primary text-primary-foreground"
-                                  : "border-border bg-background text-muted-foreground hover:text-foreground",
-                              )}
-                            >
-                              {ct.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
 
-                      {fabricMode === "WITH_OWN_FABRIC" ? (
-                        <div className="space-y-2 rounded-xl border border-border/80 bg-secondary/25 p-4 text-sm">
-                          <p className="text-muted-foreground">
-                            Our pickup partner collects your fabric after booking, or you can drop it at the studio.
-                          </p>
-                          {isCustomer ? (
-                            <div className="space-y-2 pt-1">
+                      {(() => {
+                        const chosenShopFab = fabrics.find((f) => f.id === activeItem.fabricOptionId)
+                        if (!chosenShopFab) return null
+                        const needsPhoto = !chosenShopFab.image && !activeItem.fabricImageUrl
+                        return (
+                          <div className="space-y-2 rounded-xl border border-border/80 bg-secondary/25 p-3.5 text-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <p className="font-medium text-foreground">
+                                  Fabric Reference Photo {needsPhoto ? <span className="text-destructive">*</span> : "(Optional Swatch Photo)"}
+                                </p>
+                                <p className="text-xs text-muted-foreground">
+                                  {chosenShopFab.image
+                                    ? "Catalog fabric photo is attached automatically. Upload a bundle photo if needed."
+                                    : "This catalog fabric has no photo yet — please upload a photo for the workshop."}
+                                </p>
+                              </div>
                               <input
                                 ref={fileInputRef}
                                 type="file"
@@ -953,22 +1287,87 @@ export function CustomStitchingStudio({
                                 type="button"
                                 variant="outline"
                                 size="sm"
-                                disabled={uploadingFabric}
+                                disabled={uploadingItemId === activeItem.clientId}
                                 onClick={() => fileInputRef.current?.click()}
                               >
                                 <Upload className="mr-1.5 h-3.5 w-3.5" />
-                                {uploadingFabric ? "Uploading..." : "Upload Fabric Photo (Optional)"}
+                                {uploadingItemId === activeItem.clientId ? "Processing..." : activeItem.fabricImageUrl ? "Change Bundle Photo" : "Upload Fabric Photo"}
                               </Button>
-                              {uploadingFabric ? <Progress value={uploadProgress} /> : null}
-                              {fabricImageUrl ? (
-                                <img
-                                  src={fabricImageUrl}
-                                  alt="Uploaded fabric"
-                                  className="h-28 w-44 rounded-lg border object-cover"
-                                />
-                              ) : null}
                             </div>
-                          ) : null}
+                            {uploadingItemId === activeItem.clientId ? <Progress value={uploadProgress} /> : null}
+                            {activeItem.fabricImageUrl ? (
+                              <img
+                                src={activeItem.fabricImageUrl}
+                                alt="Selected fabric swatch"
+                                className="h-28 w-44 rounded-lg border object-cover"
+                              />
+                            ) : null}
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="space-y-2">
+                        <label className="text-sm font-medium">Cloth Type</label>
+                        <div className="flex flex-wrap gap-2">
+                          {CLOTH_TYPES.map((ct) => (
+                            <button
+                              key={ct.value}
+                              type="button"
+                              onClick={() => updateActiveItem({ clothType: ct.value })}
+                              className={cn(
+                                "rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors",
+                                activeItem.clothType === ct.value
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-background text-muted-foreground hover:text-foreground",
+                              )}
+                            >
+                              {ct.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      {activeItem.fabricMode === "WITH_OWN_FABRIC" ? (
+                        <div className="space-y-2.5 rounded-xl border border-border/80 bg-secondary/25 p-4 text-sm">
+                          <p className="font-medium text-foreground">
+                            Customer Fabric Photo <span className="text-destructive">*</span>
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            Upload a photo of your cloth so the cutter and tailor confirm the exact fabric.
+                          </p>
+                          <div className="space-y-2 pt-1">
+                            <input
+                              ref={fileInputRef}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => void handleFabricImageUpload(e)}
+                            />
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={uploadingItemId === activeItem.clientId}
+                              onClick={() => fileInputRef.current?.click()}
+                            >
+                              <Upload className="mr-1.5 h-3.5 w-3.5" />
+                              {uploadingItemId === activeItem.clientId
+                                ? "Processing..."
+                                : activeItem.fabricImageUrl
+                                  ? "Change Fabric Photo"
+                                  : "Upload Fabric Photo *"}
+                            </Button>
+                            {uploadingItemId === activeItem.clientId ? <Progress value={uploadProgress} /> : null}
+                            {activeItem.fabricImageUrl ? (
+                              <img
+                                src={activeItem.fabricImageUrl}
+                                alt="Uploaded fabric"
+                                className="h-32 w-48 rounded-lg border object-cover"
+                              />
+                            ) : null}
+                          </div>
                         </div>
                       ) : null}
                     </div>
@@ -991,16 +1390,28 @@ export function CustomStitchingStudio({
                     </Button>
                   </div>
                 </Card>
-              ) : step === 3 ? (
-                <Card className="space-y-5 p-5 sm:p-6">
-                  <div className="flex items-center gap-2">
-                    <Ruler className="h-5 w-5 text-accent" />
-                    <div>
-                      <h2 className="text-lg font-semibold sm:text-xl">Add Your Measurements</h2>
-                      <p className="text-xs text-muted-foreground sm:text-sm">
-                        Enter your fit dimensions in inches — saved automatically when you book.
-                      </p>
+              ) : step === 3 && activeItem ? (
+                <Card className="space-y-4 p-5 sm:p-6">
+                  {items.length > 1 ? renderItemSelectorStrip() : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <Ruler className="h-5 w-5 text-accent" />
+                      <div>
+                        <h2 className="text-lg font-semibold sm:text-xl">
+                          {items.length > 1 ? `Item #${safeIdx + 1}: ` : ""}Add Your Measurements
+                        </h2>
+                        <p className="text-xs text-muted-foreground sm:text-sm">
+                          Enter fit dimensions in inches — saved automatically when you book.
+                        </p>
+                      </div>
                     </div>
+                    {items.length > 1 && safeIdx > 0 ? (
+                      <Button type="button" variant="outline" size="sm" onClick={copyMeasurementsFromFirst}>
+                        <Copy className="mr-1.5 h-3.5 w-3.5" />
+                        Copy Fit from Item #1
+                      </Button>
+                    ) : null}
                   </div>
 
                   {measurements.length > 0 ? (
@@ -1010,12 +1421,14 @@ export function CustomStitchingStudio({
                       </p>
                       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                         {measurements.map((m) => {
-                          const selected = selectedMeasurementId === m.id
+                          const selected = activeItem.selectedMeasurementId === m.id
                           return (
                             <button
                               key={m.id}
                               type="button"
-                              onClick={() => setSelectedMeasurementId(selected ? "" : m.id)}
+                              onClick={() =>
+                                updateActiveItem({ selectedMeasurementId: selected ? "" : m.id })
+                              }
                               className={cn(
                                 "flex items-center justify-between rounded-xl border p-3 text-left transition-all",
                                 selected
@@ -1043,7 +1456,7 @@ export function CustomStitchingStudio({
                     </div>
                   ) : null}
 
-                  {!selectedMeasurementId ? (
+                  {!activeItem.selectedMeasurementId ? (
                     <div className="space-y-4 rounded-xl border border-border/80 bg-secondary/20 p-4">
                       <div className="space-y-1.5">
                         <label htmlFor="m-name" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -1051,9 +1464,9 @@ export function CustomStitchingStudio({
                         </label>
                         <Input
                           id="m-name"
-                          value={measurementName}
-                          onChange={(e) => setMeasurementName(e.target.value)}
-                          placeholder={`${selectedService?.name || "Garment"} Custom Fit`}
+                          value={activeItem.measurementName}
+                          onChange={(e) => updateActiveItem({ measurementName: e.target.value })}
+                          placeholder={`${services.find((s) => s.key === activeItem.serviceKey)?.name || "Garment"} Custom Fit`}
                         />
                       </div>
 
@@ -1067,8 +1480,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={chest}
-                            onChange={(e) => setChest(e.target.value)}
+                            value={activeItem.chest}
+                            onChange={(e) => updateActiveItem({ chest: e.target.value })}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1080,8 +1493,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={waist}
-                            onChange={(e) => setWaist(e.target.value)}
+                            value={activeItem.waist}
+                            onChange={(e) => updateActiveItem({ waist: e.target.value })}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1093,8 +1506,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={shoulder}
-                            onChange={(e) => setShoulder(e.target.value)}
+                            value={activeItem.shoulder}
+                            onChange={(e) => updateActiveItem({ shoulder: e.target.value })}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1106,8 +1519,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={garmentLength}
-                            onChange={(e) => setGarmentLength(e.target.value)}
+                            value={activeItem.garmentLength}
+                            onChange={(e) => updateActiveItem({ garmentLength: e.target.value })}
                           />
                         </div>
                         <div className="space-y-1">
@@ -1119,8 +1532,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={hip}
-                            onChange={(e) => setHip(e.target.value)}
+                            value={activeItem.hip}
+                            onChange={(e) => updateActiveItem({ hip: e.target.value })}
                             placeholder="Optional"
                           />
                         </div>
@@ -1133,8 +1546,8 @@ export function CustomStitchingStudio({
                             type="number"
                             step="0.5"
                             min="1"
-                            value={sleeveLength}
-                            onChange={(e) => setSleeveLength(e.target.value)}
+                            value={activeItem.sleeveLength}
+                            onChange={(e) => updateActiveItem({ sleeveLength: e.target.value })}
                             placeholder="Optional"
                           />
                         </div>
@@ -1149,8 +1562,8 @@ export function CustomStitchingStudio({
                     <Textarea
                       id="m-notes"
                       rows={2}
-                      value={notes}
-                      onChange={(e) => setNotes(e.target.value)}
+                      value={activeItem.notes}
+                      onChange={(e) => updateActiveItem({ notes: e.target.value })}
                       placeholder="Collar style, cuff fit, pocket preference, lining instructions..."
                     />
                   </div>
@@ -1177,12 +1590,16 @@ export function CustomStitchingStudio({
                   <AddressMapPickerModal
                     open={mapModalOpen}
                     onClose={() => setMapModalOpen(false)}
+                    initialLat={addressLatitude ?? 12.9716}
+                    initialLng={addressLongitude ?? 77.5946}
                     onSelectAddress={(picked) => {
                       setAddressLine1(picked.street)
                       if (picked.city) setAddressCity(picked.city)
                       if (picked.state) setAddressState(picked.state)
-                      if (picked.postalCode) setAddressPostalCode(picked.postalCode)
+                      if (picked.postalCode) setAddressPostalCode(picked.postalCode.replace(/\D+/g, "").slice(0, 6))
                       if (picked.country) setAddressCountry(picked.country)
+                      setAddressLatitude(picked.lat)
+                      setAddressLongitude(picked.lng)
                     }}
                   />
 
@@ -1191,14 +1608,14 @@ export function CustomStitchingStudio({
                       <h2 className="text-lg font-semibold sm:text-xl">Delivery Details &amp; Confirm Booking</h2>
                       <p className="text-xs text-muted-foreground sm:text-sm">
                         {session?.user
-                          ? "Verify your pickup & delivery details to place your custom order."
-                          : "Enter your delivery details, then sign in or create an account to confirm."}
+                          ? "Verify your pickup & delivery location to place your custom order."
+                          : "Enter your pickup & delivery location, then sign in or create an account to confirm."}
                       </p>
                     </div>
                     {!isCustomer || addresses.length === 0 || useNewAddress ? (
                       <Button type="button" variant="outline" size="sm" onClick={() => setMapModalOpen(true)}>
                         <MapPin className="mr-1.5 h-3.5 w-3.5" />
-                        Select on Map
+                        Select Real Location
                       </Button>
                     ) : null}
                   </div>
@@ -1214,7 +1631,7 @@ export function CustomStitchingStudio({
                           onClick={() => setUseNewAddress((prev) => !prev)}
                           className="text-xs font-semibold text-accent hover:underline"
                         >
-                          {useNewAddress ? "Use Saved Address" : "+ Use Different Address"}
+                          {useNewAddress ? "Use Saved Address" : "+ Use Different / Map Location"}
                         </button>
                       </div>
                       {!useNewAddress ? (
@@ -1234,7 +1651,10 @@ export function CustomStitchingStudio({
                                 )}
                               >
                                 <div className="min-w-0 pr-2">
-                                  <p className="truncate text-sm font-semibold">{addr.street}</p>
+                                  <p className="truncate text-sm font-semibold">
+                                    {addr.label ? `${addr.label} • ` : ""}
+                                    {addr.street}
+                                  </p>
                                   <p className="text-xs text-muted-foreground">
                                     {addr.city}, {addr.state} {addr.postalCode}
                                   </p>
@@ -1265,13 +1685,12 @@ export function CustomStitchingStudio({
                         <label htmlFor="c-phone" className="text-xs font-medium">
                           Mobile Number <span className="text-destructive">*</span>
                         </label>
-                        <PhoneInputWithContact
+                        <Input
                           id="c-phone"
+                          type="tel"
                           value={contactPhone}
-                          onChange={setContactPhone}
-                          onContactPicked={(c) => {
-                            if (c.name && !contactName) setContactName(c.name)
-                          }}
+                          onChange={(e) => setContactPhone(e.target.value)}
+                          placeholder="10-digit mobile number"
                         />
                       </div>
                       <div className="space-y-1 sm:col-span-2">
@@ -1329,6 +1748,11 @@ export function CustomStitchingStudio({
                           placeholder="India"
                         />
                       </div>
+                      {addressLatitude !== null && addressLongitude !== null ? (
+                        <p className="text-[11px] text-muted-foreground sm:col-span-2">
+                          Pinned coordinates attached: {addressLatitude.toFixed(5)}, {addressLongitude.toFixed(5)}
+                        </p>
+                      ) : null}
                     </div>
                   ) : null}
 
@@ -1369,7 +1793,7 @@ export function CustomStitchingStudio({
                             Placing Order...
                           </>
                         ) : (
-                          "Place Custom Tailoring Order"
+                          `Place Custom Order (${totalPieces} piece${totalPieces > 1 ? "s" : ""})`
                         )}
                       </Button>
                     )}
@@ -1380,43 +1804,54 @@ export function CustomStitchingStudio({
 
             {/* Live Order Summary Sidebar */}
             <Card className="h-fit space-y-4 p-5 lg:sticky lg:top-24">
-              <h3 className="text-base font-semibold">Custom Order Summary</h3>
-              <div className="space-y-2.5 text-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <span className="text-muted-foreground">Garment</span>
-                  <span className="text-right font-medium">
-                    {selectedService ? `${selectedService.name} × ${quantity}` : "Not selected"}
-                  </span>
-                </div>
-                <div className="flex items-start justify-between gap-3">
-                  <span className="text-muted-foreground">Fabric</span>
-                  <span className="text-right font-medium">
-                    {fabricMode === "WITH_SHOP_FABRIC"
-                      ? selectedFabric
-                        ? `${selectedFabric.name} (${safeMeters}m)`
-                        : "Select fabric"
-                      : fabricMode === "WITH_OWN_FABRIC"
-                        ? `Own Cloth (${clothType})`
-                        : `Stitching Only (${clothType})`}
-                  </span>
-                </div>
-                <div className="flex items-start justify-between gap-3">
-                  <span className="text-muted-foreground">Measurements</span>
-                  <span className="text-right font-medium">
-                    {selectedMeasurementId
-                      ? measurements.find((m) => m.id === selectedMeasurementId)?.name || "Saved profile"
-                      : `${chest}" C • ${waist}" W • ${shoulder}" S`}
-                  </span>
-                </div>
-                <div className="border-t border-border pt-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground">
-                    <span>Stitching</span>
-                    <span className="tabular-nums">Rs. {formatCurrency(unitStitchingPrice * quantity)}</span>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-base font-semibold">Custom Order Summary</h3>
+                <span className="rounded-full bg-secondary px-2.5 py-0.5 text-xs font-semibold">
+                  {totalPieces} pc
+                </span>
+              </div>
+
+              <div className="space-y-3 text-sm">
+                {itemBreakdowns.map((b, idx) => (
+                  <div
+                    key={b.item.clientId}
+                    className="space-y-1 rounded-xl border border-border/70 bg-secondary/20 p-2.5 text-xs"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <span className="font-semibold text-foreground">
+                        {idx + 1}. {b.svc?.name || "Garment"} × {b.qty}
+                      </span>
+                      <span className="font-semibold text-accent tabular-nums">
+                        Rs. {formatCurrency(b.lineTotal)}
+                      </span>
+                    </div>
+                    <p className="text-muted-foreground">
+                      {b.item.fabricMode === "WITH_SHOP_FABRIC"
+                        ? b.fab
+                          ? `${b.fab.name} (${b.safeMeters}m/pc)`
+                          : "Select atelier fabric"
+                        : b.item.fabricMode === "WITH_OWN_FABRIC"
+                          ? `Own Cloth (${b.item.clothType})`
+                          : `Stitching Only (${b.item.clothType})`}
+                    </p>
+                    <p className="text-muted-foreground">
+                      Fit:{" "}
+                      {b.item.selectedMeasurementId
+                        ? measurements.find((m) => m.id === b.item.selectedMeasurementId)?.name || "Saved profile"
+                        : `${b.item.chest}" C • ${b.item.waist}" W • ${b.item.shoulder}" S`}
+                    </p>
                   </div>
-                  {fabricMode === "WITH_SHOP_FABRIC" ? (
+                ))}
+
+                <div className="space-y-1.5 border-t border-border pt-2.5">
+                  <div className="flex items-center justify-between text-xs text-muted-foreground">
+                    <span>Stitching Total</span>
+                    <span className="tabular-nums">Rs. {formatCurrency(totalStitching)}</span>
+                  </div>
+                  {totalFabric > 0 ? (
                     <div className="flex items-center justify-between text-xs text-muted-foreground">
-                      <span>Fabric ({safeMeters}m × {quantity})</span>
-                      <span className="tabular-nums">Rs. {formatCurrency(unitFabricPrice * quantity)}</span>
+                      <span>Atelier Fabric Total</span>
+                      <span className="tabular-nums">Rs. {formatCurrency(totalFabric)}</span>
                     </div>
                   ) : null}
                   <div className="flex items-center justify-between pt-1 text-base font-semibold">
@@ -1427,7 +1862,7 @@ export function CustomStitchingStudio({
               </div>
               {!session?.user ? (
                 <p className="rounded-xl bg-secondary/60 p-3 text-xs leading-relaxed text-muted-foreground">
-                  No sign-in needed while choosing garments, fabrics, or measurements. We only ask you to sign in at the final step to confirm your booking.
+                  Add as many garments, fabrics, and measurements as you need. Sign in happens only at the final step.
                 </p>
               ) : null}
             </Card>

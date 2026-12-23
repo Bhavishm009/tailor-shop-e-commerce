@@ -62,6 +62,14 @@ const nextConfig = {
         ],
       },
       {
+        source: "/api/(.*)",
+        headers: [
+          { key: "Access-Control-Allow-Origin", value: "*" },
+          { key: "Access-Control-Allow-Methods", value: "GET,POST,PUT,PATCH,DELETE,OPTIONS" },
+          { key: "Access-Control-Allow-Headers", value: "Content-Type, Authorization, X-Requested-With" },
+        ],
+      },
+      {
         source: "/downloads/:file(.*\\.apk)",
         headers: [
           { key: "Content-Type", value: "application/vnd.android.package-archive" },

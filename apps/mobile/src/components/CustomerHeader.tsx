@@ -1,9 +1,11 @@
-import React from "react"
+import React, { useState } from "react"
 import { Pressable, StyleSheet, Text, View } from "react-native"
-import { Bell, ChevronLeft, Moon, Search, Sun } from "lucide-react-native"
+import { Bell, ChevronLeft, Moon, QrCode, Search, Sun } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
+import { useAuth } from "../context/AuthContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
 import { BrandLogoMark } from "./BrandLogoMark"
+import { MobileQrScannerModal } from "./MobileQrScannerModal"
 
 export function CustomerHeader({
   title,
@@ -21,10 +23,13 @@ export function CustomerHeader({
   rightExtra?: React.ReactNode
 }) {
   const { tokens, isDark, toggleTheme } = useMobileTheme()
+  const { user } = useAuth()
   const { unreadCount } = useNotificationsAndUpdate()
+  const [scannerOpen, setScannerOpen] = useState(false)
 
   return (
     <View style={[styles.topBar, { borderBottomColor: tokens.border, backgroundColor: tokens.background }]}>
+      <MobileQrScannerModal visible={scannerOpen} onClose={() => setScannerOpen(false)} />
       <View style={styles.brandLeft}>
         {onBack ? (
           <Pressable
@@ -49,6 +54,15 @@ export function CustomerHeader({
 
       <View style={styles.topActions}>
         {rightExtra}
+        {user ? (
+          <Pressable
+            onPress={() => setScannerOpen(true)}
+            style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+            accessibilityLabel="Scan Order QR"
+          >
+            <QrCode size={17} color={tokens.foreground} />
+          </Pressable>
+        ) : null}
         {onGoSearch ? (
           <Pressable
             onPress={onGoSearch}
