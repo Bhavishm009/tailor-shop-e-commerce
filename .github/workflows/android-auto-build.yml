@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build-android:
     # Release commits created by this workflow carry [skip android-ci] so Vercel & Forkrail still deploy them.
-    if: ${{ github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message || '', '[skip android-ci]') && !contains(github.event.head_commit.message || '', '[skip ci]') && !startsWith(github.event.head_commit.message || '', 'chore(mobile): release Android ')) }}
+    if: "${{ github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message, '[skip android-ci]') && !contains(github.event.head_commit.message, '[skip actions]') && !contains(github.event.head_commit.message, '[skip ci]')) }}"
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
