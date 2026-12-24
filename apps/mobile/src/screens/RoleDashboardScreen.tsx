@@ -80,12 +80,15 @@ type TrendPoint = {
 }
 
 type PipelineStage = {
-  label: string
+  label?: string
+  stage?: string
   count: number
+  fill?: string
 }
 
 type PayoutBreakdownItem = {
-  label: string
+  label?: string
+  role?: string
   amount: number
 }
 
@@ -248,6 +251,7 @@ export function RoleDashboardScreen({
   ).current
 
   useEffect(() => {
+    if (Platform.OS === "web") return
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (drawerMounted) {
         closeDrawer()
@@ -824,12 +828,13 @@ export function RoleDashboardScreen({
               const maxCount = Math.max(1, ...pipelineStages.map((s) => s.count))
               return (
                 <View style={{ gap: 8 }}>
-                  {pipelineStages.map((stage) => {
+                  {pipelineStages.map((stage, idx) => {
+                    const stageLabel = stage.label || stage.stage || `Stage ${idx + 1}`
                     const pct = Math.max(6, Math.round((stage.count / maxCount) * 100))
                     return (
-                      <View key={stage.label} style={{ gap: 3 }}>
+                      <View key={stageLabel} style={{ gap: 3 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{stage.label}</Text>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{stageLabel}</Text>
                           <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>{stage.count}</Text>
                         </View>
                         <View style={{ height: 8, borderRadius: 999, backgroundColor: tokens.secondary, overflow: "hidden" }}>
@@ -856,12 +861,13 @@ export function RoleDashboardScreen({
               const maxAmt = Math.max(1, ...payoutBreakdown.map((p) => p.amount))
               return (
                 <View style={{ gap: 8 }}>
-                  {payoutBreakdown.map((p) => {
+                  {payoutBreakdown.map((p, idx) => {
+                    const payoutLabel = p.label || p.role || `Payout ${idx + 1}`
                     const pct = Math.max(6, Math.round((p.amount / maxAmt) * 100))
                     return (
-                      <View key={p.label} style={{ gap: 3 }}>
+                      <View key={payoutLabel} style={{ gap: 3 }}>
                         <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
-                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{p.label}</Text>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }}>{payoutLabel}</Text>
                           <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
                             Rs. {p.amount.toLocaleString("en-IN")}
                           </Text>
@@ -956,7 +962,7 @@ export function RoleDashboardScreen({
       {/* Top Role Header */}
       <View style={[styles.topHeader, { backgroundColor: tokens.background, borderBottomColor: tokens.border }]}>
         <View style={styles.topHeaderLeft}>
-          <AnimatedPressable onPress={openDrawer} style={styles.menuBtn} accessibilityLabel="Toggle navigation menu">
+          <AnimatedPressable onPress={openDrawer} hitSlop={6} style={styles.menuBtn} accessibilityLabel="Toggle navigation menu">
             <Menu size={20} color={tokens.foreground} />
           </AnimatedPressable>
           <View style={styles.breadcrumbRow}>
@@ -969,6 +975,7 @@ export function RoleDashboardScreen({
         <View style={styles.topHeaderRight}>
           <AnimatedPressable
             onPress={() => setScannerOpen(true)}
+            hitSlop={6}
             style={[styles.headerIconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Scan Order QR"
           >
@@ -977,6 +984,7 @@ export function RoleDashboardScreen({
 
           <AnimatedPressable
             onPress={toggleTheme}
+            hitSlop={6}
             style={[styles.headerIconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Toggle theme"
           >

@@ -1,7 +1,27 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
-import * as SecureStore from "expo-secure-store"
+import { Platform } from "react-native"
+import * as SecureStoreNative from "expo-secure-store"
 import * as LocalAuthentication from "expo-local-authentication"
 import AsyncStorage from "@react-native-async-storage/async-storage"
+
+const SecureStore = {
+  getItemAsync: async (key: string) =>
+    Platform.OS === "web" ? AsyncStorage.getItem(key) : SecureStoreNative.getItemAsync(key),
+  setItemAsync: async (key: string, value: string) => {
+    if (Platform.OS === "web") {
+      await AsyncStorage.setItem(key, value)
+      return
+    }
+    return SecureStoreNative.setItemAsync(key, value)
+  },
+  deleteItemAsync: async (key: string) => {
+    if (Platform.OS === "web") {
+      await AsyncStorage.removeItem(key)
+      return
+    }
+    return SecureStoreNative.deleteItemAsync(key)
+  },
+}
 import { ROLE_LABELS, normalizeMobileRoles, type AppRole, type PermissionAction, type PermissionMap } from "../config/roles"
 import { useMobileTheme } from "./ThemeContext"
 

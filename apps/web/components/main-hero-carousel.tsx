@@ -145,6 +145,8 @@ export function MainHeroCarousel() {
                   alt={item.imageAlt}
                   fill
                   priority={idx === 0}
+                  fetchPriority={idx === 0 ? "high" : "low"}
+                  loading={idx === 0 ? "eager" : "lazy"}
                   sizes="(max-width: 1024px) 100vw, 50vw"
                   className={`object-cover transition-all duration-700 ease-out ${
                     idx === activeIndex ? "scale-100 opacity-100" : "pointer-events-none scale-105 opacity-0"

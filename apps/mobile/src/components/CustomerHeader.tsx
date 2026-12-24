@@ -34,6 +34,7 @@ export function CustomerHeader({
         {onBack ? (
           <Pressable
             onPress={onBack}
+            hitSlop={6}
             style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Back"
           >
@@ -57,6 +58,7 @@ export function CustomerHeader({
         {user ? (
           <Pressable
             onPress={() => setScannerOpen(true)}
+            hitSlop={6}
             style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Scan Order QR"
           >
@@ -66,6 +68,7 @@ export function CustomerHeader({
         {onGoSearch ? (
           <Pressable
             onPress={onGoSearch}
+            hitSlop={6}
             style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Search shop"
           >
@@ -76,6 +79,7 @@ export function CustomerHeader({
         {onGoNotifications ? (
           <Pressable
             onPress={onGoNotifications}
+            hitSlop={6}
             style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
             accessibilityLabel="Notifications"
           >
@@ -92,6 +96,7 @@ export function CustomerHeader({
 
         <Pressable
           onPress={toggleTheme}
+          hitSlop={6}
           style={[styles.iconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
           accessibilityLabel="Toggle theme"
         >

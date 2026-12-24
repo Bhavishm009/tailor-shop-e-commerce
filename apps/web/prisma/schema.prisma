@@ -454,6 +454,7 @@ model Order {
   @@index([customerId])
   @@index([status])
   @@index([paymentStatus])
+  @@index([createdAt])
 }
 
 model OrderItem {
@@ -515,6 +516,9 @@ model StitchingOrder {
 
   @@index([customerId])
   @@index([status])
+  @@index([cutterId])
+  @@index([status, createdAt])
+  @@index([createdAt])
 }
 
 model Assignment {
