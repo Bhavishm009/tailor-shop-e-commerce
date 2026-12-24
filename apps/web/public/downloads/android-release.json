@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.14",
-  "versionCode": 16,
+  "versionName": "1.1.15",
+  "versionCode": 17,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "Auto-update modal & banner across all roles, deployment-isolated Vercel & Forkrail APKs, strict craft filters, QR order picker & cross-platform uploads.",
+  "releaseNotes": "New TailorHub Android release with storefront updates, notifications & auto-update.",
   "isMandatory": false,
-  "updatedAt": "2026-12-24T16:28:14.533Z"
+  "updatedAt": "2026-12-24T17:05:25.898Z"
 }
