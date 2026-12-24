@@ -1,11 +1,12 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from "react"
-import type { FabricOptionItem, ProductItem, StitchingServiceItem } from "../types/ecommerce"
+import type { FabricOptionItem, ProductItem, SpecialRequirementItem, StitchingServiceItem } from "../types/ecommerce"
 import { useMobileTheme } from "./ThemeContext"
 
 type StoreDataContextValue = {
   products: ProductItem[]
   services: StitchingServiceItem[]
   fabrics: FabricOptionItem[]
+  specialRequirements: SpecialRequirementItem[]
   loading: boolean
   refreshing: boolean
   refreshStoreData: () => Promise<void>
@@ -18,6 +19,7 @@ export function StoreDataProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<ProductItem[]>([])
   const [services, setServices] = useState<StitchingServiceItem[]>([])
   const [fabrics, setFabrics] = useState<FabricOptionItem[]>([])
+  const [specialRequirements, setSpecialRequirements] = useState<SpecialRequirementItem[]>([])
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
 
@@ -25,10 +27,11 @@ export function StoreDataProvider({ children }: { children: React.ReactNode }) {
     async (isManual = false) => {
       if (isManual) setRefreshing(true)
       try {
-        const [prodRes, svcRes, fabRes] = await Promise.all([
+        const [prodRes, svcRes, fabRes, reqRes] = await Promise.all([
           fetch(`${apiBaseUrl}/api/products?pageSize=80`, { cache: "no-store" }),
           fetch(`${apiBaseUrl}/api/stitching-services`, { cache: "no-store" }).catch(() => null),
           fetch(`${apiBaseUrl}/api/cloth-options`, { cache: "no-store" }).catch(() => null),
+          fetch(`${apiBaseUrl}/api/special-requirements`, { cache: "no-store" }).catch(() => null),
           isManual ? refreshAppearance() : Promise.resolve(),
         ])
 
@@ -43,6 +46,10 @@ export function StoreDataProvider({ children }: { children: React.ReactNode }) {
         if (fabRes && fabRes.ok) {
           const data = (await fabRes.json()) as FabricOptionItem[]
           setFabrics(Array.isArray(data) ? data : [])
+        }
+        if (reqRes && reqRes.ok) {
+          const data = (await reqRes.json()) as SpecialRequirementItem[]
+          setSpecialRequirements(Array.isArray(data) ? data : [])
         }
       } catch {
         // retain already loaded state offline
@@ -68,6 +75,7 @@ export function StoreDataProvider({ children }: { children: React.ReactNode }) {
         products,
         services,
         fabrics,
+        specialRequirements,
         loading,
         refreshing,
         refreshStoreData,

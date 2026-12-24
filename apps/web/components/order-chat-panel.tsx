@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Textarea } from "@/components/ui/textarea"
@@ -67,6 +68,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
   const [complaintTitle, setComplaintTitle] = useState("Return Complaint")
   const [complaintMode, setComplaintMode] = useState(false)
   const [updatingComplaintId, setUpdatingComplaintId] = useState<string | null>(null)
+  const [updatingComplaintKey, setUpdatingComplaintKey] = useState<string | null>(null)
   const [adminNoteInputs, setAdminNoteInputs] = useState<Record<string, string>>({})
 
   const sortedMessages = useMemo(
@@ -203,6 +205,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
     const canManageComplaints = role === "ADMIN" || role === "CUSTOMER_CARE"
     if (!canManageComplaints) return
     setUpdatingComplaintId(complaintId)
+    setUpdatingComplaintKey(`${complaintId}:${status}`)
     setError("")
     try {
       const response = await fetch(`/api/orders/${orderId}/complaints/${complaintId}`, {
@@ -226,6 +229,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
       }
     } finally {
       setUpdatingComplaintId(null)
+      setUpdatingComplaintKey(null)
     }
   }
 
@@ -293,6 +297,7 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
             onClick={sendMessage}
             disabled={sending || !text.trim() || (role === "CUSTOMER" && orderStatus !== "DELIVERED")}
           >
+            {sending ? <Spinner className="mr-1.5 h-4 w-4" /> : null}
             {sending ? "Sending..." : complaintMode ? "Send Complaint" : "Send Message"}
           </Button>
         </div>
@@ -331,7 +336,10 @@ export function OrderChatPanel({ orderId, role, title = "Order Chat & Complaint"
                       disabled={updatingComplaintId === complaint.id}
                       onClick={() => void updateComplaint(complaint.id, status)}
                     >
-                      {status}
+                      {updatingComplaintKey === `${complaint.id}:${status}` ? (
+                        <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                      ) : null}
+                      {updatingComplaintKey === `${complaint.id}:${status}` ? "Updating..." : status}
                     </Button>
                   ))}
                 </div>

@@ -15,12 +15,14 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { CheckCircle2, ExternalLink, Home, MessageCircle, QrCode, Scissors, Store, UserCheck } from "lucide-react"
+import { Spinner } from "@/components/ui/spinner"
 import { toast } from "sonner"
 
 type ScanOrderSummary = {
   id: string
   orderCode: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource?: string
   clothName?: string | null
@@ -74,7 +76,11 @@ type ScanApiResponse = {
 
 export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
   const router = useRouter()
-  const isAllowed = Boolean(userRole)
+  const isAllowed =
+    userRole === "ADMIN" ||
+    userRole === "MANAGER" ||
+    userRole === "CUTTER" ||
+    userRole === "TAILOR"
   const isAdminOrManager = userRole === "ADMIN" || userRole === "MANAGER"
   const isCutter = userRole === "CUTTER"
   const isTailor = userRole === "TAILOR"
@@ -83,6 +89,7 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
   const [open, setOpen] = useState(false)
   const [codeInput, setCodeInput] = useState("")
   const [loading, setLoading] = useState(false)
+  const [loadingAction, setLoadingAction] = useState<string | null>(null)
   const [cameraError, setCameraError] = useState("")
   const [result, setResult] = useState<ScanApiResponse | null>(null)
   const [selectedCutterId, setSelectedCutterId] = useState("")
@@ -117,6 +124,7 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
     const clean = rawCode.trim()
     if (!clean) return
     setLoading(true)
+    setLoadingAction(opts?.action || "SCAN")
     try {
       const res = await fetch("/api/orders/scan", {
         method: "POST",
@@ -151,6 +159,7 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
       router.refresh()
     } finally {
       setLoading(false)
+      setLoadingAction(null)
     }
   }
 
@@ -284,7 +293,14 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                 placeholder="Scan or type ST-XXXXXX"
               />
               <Button type="submit" disabled={loading || !codeInput.trim()}>
-                {loading ? "Checking..." : "Scan"}
+                {loading && (loadingAction === "SCAN" || loadingAction === "LOOKUP") ? (
+                  <>
+                    <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                    Scanning...
+                  </>
+                ) : (
+                  "Scan"
+                )}
               </Button>
             </form>
 
@@ -349,6 +365,12 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                     <span className="text-muted-foreground">Customer:</span>{" "}
                     <span className="font-medium">{order.customer?.name || "-"}</span>
                   </p>
+                  {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+                    <p>
+                      <span className="text-muted-foreground">Special Req:</span>{" "}
+                      <span className="font-medium">{order.specialRequirements.map((r) => r.name).join(", ")}</span>
+                    </p>
+                  ) : null}
                   {order.notes ? (
                     <p>
                       <span className="text-muted-foreground">Notes:</span> {order.notes}
@@ -434,8 +456,16 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                             })
                           }
                         >
-                          <Scissors className="mr-1.5 h-3.5 w-3.5" />
-                          {order.cutterId ? "Reassign Cutter" : "Assign Cutter"}
+                          {loadingAction === "ASSIGN_CUTTER" ? (
+                            <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                          ) : (
+                            <Scissors className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {loadingAction === "ASSIGN_CUTTER"
+                            ? "Assigning..."
+                            : order.cutterId
+                              ? "Reassign Cutter"
+                              : "Assign Cutter"}
                         </Button>
                       </div>
                     </div>
@@ -468,8 +498,16 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                             })
                           }
                         >
-                          <UserCheck className="mr-1.5 h-3.5 w-3.5" />
-                          {order.tailor ? "Reassign Tailor" : "Assign Tailor"}
+                          {loadingAction === "ASSIGN_TAILOR" ? (
+                            <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                          ) : (
+                            <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+                          )}
+                          {loadingAction === "ASSIGN_TAILOR"
+                            ? "Assigning..."
+                            : order.tailor
+                              ? "Reassign Tailor"
+                              : "Assign Tailor"}
                         </Button>
                       </div>
                     </div>
@@ -483,7 +521,8 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                           disabled={loading}
                           onClick={() => void runScanAction(order.orderCode, { action: "CUTTING_COMPLETED" })}
                         >
-                          Mark Cut Returned
+                          {loadingAction === "CUTTING_COMPLETED" ? <Spinner className="mr-1.5 h-3.5 w-3.5" /> : null}
+                          {loadingAction === "CUTTING_COMPLETED" ? "Updating..." : "Mark Cut Returned"}
                         </Button>
                       ) : null}
                       {order.status !== "COMPLETED" ? (
@@ -494,7 +533,8 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                           disabled={loading}
                           onClick={() => void runScanAction(order.orderCode, { action: "RECEIVE_BACK" })}
                         >
-                          Mark Finished &amp; Receive
+                          {loadingAction === "RECEIVE_BACK" ? <Spinner className="mr-1.5 h-3.5 w-3.5" /> : null}
+                          {loadingAction === "RECEIVE_BACK" ? "Updating..." : "Mark Finished & Receive"}
                         </Button>
                       ) : null}
                       <Button
@@ -503,8 +543,12 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                         disabled={loading}
                         onClick={() => void runScanAction(order.orderCode, { action: "PICKUP" })}
                       >
-                        <Store className="mr-1.5 h-3.5 w-3.5" />
-                        Direct Pickup
+                        {loadingAction === "PICKUP" ? (
+                          <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                        ) : (
+                          <Store className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        {loadingAction === "PICKUP" ? "Updating..." : "Direct Pickup"}
                       </Button>
                       <Button
                         type="button"
@@ -513,8 +557,12 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                         disabled={loading}
                         onClick={() => void runScanAction(order.orderCode, { action: "HOME_DELIVERY" })}
                       >
-                        <Home className="mr-1.5 h-3.5 w-3.5" />
-                        Home Delivery
+                        {loadingAction === "HOME_DELIVERY" ? (
+                          <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                        ) : (
+                          <Home className="mr-1.5 h-3.5 w-3.5" />
+                        )}
+                        {loadingAction === "HOME_DELIVERY" ? "Updating..." : "Home Delivery"}
                       </Button>
                     </div>
                   </div>
@@ -529,8 +577,12 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                       disabled={loading}
                       onClick={() => void runScanAction(order.orderCode, { action: "CUTTING_COMPLETED" })}
                     >
-                      <Scissors className="mr-1.5 h-3.5 w-3.5" />
-                      Mark Cutting Done (Return)
+                      {loadingAction === "CUTTING_COMPLETED" ? (
+                        <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                      ) : (
+                        <Scissors className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      {loadingAction === "CUTTING_COMPLETED" ? "Updating..." : "Mark Cutting Done (Return)"}
                     </Button>
                   </div>
                 ) : null}
@@ -545,7 +597,8 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                         disabled={loading}
                         onClick={() => void runScanAction(order.orderCode, { action: "START_STITCHING" })}
                       >
-                        Start Stitching
+                        {loadingAction === "START_STITCHING" ? <Spinner className="mr-1.5 h-3.5 w-3.5" /> : null}
+                        {loadingAction === "START_STITCHING" ? "Starting..." : "Start Stitching"}
                       </Button>
                     ) : null}
                     <Button
@@ -555,7 +608,8 @@ export function GlobalQrScannerButton({ userRole }: { userRole?: string }) {
                       disabled={loading}
                       onClick={() => void runScanAction(order.orderCode, { action: "COMPLETE_STITCHING" })}
                     >
-                      Mark Stitching Completed
+                      {loadingAction === "COMPLETE_STITCHING" ? <Spinner className="mr-1.5 h-3.5 w-3.5" /> : null}
+                      {loadingAction === "COMPLETE_STITCHING" ? "Completing..." : "Mark Stitching Completed"}
                     </Button>
                   </div>
                 ) : null}

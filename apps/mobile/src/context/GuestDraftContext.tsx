@@ -40,6 +40,7 @@ export type GuestCustomOrderItemDraft = {
   measurementId?: string
   measurementName: string
   measurementData?: Record<string, number | string>
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }>
   notes?: string
 }
 
@@ -273,6 +274,7 @@ export function GuestDraftProvider({
               measurementId: measId || undefined,
               measurementName: measId ? undefined : it.measurementName,
               measurementData: measId ? undefined : it.measurementData,
+              specialRequirements: it.specialRequirements,
               notes: it.notes,
             })
           }

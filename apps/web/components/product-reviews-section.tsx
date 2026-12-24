@@ -6,6 +6,7 @@ import { Star } from "lucide-react"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
 import { Card } from "@/components/ui/card"
 import { Dialog, DialogContent } from "@/components/ui/dialog"
 import { FeedbackToasts } from "@/components/feedback-toasts"
@@ -172,7 +173,8 @@ export function ProductReviewsSection({
             </div>
             {error ? <p className="text-sm text-red-600">{error}</p> : null}
             <Button type="submit" disabled={submitting || uploading}>
-              {submitting ? "Submitting..." : "Submit Review"}
+              {submitting || uploading ? <Spinner className="mr-1.5 h-4 w-4" /> : null}
+              {uploading ? "Uploading Photos..." : submitting ? "Submitting..." : "Submit Review"}
             </Button>
           </form>
         ) : (

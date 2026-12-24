@@ -13,7 +13,8 @@ export function normalizeWhatsAppNumber(phone?: string | null): string {
 
 export function buildUserCredentialsMessage(params: {
   name: string
-  email: string
+  email?: string | null
+  phone?: string | null
   defaultPassword: string
   loginUrl: string
   embeddedLoginUrl: string
@@ -26,6 +27,7 @@ export function buildUserCredentialsMessage(params: {
   const rolesText =
     params.roleLabel ||
     (params.roles && params.roles.length > 0 ? formatRolesLabel(undefined, params.roles as AppRole[]) : "")
+  const loginIdentity = params.phone || params.email || "Registered Phone/Email"
   return [
     `Hello ${params.name},`,
     ``,
@@ -37,7 +39,8 @@ export function buildUserCredentialsMessage(params: {
     `Web Login URL:`,
     `${params.loginUrl}`,
     ``,
-    `Username / Email: ${params.email}`,
+    `Login With (Mobile / Email): ${loginIdentity}`,
+    params.email && params.phone ? `Email: ${params.email}` : "",
     `Default Password: ${params.defaultPassword}`,
     params.appDownloadUrl ? `\nAndroid App Download:\n${params.appDownloadUrl}` : "",
     ``,
@@ -165,7 +168,8 @@ export function buildPayoutWhatsAppLinks(params: {
 export async function sendWhatsAppCredentialsMessage(params: {
   toPhone: string
   name: string
-  email: string
+  email?: string | null
+  phone?: string | null
   defaultPassword: string
   loginUrl: string
   embeddedLoginUrl: string
@@ -219,7 +223,8 @@ export async function sendWhatsAppCredentialsMessage(params: {
           to: recipientNormalized,
           message,
           name: params.name,
-          email: params.email,
+          email: params.email || null,
+          phone: params.phone || params.toPhone,
           loginUrl: params.loginUrl,
         }),
       })

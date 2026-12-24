@@ -48,6 +48,8 @@ type MobileStudioItem = {
   garmentLength: string
   hip: string
   sleeveLength: string
+  customValues?: Record<string, string>
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }>
   notes: string
 }
 
@@ -76,6 +78,8 @@ const createMobileStudioItem = (
   garmentLength: "29",
   hip: "",
   sleeveLength: "",
+  customValues: {},
+  specialRequirements: [],
   notes: "",
   ...overrides,
 })
@@ -99,7 +103,7 @@ export function CustomerCustomOrderScreen({
 }) {
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
-  const { services, fabrics, loading: storeLoading } = useStoreData()
+  const { services, fabrics, specialRequirements, loading: storeLoading } = useStoreData()
   const { addresses, measurements, refreshCustomerData } = useCustomerData()
   const { guestAddress, saveGuestAddress, queuePendingCustomOrder } = useGuestDrafts()
 
@@ -337,7 +341,8 @@ export function CustomerCustomOrderScreen({
       const meters = Number(it.fabricMeters)
       const safeMeters = Number.isFinite(meters) && meters > 0 ? meters : 2.5
       const qty = Math.max(1, it.quantity || 1)
-      const unitStitch = svc?.customerPrice || 0
+      const srExtra = (it.specialRequirements || []).reduce((sum, r) => sum + (Number(r.extraPrice) || 0), 0)
+      const unitStitch = (svc?.customerPrice || 0) + srExtra
       const unitFab = fab ? Math.round(fab.sellRatePerMeter * safeMeters) : 0
       return {
         item: it,
@@ -418,7 +423,7 @@ export function CustomerCustomOrderScreen({
           const fab = fabrics.find((f) => f.id === it.fabricOptionId)
           const parsedMeters = Number(it.fabricMeters)
           const safeMeters = Number.isFinite(parsedMeters) && parsedMeters > 0 ? parsedMeters : 2.5
-          const mData: Record<string, number> = {
+          const mData: Record<string, number | string> = {
             chest: Number(it.chest) || 40,
             waist: Number(it.waist) || 33,
             shoulder: Number(it.shoulder) || 17.5,
@@ -426,6 +431,13 @@ export function CustomerCustomOrderScreen({
           }
           if (Number(it.hip) > 0) mData.hip = Number(it.hip)
           if (Number(it.sleeveLength) > 0) mData.sleeveLength = Number(it.sleeveLength)
+          if (it.customValues) {
+            for (const [k, raw] of Object.entries(it.customValues)) {
+              if (!raw?.trim()) continue
+              const n = Number(raw)
+              mData[k] = Number.isFinite(n) ? n : raw.trim()
+            }
+          }
           return {
             serviceKey: it.serviceKey,
             serviceName: svc?.name || "Garment",
@@ -435,7 +447,7 @@ export function CustomerCustomOrderScreen({
             fabricOptionId: it.fabricMode === "WITH_SHOP_FABRIC" ? it.fabricOptionId : undefined,
             fabricMeters: it.fabricMode === "WITH_SHOP_FABRIC" ? safeMeters : undefined,
             fabricImageUrl:
-              it.fabricMode === "WITH_OWN_FABRIC"
+              it.fabricMode === "WITH_OWN_FABRIC" || it.fabricMode === "WITHOUT_FABRIC"
                 ? it.fabricImageUrl || undefined
                 : it.fabricMode === "WITH_SHOP_FABRIC"
                   ? it.fabricImageUrl || fab?.image || undefined
@@ -443,6 +455,7 @@ export function CustomerCustomOrderScreen({
             fabricImageUri: it.fabricImageUri || undefined,
             measurementName: it.measurementName.trim() || `${svc?.name || "Garment"} Custom Fit`,
             measurementData: mData,
+            specialRequirements: it.specialRequirements && it.specialRequirements.length > 0 ? it.specialRequirements : undefined,
             notes: it.notes.trim() || undefined,
           }
         }),
@@ -486,7 +499,7 @@ export function CustomerCustomOrderScreen({
         const fab = fabrics.find((f) => f.id === it.fabricOptionId)
         const parsedMeters = Number(it.fabricMeters)
         const safeMeters = Number.isFinite(parsedMeters) && parsedMeters > 0 ? parsedMeters : 2.5
-        const measurementData: Record<string, number> = {
+        const measurementData: Record<string, number | string> = {
           chest: Number(it.chest) || 40,
           waist: Number(it.waist) || 33,
           shoulder: Number(it.shoulder) || 17.5,
@@ -494,6 +507,13 @@ export function CustomerCustomOrderScreen({
         }
         if (Number(it.hip) > 0) measurementData.hip = Number(it.hip)
         if (Number(it.sleeveLength) > 0) measurementData.sleeveLength = Number(it.sleeveLength)
+        if (it.customValues) {
+          for (const [k, raw] of Object.entries(it.customValues)) {
+            if (!raw?.trim()) continue
+            const n = Number(raw)
+            measurementData[k] = Number.isFinite(n) ? n : raw.trim()
+          }
+        }
 
         return {
           serviceKey: it.serviceKey,
@@ -503,7 +523,7 @@ export function CustomerCustomOrderScreen({
           fabricOptionId: it.fabricMode === "WITH_SHOP_FABRIC" ? it.fabricOptionId : undefined,
           fabricMeters: it.fabricMode === "WITH_SHOP_FABRIC" ? safeMeters : undefined,
           fabricImage:
-            it.fabricMode === "WITH_OWN_FABRIC"
+            it.fabricMode === "WITH_OWN_FABRIC" || it.fabricMode === "WITHOUT_FABRIC"
               ? it.fabricImageUrl || null
               : it.fabricMode === "WITH_SHOP_FABRIC"
                 ? it.fabricImageUrl || fab?.image || null
@@ -513,6 +533,7 @@ export function CustomerCustomOrderScreen({
             ? undefined
             : it.measurementName.trim() || `${svc?.name || "Garment"} Custom Fit`,
           measurementData: it.selectedMeasurementId ? undefined : measurementData,
+          specialRequirements: it.specialRequirements && it.specialRequirements.length > 0 ? it.specialRequirements : undefined,
           notes: it.notes.trim() || undefined,
         }
       })
@@ -1008,16 +1029,20 @@ export function CustomerCustomOrderScreen({
                     })}
                   </View>
                 </View>
-                {activeItem.fabricMode === "WITH_OWN_FABRIC" ? (
+                {activeItem.fabricMode === "WITH_OWN_FABRIC" || activeItem.fabricMode === "WITHOUT_FABRIC" ? (
                   <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 10 }]}>
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
                       <Camera size={15} color={tokens.accent} />
                       <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                        Upload Cloth Photo * (Required)
+                        {activeItem.fabricMode === "WITH_OWN_FABRIC"
+                          ? "Upload Cloth Photo * (Required)"
+                          : "Customer Cloth Photo (Optional)"}
                       </Text>
                     </View>
                     <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
-                      Take or choose a clear photo of your cloth so the cutter and tailor identify the pattern &amp; texture accurately.
+                      {activeItem.fabricMode === "WITH_OWN_FABRIC"
+                        ? "Take or choose a clear photo of your cloth so the cutter and tailor identify the pattern & texture accurately."
+                        : "Optionally share a photo of your cloth so the cutter, tailor, and your receipt keep the fabric reference."}
                     </Text>
                     {activeItem.fabricImageUrl || activeItem.fabricImageUri ? (
                       <View style={{ gap: 8 }}>
@@ -1027,9 +1052,11 @@ export function CustomerCustomOrderScreen({
                           resizeMode="cover"
                         />
                         <Pressable
+                          disabled={uploadingPhoto}
                           onPress={() => void handlePickFabricPhoto()}
-                          style={[styles.nextBtn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border }]}
+                          style={[styles.nextBtn, { alignSelf: "flex-start", backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border }]}
                         >
+                          {uploadingPhoto ? <ActivityIndicator size="small" color={tokens.foreground} /> : null}
                           <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
                             {uploadingPhoto ? "Uploading..." : "Change Cloth Photo"}
                           </Text>
@@ -1039,11 +1066,15 @@ export function CustomerCustomOrderScreen({
                       <Pressable
                         disabled={uploadingPhoto}
                         onPress={() => void handlePickFabricPhoto()}
-                        style={[styles.nextBtn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border, flexDirection: "row", gap: 6 }]}
+                        style={[styles.nextBtn, { alignSelf: "flex-start", backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border }]}
                       >
-                        <Upload size={14} color={tokens.foreground} />
+                        {uploadingPhoto ? <ActivityIndicator size="small" color={tokens.foreground} /> : <Upload size={14} color={tokens.foreground} />}
                         <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                          {uploadingPhoto ? "Uploading..." : "Upload Cloth Photo *"}
+                          {uploadingPhoto
+                            ? "Uploading..."
+                            : activeItem.fabricMode === "WITH_OWN_FABRIC"
+                              ? "Upload Cloth Photo *"
+                              : "Upload Reference Photo (Optional)"}
                         </Text>
                       </Pressable>
                     )}
@@ -1067,9 +1098,9 @@ export function CustomerCustomOrderScreen({
                 <Pressable
                   disabled={uploadingPhoto}
                   onPress={() => void handlePickFabricPhoto()}
-                  style={[styles.nextBtn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border, flexDirection: "row", gap: 6 }]}
+                  style={[styles.nextBtn, { alignSelf: "flex-start", backgroundColor: tokens.secondary, borderRadius: tokens.radius, borderWidth: 1, borderColor: tokens.border }]}
                 >
-                  <Upload size={14} color={tokens.foreground} />
+                  {uploadingPhoto ? <ActivityIndicator size="small" color={tokens.foreground} /> : <Upload size={14} color={tokens.foreground} />}
                   <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
                     {uploadingPhoto ? "Uploading..." : activeItem.fabricImageUri || activeItem.fabricImageUrl ? "Change Bundle Photo" : "Upload Bundle Photo"}
                   </Text>
@@ -1143,36 +1174,130 @@ export function CustomerCustomOrderScreen({
 
             {!activeItem.selectedMeasurementId ? (
               <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 10 }]}>
-                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Quick Fit Inputs (inches)</Text>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Quick Fit (inches)</Text>
+                  <Pressable
+                    onPress={() =>
+                      updateActiveItem({
+                        measurementName: "Measure at Pickup / Tailor Visit",
+                        notes: activeItem.notes || "Customer requested tailor measurement at pickup/shop.",
+                      })
+                    }
+                    style={{
+                      borderWidth: 1,
+                      borderColor: activeItem.measurementName === "Measure at Pickup / Tailor Visit" ? tokens.accent : tokens.border,
+                      backgroundColor: activeItem.measurementName === "Measure at Pickup / Tailor Visit" ? tokens.sidebarAccent : tokens.secondary,
+                      borderRadius: 999,
+                      paddingHorizontal: 10,
+                      paddingVertical: 4,
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.foreground }}>
+                      Measure at Pickup (No Tape)
+                    </Text>
+                  </Pressable>
+                </View>
                 <UnderlineInput
                   label="Profile Label (optional)"
                   value={activeItem.measurementName}
                   onChangeText={(txt) => updateActiveItem({ measurementName: txt })}
                   placeholder={`${services.find((s) => s.key === activeItem.serviceKey)?.name || "Garment"} Custom Fit`}
                 />
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Chest" value={activeItem.chest} onChangeText={(v) => updateActiveItem({ chest: v })} keyboardType="numeric" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Waist" value={activeItem.waist} onChangeText={(v) => updateActiveItem({ waist: v })} keyboardType="numeric" />
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Shoulder" value={activeItem.shoulder} onChangeText={(v) => updateActiveItem({ shoulder: v })} keyboardType="numeric" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Length" value={activeItem.garmentLength} onChangeText={(v) => updateActiveItem({ garmentLength: v })} keyboardType="numeric" />
-                  </View>
-                </View>
-                <View style={{ flexDirection: "row", gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Hip (optional)" value={activeItem.hip} onChangeText={(v) => updateActiveItem({ hip: v })} keyboardType="numeric" placeholder="Optional" />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <UnderlineInput label="Sleeve (optional)" value={activeItem.sleeveLength} onChangeText={(v) => updateActiveItem({ sleeveLength: v })} keyboardType="numeric" placeholder="Optional" />
-                  </View>
+                {(() => {
+                  const activeSvc = services.find((s) => s.key === activeItem.serviceKey)
+                  const customFields = activeSvc?.measurementFields || []
+                  if (customFields.length > 0) {
+                    return (
+                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+                        {customFields.map((field) => (
+                          <View key={field.key} style={{ width: "47%", gap: 4 }}>
+                            {field.image ? (
+                              <View style={{ height: 54, borderRadius: 6, overflow: "hidden", borderWidth: 1, borderColor: tokens.border }}>
+                                <ProductImage image={field.image} iconSize={14} />
+                              </View>
+                            ) : null}
+                            <UnderlineInput
+                              label={`${field.label}${field.unit ? ` (${field.unit})` : ""}`}
+                              value={activeItem.customValues?.[field.key] || ""}
+                              onChangeText={(v) =>
+                                updateActiveItem({
+                                  customValues: { ...(activeItem.customValues || {}), [field.key]: v },
+                                })
+                              }
+                              keyboardType="decimal-pad"
+                              placeholder="0.0"
+                            />
+                          </View>
+                        ))}
+                      </View>
+                    )
+                  }
+                  return (
+                    <>
+                      <View style={{ flexDirection: "row", gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Chest" value={activeItem.chest} onChangeText={(v) => updateActiveItem({ chest: v })} keyboardType="numeric" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Waist" value={activeItem.waist} onChangeText={(v) => updateActiveItem({ waist: v })} keyboardType="numeric" />
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: "row", gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Shoulder" value={activeItem.shoulder} onChangeText={(v) => updateActiveItem({ shoulder: v })} keyboardType="numeric" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Length" value={activeItem.garmentLength} onChangeText={(v) => updateActiveItem({ garmentLength: v })} keyboardType="numeric" />
+                        </View>
+                      </View>
+                      <View style={{ flexDirection: "row", gap: 10 }}>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Hip (optional)" value={activeItem.hip} onChangeText={(v) => updateActiveItem({ hip: v })} keyboardType="numeric" placeholder="Optional" />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput label="Sleeve (optional)" value={activeItem.sleeveLength} onChangeText={(v) => updateActiveItem({ sleeveLength: v })} keyboardType="numeric" placeholder="Optional" />
+                        </View>
+                      </View>
+                    </>
+                  )
+                })()}
+              </View>
+            ) : null}
+
+            {specialRequirements.length > 0 ? (
+              <View style={[styles.infoCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius, gap: 8 }]}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                  Special Requirements (Select Multiple • {(activeItem.specialRequirements || []).length})
+                </Text>
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {specialRequirements.map((sr) => {
+                    const picked = (activeItem.specialRequirements || []).some((r) => r.id === sr.id)
+                    return (
+                      <Pressable
+                        key={sr.id}
+                        onPress={() => {
+                          const cur = activeItem.specialRequirements || []
+                          updateActiveItem({
+                            specialRequirements: picked
+                              ? cur.filter((r) => r.id !== sr.id)
+                              : [...cur, { id: sr.id, name: sr.name, extraPrice: sr.extraPrice || 0 }],
+                          })
+                        }}
+                        style={[
+                          styles.chipPill,
+                          {
+                            backgroundColor: picked ? tokens.primary : tokens.secondary,
+                            borderColor: picked ? tokens.primary : tokens.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: picked ? tokens.primaryForeground : tokens.foreground }}>
+                          {sr.name}
+                          {sr.extraPrice > 0 ? ` (+Rs. ${sr.extraPrice})` : ""}
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
                 </View>
               </View>
             ) : null}
@@ -1212,6 +1337,11 @@ export function CustomerCustomOrderScreen({
                           ? `Own Cloth (${b.item.clothType})`
                           : `Stitching Only (${b.item.clothType})`}
                     </Text>
+                    {b.item.specialRequirements && b.item.specialRequirements.length > 0 ? (
+                      <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.accent }}>
+                        Req: {b.item.specialRequirements.map((r) => r.name).join(", ")}
+                      </Text>
+                    ) : null}
                   </View>
                   <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
                     Rs. {b.lineTotal.toLocaleString("en-IN")}
@@ -1423,7 +1553,12 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   nextBtn: {
-    height: 46,
+    alignSelf: "flex-end",
+    flexDirection: "row",
+    gap: 8,
+    minHeight: 44,
+    paddingHorizontal: 22,
+    paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
     marginTop: 4,

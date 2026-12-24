@@ -5,7 +5,10 @@ import { requireRole } from "@/lib/api-auth"
 import { createOrderNotification } from "@/lib/notifications"
 import { resolveMeasurementType } from "@/lib/measurement-presets"
 import { CLOTH_OPTIONS } from "@/lib/cloth-options"
+import { enqueueOutboundMessages } from "@/lib/message-queue"
+import { buildCustomerOrderReceipt } from "@/lib/receipts"
 import { roleWhere } from "@/lib/role-queries"
+import { resolveOrderSpecialRequirements } from "@/lib/special-requirements"
 import type { ClothType } from "@prisma/client"
 
 const CLOTH_TYPES: ClothType[] = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"]
@@ -21,6 +24,7 @@ type ItemInput = {
   fabricOptionId?: string
   fabricMeters?: number
   fabricImage?: string | null
+  specialRequirements?: unknown
   notes?: string
 }
 
@@ -96,6 +100,7 @@ export async function POST(request: NextRequest) {
       measurementId?: string
       measurementName?: string
       measurementData?: Record<string, number | string | null>
+      specialRequirements?: unknown
       notes?: string
       contactName?: string
       contactPhone?: string
@@ -124,6 +129,7 @@ export async function POST(request: NextRequest) {
               clothType: body.clothType,
               fabricOptionId: body.clothOptionId,
               fabricImage: body.fabricImage,
+              specialRequirements: body.specialRequirements,
               notes: body.notes,
             },
           ]
@@ -275,10 +281,20 @@ export async function POST(request: NextRequest) {
         } else {
           if (!CLOTH_TYPES.includes(clothType)) clothType = "CUSTOM"
           clothSource = "OWN"
-          fabricImage = null
+          fabricImage = item.fabricImage?.trim() || null
         }
 
-        const stitchingPrice = service.customerPrice
+        const { items: resolvedSpecialReqs, extraTotal: specialReqExtra } = await resolveOrderSpecialRequirements(
+          (ids) =>
+            tx.specialRequirement.findMany({
+              where: { id: { in: ids }, isActive: true },
+              select: { id: true, name: true, extraPrice: true },
+            }),
+          item.specialRequirements,
+          { allowCustomPrice: false },
+        )
+
+        const stitchingPrice = service.customerPrice + specialReqExtra
 
         for (let index = 0; index < quantity; index += 1) {
           const order = await tx.stitchingOrder.create({
@@ -292,6 +308,7 @@ export async function POST(request: NextRequest) {
               stitchingPrice,
               serviceKey: service.key,
               stitchingService: service.name,
+              specialRequirements: resolvedSpecialReqs.length > 0 ? resolvedSpecialReqs : undefined,
               price: stitchingPrice + clothPrice,
               notes: item.notes || null,
               fabricImage,
@@ -320,6 +337,26 @@ export async function POST(request: NextRequest) {
 
     try {
       const firstService = createdOrders[0]?.stitchingService || "Custom"
+      const customerRecord = await db.user.findUnique({
+        where: { id: session.user.id },
+        select: { name: true, email: true, phone: true },
+      })
+      const siteUrl = new URL(request.url).origin
+      const orderCodes = createdOrders.map((o) => `ST-${o.id.slice(-6).toUpperCase()}`)
+      const totalAmount = createdOrders.reduce((sum, o) => sum + o.price, 0)
+      const customerReceipt = buildCustomerOrderReceipt({
+        customerName: body.contactName || customerRecord?.name || session.user.name,
+        customerPhone: body.contactPhone || customerRecord?.phone,
+        orderCodes,
+        services: Array.from(new Set(createdOrders.map((o) => o.stitchingService))),
+        totalAmount,
+        statusLabel: "Booked & Awaiting Assignment",
+        specialRequirements: createdOrders[0]?.specialRequirements,
+        fabricImages: createdOrders.map((o) => o.fabricImage),
+        trackingUrl: `${siteUrl}/customer/orders`,
+        siteUrl,
+      })
+
       await Promise.all([
         ...admins.map((admin) =>
           createOrderNotification({
@@ -337,6 +374,41 @@ export async function POST(request: NextRequest) {
           type: "CUSTOM_ORDER_CREATED",
           link: "/customer/orders",
         }),
+        enqueueOutboundMessages([
+          ...(body.contactPhone || customerRecord?.phone
+            ? [
+                {
+                  channel: "WHATSAPP" as const,
+                  eventType: "CUSTOM_ORDER_CREATED",
+                  recipientRole: "CUSTOMER",
+                  recipientUserId: session.user.id,
+                  recipientName: body.contactName || customerRecord?.name || session.user.name,
+                  recipientPhone: body.contactPhone || customerRecord?.phone,
+                  subject: customerReceipt.subject,
+                  bodyText: customerReceipt.bodyText,
+                  mediaUrls: customerReceipt.mediaUrls,
+                  whatsappUrl: customerReceipt.whatsappUrl,
+                  whatsappMobileUrl: customerReceipt.whatsappMobileUrl,
+                },
+              ]
+            : []),
+          ...(customerRecord?.email
+            ? [
+                {
+                  channel: "EMAIL" as const,
+                  eventType: "CUSTOM_ORDER_CREATED",
+                  recipientRole: "CUSTOMER",
+                  recipientUserId: session.user.id,
+                  recipientName: customerRecord.name,
+                  recipientEmail: customerRecord.email,
+                  subject: customerReceipt.subject,
+                  bodyText: customerReceipt.bodyText,
+                  bodyHtml: customerReceipt.bodyHtml,
+                  mediaUrls: customerReceipt.mediaUrls,
+                },
+              ]
+            : []),
+        ]),
       ])
     } catch (notifyError) {
       console.error("[stitching-orders/create/notify]", notifyError)

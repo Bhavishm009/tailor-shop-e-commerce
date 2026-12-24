@@ -83,6 +83,9 @@ export async function POST(request: Request) {
       key?: string
       measurementType?: string
       image?: string | null
+      fabricStitchingImage?: string | null
+      fabricOnlyImage?: string | null
+      fabricMetersPerUnit?: number
       measurementGuideImage?: string | null
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
@@ -103,6 +106,10 @@ export async function POST(request: Request) {
     const customerPrice = Number(body.customerPrice)
     const tailorRate = Number(body.tailorRate)
     const cutterRate = Number.isFinite(Number(body.cutterRate)) ? Number(body.cutterRate) : 0
+    const fabricMetersPerUnit =
+      Number.isFinite(Number(body.fabricMetersPerUnit)) && Number(body.fabricMetersPerUnit) > 0
+        ? Number(body.fabricMetersPerUnit)
+        : 1.5
     const measurementType = body.measurementType && MEASUREMENT_TYPES.includes(body.measurementType as (typeof MEASUREMENT_TYPES)[number])
       ? body.measurementType
       : "CUSTOM"
@@ -119,6 +126,11 @@ export async function POST(request: Request) {
         key,
         measurementType,
         image: typeof body.image === "string" ? body.image.trim() || null : null,
+        fabricStitchingImage:
+          typeof body.fabricStitchingImage === "string" ? body.fabricStitchingImage.trim() || null : null,
+        fabricOnlyImage:
+          typeof body.fabricOnlyImage === "string" ? body.fabricOnlyImage.trim() || null : null,
+        fabricMetersPerUnit,
         measurementGuideImage: body.measurementGuideImage || null,
         measurementFields,
         customerPrice,

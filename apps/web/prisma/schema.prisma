@@ -73,6 +73,12 @@ enum ClothSource {
   FROM_US
 }
 
+enum CustomOrderType {
+  STITCHING_ONLY
+  FABRIC_AND_STITCHING
+  FABRIC_ONLY
+}
+
 enum ProductMasterType {
   CATEGORY
   SUBCATEGORY
@@ -135,7 +141,7 @@ model Tenant {
 model User {
   id           String   @id @default(uuid(7))
   tenantId     String?
-  email        String   @unique
+  email        String?  @unique
   name         String
   password     String
   role         UserRole   @default(CUSTOMER)
@@ -178,6 +184,7 @@ model User {
   mobileTokens     MobileDeviceToken[]
 
   @@index([email])
+  @@index([phone])
   @@index([role])
   @@index([tenantId])
 }
@@ -205,23 +212,40 @@ model TailorProfile {
 }
 
 model StitchingService {
-  id            String   @id @default(uuid(7))
-  key           String   @unique
-  category      String
-  name          String
-  measurementType String? @default("GENERIC")
-  measurementFields Json?
+  id                    String   @id @default(uuid(7))
+  key                   String   @unique
+  category              String
+  name                  String
+  measurementType       String?  @default("GENERIC")
+  measurementFields     Json?
   measurementGuideImage String?
-  image         String?
-  customerPrice Float
-  tailorRate    Float
-  cutterRate    Float    @default(0)
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  image                 String?
+  fabricStitchingImage  String?
+  fabricOnlyImage       String?
+  fabricMetersPerUnit   Float    @default(1.5)
+  customerPrice         Float
+  tailorRate            Float
+  cutterRate            Float    @default(0)
+  isActive              Boolean  @default(true)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
 
   @@index([category])
   @@index([isActive])
+}
+
+model SpecialRequirement {
+  id          String   @id @default(uuid(7))
+  name        String
+  description String?
+  category    String?
+  extraPrice  Float    @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([isActive])
+  @@index([category])
 }
 
 model FabricOption {
@@ -473,20 +497,28 @@ model OrderItem {
 }
 
 model StitchingOrder {
-  id               String      @id @default(uuid(7))
-  customerId       String
-  measurementId    String
-  clothType        ClothType
-  clothSource      ClothSource @default(OWN)
-  clothName        String?
-  clothPrice       Float       @default(0)
-  stitchingPrice   Float       @default(0)
-  fabricImage      String?
-  completedImage   String?
-  serviceKey       String?
-  stitchingService String
-  price            Float
-  status           StitchingOrderStatus @default(PENDING)
+  id                  String          @id @default(uuid(7))
+  customerId          String
+  measurementId       String?
+  orderType           CustomOrderType @default(STITCHING_ONLY)
+  clothType           ClothType
+  clothSource         ClothSource     @default(OWN)
+  fabricId            String?
+  fabricMeters        Float           @default(0)
+  clothName           String?
+  clothPrice          Float           @default(0)
+  stitchingPrice      Float           @default(0)
+  fabricImage         String?
+  completedImage      String?
+  serviceKey          String?
+  stitchingService    String
+  specialRequirements Json?
+  discount            Float           @default(0)
+  additionalCharges   Float           @default(0)
+  price               Float
+  batchKey            String?
+  deliveryDate        DateTime?
+  status              StitchingOrderStatus @default(PENDING)
   contactName      String?
   contactPhone     String?
   addressLine1     String?
@@ -506,8 +538,8 @@ model StitchingOrder {
   updatedAt        DateTime    @updatedAt
   deliveredAt      DateTime?
 
-  customer    User        @relation("CustomerStitchingOrders", fields: [customerId], references: [id], onDelete: Cascade)
-  measurement Measurement @relation(fields: [measurementId], references: [id])
+  customer    User         @relation("CustomerStitchingOrders", fields: [customerId], references: [id], onDelete: Cascade)
+  measurement Measurement? @relation(fields: [measurementId], references: [id])
   assignment  Assignment?
   payment     Payment?
   conversation OrderConversation?
@@ -792,4 +824,43 @@ model MobileDeviceToken {
 
   @@index([userId])
   @@index([platform])
+}
+
+enum OutboundChannel {
+  WHATSAPP
+  EMAIL
+}
+
+enum OutboundStatus {
+  PENDING
+  PROCESSING
+  FAILED
+}
+
+model OutboundMessage {
+  id                String          @id @default(uuid(7))
+  channel           OutboundChannel
+  eventType         String
+  recipientRole     String          @default("CUSTOMER")
+  recipientUserId   String?
+  recipientName     String?
+  recipientPhone    String?
+  recipientEmail    String?
+  subject           String?
+  bodyText          String
+  bodyHtml          String?
+  mediaUrls         Json?
+  whatsappUrl       String?
+  whatsappMobileUrl String?
+  status            OutboundStatus  @default(PENDING)
+  attempts          Int             @default(0)
+  maxAttempts       Int             @default(6)
+  nextRetryAt       DateTime        @default(now())
+  lastError         String?
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@index([status, nextRetryAt, createdAt])
+  @@index([eventType, createdAt])
+  @@index([recipientUserId])
 }

@@ -19,12 +19,15 @@
       "package": "com.tailorhub.app",
       "versionCode": 16,
       "permissions": [
+        "CAMERA",
         "POST_NOTIFICATIONS",
+        "READ_CONTACTS",
         "REQUEST_INSTALL_PACKAGES",
         "USE_BIOMETRIC",
         "USE_FINGERPRINT",
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION"
+        "ACCESS_COARSE_LOCATION",
+        "READ_MEDIA_IMAGES"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#18181B",
@@ -45,6 +48,12 @@
         }
       ],
       "expo-image-picker",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow TailorHub to use your camera to scan order QR codes and capture fabric photos."
+        }
+      ],
       "expo-contacts",
       "expo-local-authentication",
       "expo-location",

@@ -41,6 +41,17 @@ export type StudioServiceOption = {
   category: string
   image?: string | null
   customerPrice: number
+  measurementType?: string | null
+  measurementGuideImage?: string | null
+  measurementFields?: Array<{ key: string; label: string; unit?: string; image?: string | null }>
+}
+
+export type StudioSpecialRequirementOption = {
+  id: string
+  name: string
+  description?: string | null
+  category?: string | null
+  extraPrice: number
 }
 
 export type StudioFabricOption = {
@@ -99,6 +110,8 @@ export type StudioOrderItemDraft = {
   garmentLength: string
   hip: string
   sleeveLength: string
+  customValues?: Record<string, string>
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }>
   notes: string
 }
 
@@ -180,6 +193,8 @@ function createStudioItem(
     garmentLength: "29",
     hip: "",
     sleeveLength: "",
+    customValues: {},
+    specialRequirements: [],
     notes: "",
     ...overrides,
   }
@@ -188,9 +203,11 @@ function createStudioItem(
 export function CustomStitchingStudio({
   initialServices = [],
   initialFabrics = [],
+  initialSpecialRequirements = [],
 }: {
   initialServices?: StudioServiceOption[]
   initialFabrics?: StudioFabricOption[]
+  initialSpecialRequirements?: StudioSpecialRequirementOption[]
 }) {
   const router = useRouter()
   const { data: session, status } = useSession()
@@ -203,6 +220,9 @@ export function CustomStitchingStudio({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1)
   const [services, setServices] = useState<ServiceOption[]>(initialServices)
   const [fabrics, setFabrics] = useState<FabricOption[]>(initialFabrics)
+  const [specialRequirements, setSpecialRequirements] = useState<StudioSpecialRequirementOption[]>(
+    initialSpecialRequirements,
+  )
   const [measurements, setMeasurements] = useState<MeasurementOption[]>([])
   const [addresses, setAddresses] = useState<SavedAddress[]>([])
   const [loadingCatalog, setLoadingCatalog] = useState(initialServices.length === 0)
@@ -300,19 +320,24 @@ export function CustomStitchingStudio({
     if (requestedService && initialServices.some((s) => s.key === requestedService)) {
       setItems((prev) => prev.map((it, idx) => (idx === 0 ? { ...it, serviceKey: requestedService } : it)))
     }
-    if (initialServices.length > 0 && initialFabrics.length > 0) {
+    if (initialServices.length > 0 && initialFabrics.length > 0 && initialSpecialRequirements.length > 0) {
       setLoadingCatalog(false)
       return
     }
     let mounted = true
     void (async () => {
       try {
-        const [servicesRes, fabricsRes] = await Promise.all([
-          fetch("/api/stitching-services", { cache: "no-store" }),
-          fetch("/api/cloth-options", { cache: "no-store" }),
+        const [servicesRes, fabricsRes, srRes] = await Promise.all([
+          initialServices.length > 0 ? Promise.resolve(null) : fetch("/api/stitching-services", { cache: "no-store" }),
+          initialFabrics.length > 0 ? Promise.resolve(null) : fetch("/api/cloth-options", { cache: "no-store" }),
+          initialSpecialRequirements.length > 0
+            ? Promise.resolve(null)
+            : fetch("/api/special-requirements", { cache: "no-store" }),
         ])
-        const servicesData = servicesRes.ok ? ((await servicesRes.json()) as ServiceOption[]) : []
-        const fabricsData = fabricsRes.ok ? ((await fabricsRes.json()) as FabricOption[]) : []
+        const servicesData = servicesRes && servicesRes.ok ? ((await servicesRes.json()) as ServiceOption[]) : null
+        const fabricsData = fabricsRes && fabricsRes.ok ? ((await fabricsRes.json()) as FabricOption[]) : null
+        const srData = srRes && srRes.ok ? ((await srRes.json()) as StudioSpecialRequirementOption[]) : null
+        if (mounted && Array.isArray(srData)) setSpecialRequirements(srData)
         if (!mounted) return
         const svcList = Array.isArray(servicesData) ? servicesData : []
         const fabList = Array.isArray(fabricsData) ? fabricsData : []
@@ -462,7 +487,8 @@ export function CustomStitchingStudio({
       const meters = Number(item.fabricMeters)
       const safeMeters = Number.isFinite(meters) && meters > 0 ? meters : 0
       const qty = Math.max(1, item.quantity || 1)
-      const unitStitching = svc?.customerPrice || 0
+      const srExtra = (item.specialRequirements || []).reduce((sum, r) => sum + (Number(r.extraPrice) || 0), 0)
+      const unitStitching = (svc?.customerPrice || 0) + srExtra
       const unitFabric = fab ? fab.sellRatePerMeter * safeMeters : 0
       return {
         item,
@@ -596,7 +622,7 @@ export function CustomStitchingStudio({
           const uploaded = await uploadFile(fileFromDraft, "/tailorhub/custom-orders/fabric")
           resolvedFabricImage = uploaded.url
         }
-        const measurementData: Record<string, number> = {
+        const measurementData: Record<string, number | string> = {
           chest: Number(it.chest) || 40,
           waist: Number(it.waist) || 33,
           shoulder: Number(it.shoulder) || 17.5,
@@ -604,6 +630,13 @@ export function CustomStitchingStudio({
         }
         if (Number(it.hip) > 0) measurementData.hip = Number(it.hip)
         if (Number(it.sleeveLength) > 0) measurementData.sleeveLength = Number(it.sleeveLength)
+        if (it.customValues) {
+          for (const [k, raw] of Object.entries(it.customValues)) {
+            if (!raw?.trim()) continue
+            const n = Number(raw)
+            measurementData[k] = Number.isFinite(n) ? n : raw.trim()
+          }
+        }
 
         payloadItems.push({
           serviceKey: it.serviceKey,
@@ -614,7 +647,7 @@ export function CustomStitchingStudio({
           fabricOptionId: it.fabricMode === "WITH_SHOP_FABRIC" ? it.fabricOptionId : undefined,
           fabricMeters: it.fabricMode === "WITH_SHOP_FABRIC" ? Number(it.fabricMeters) || 2.5 : undefined,
           fabricImage:
-            it.fabricMode === "WITH_OWN_FABRIC"
+            it.fabricMode === "WITH_OWN_FABRIC" || it.fabricMode === "WITHOUT_FABRIC"
               ? resolvedFabricImage || null
               : it.fabricMode === "WITH_SHOP_FABRIC"
                 ? resolvedFabricImage || targetFabric?.image || null
@@ -624,6 +657,7 @@ export function CustomStitchingStudio({
             ? undefined
             : it.measurementName.trim() || `${targetService?.name || "Garment"} Custom Fit`,
           measurementData: it.selectedMeasurementId ? undefined : measurementData,
+          specialRequirements: it.specialRequirements && it.specialRequirements.length > 0 ? it.specialRequirements : undefined,
           notes: it.notes.trim() || undefined,
         })
       }
@@ -740,12 +774,20 @@ export function CustomStitchingStudio({
     if (targetStep >= 4) {
       for (let idx = 0; idx < items.length; idx += 1) {
         const it = items[idx]
+        const svc = services.find((s) => s.key === it.serviceKey)
+        const hasCustomFields = Array.isArray(svc?.measurementFields) && svc.measurementFields.length > 0
+        const hasAnyCustomVal =
+          hasCustomFields &&
+          Object.values(it.customValues || {}).some((v) => String(v || "").trim().length > 0)
+        const isPickupMeas = it.measurementName === "Measure at Pickup / Tailor Visit"
         if (
           !it.selectedMeasurementId &&
+          !isPickupMeas &&
+          !hasAnyCustomVal &&
           (!(Number(it.chest) > 0) || !(Number(it.waist) > 0) || !(Number(it.shoulder) > 0) || !(Number(it.garmentLength) > 0))
         ) {
           setActiveItemIdx(idx)
-          setError(`Please enter valid chest, waist, shoulder, and length for Item #${idx + 1}.`)
+          setError(`Please enter measurements or choose "Measure at Pickup" for Item #${idx + 1}.`)
           return false
         }
       }
@@ -1329,13 +1371,21 @@ export function CustomStitchingStudio({
                         </div>
                       </div>
 
-                      {activeItem.fabricMode === "WITH_OWN_FABRIC" ? (
+                      {activeItem.fabricMode === "WITH_OWN_FABRIC" || activeItem.fabricMode === "WITHOUT_FABRIC" ? (
                         <div className="space-y-2.5 rounded-xl border border-border/80 bg-secondary/25 p-4 text-sm">
                           <p className="font-medium text-foreground">
-                            Customer Fabric Photo <span className="text-destructive">*</span>
+                            {activeItem.fabricMode === "WITH_OWN_FABRIC" ? (
+                              <>
+                                Customer Fabric Photo <span className="text-destructive">*</span>
+                              </>
+                            ) : (
+                              "Customer Cloth Photo (Optional)"
+                            )}
                           </p>
                           <p className="text-xs text-muted-foreground">
-                            Upload a photo of your cloth so the cutter and tailor confirm the exact fabric.
+                            {activeItem.fabricMode === "WITH_OWN_FABRIC"
+                              ? "Upload a photo of your cloth so the cutter and tailor confirm the exact fabric."
+                              : "Optionally attach a photo of your fabric so the cutter, tailor, and receipt keep the reference."}
                           </p>
                           <div className="space-y-2 pt-1">
                             <input
@@ -1357,7 +1407,9 @@ export function CustomStitchingStudio({
                                 ? "Processing..."
                                 : activeItem.fabricImageUrl
                                   ? "Change Fabric Photo"
-                                  : "Upload Fabric Photo *"}
+                                  : activeItem.fabricMode === "WITH_OWN_FABRIC"
+                                    ? "Upload Fabric Photo *"
+                                    : "Upload Reference Photo (Optional)"}
                             </Button>
                             {uploadingItemId === activeItem.clientId ? <Progress value={uploadProgress} /> : null}
                             {activeItem.fabricImageUrl ? (
@@ -1373,14 +1425,13 @@ export function CustomStitchingStudio({
                     </div>
                   )}
 
-                  <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(1)}>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
+                    <Button type="button" variant="outline" onClick={() => setStep(1)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
                     <Button
                       type="button"
-                      className="w-full sm:w-auto"
                       onClick={() => {
                         if (validateBeforeStep(3)) setStep(3)
                       }}
@@ -1406,12 +1457,28 @@ export function CustomStitchingStudio({
                         </p>
                       </div>
                     </div>
-                    {items.length > 1 && safeIdx > 0 ? (
-                      <Button type="button" variant="outline" size="sm" onClick={copyMeasurementsFromFirst}>
-                        <Copy className="mr-1.5 h-3.5 w-3.5" />
-                        Copy Fit from Item #1
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button
+                        type="button"
+                        variant={activeItem.measurementName === "Measure at Pickup / Atelier Visit" ? "default" : "outline"}
+                        size="sm"
+                        onClick={() =>
+                          updateActiveItem({
+                            selectedMeasurementId: "",
+                            measurementName: "Measure at Pickup / Atelier Visit",
+                            notes: activeItem.notes || "Customer requested tailor measurement at pickup/shop.",
+                          })
+                        }
+                      >
+                        Measure at Pickup (No Tape Needed)
                       </Button>
-                    ) : null}
+                      {items.length > 1 && safeIdx > 0 ? (
+                        <Button type="button" variant="outline" size="sm" onClick={copyMeasurementsFromFirst}>
+                          <Copy className="mr-1.5 h-3.5 w-3.5" />
+                          Copy Fit from Item #1
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
 
                   {measurements.length > 0 ? (
@@ -1470,87 +1537,167 @@ export function CustomStitchingStudio({
                         />
                       </div>
 
-                      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                        <div className="space-y-1">
-                          <label htmlFor="m-chest" className="text-xs font-medium">
-                            Chest (in) <span className="text-destructive">*</span>
-                          </label>
-                          <Input
-                            id="m-chest"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.chest}
-                            onChange={(e) => updateActiveItem({ chest: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="m-waist" className="text-xs font-medium">
-                            Waist (in) <span className="text-destructive">*</span>
-                          </label>
-                          <Input
-                            id="m-waist"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.waist}
-                            onChange={(e) => updateActiveItem({ waist: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="m-shoulder" className="text-xs font-medium">
-                            Shoulder (in) <span className="text-destructive">*</span>
-                          </label>
-                          <Input
-                            id="m-shoulder"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.shoulder}
-                            onChange={(e) => updateActiveItem({ shoulder: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="m-length" className="text-xs font-medium">
-                            Garment Length (in) <span className="text-destructive">*</span>
-                          </label>
-                          <Input
-                            id="m-length"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.garmentLength}
-                            onChange={(e) => updateActiveItem({ garmentLength: e.target.value })}
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="m-hip" className="text-xs font-medium">
-                            Hip (in)
-                          </label>
-                          <Input
-                            id="m-hip"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.hip}
-                            onChange={(e) => updateActiveItem({ hip: e.target.value })}
-                            placeholder="Optional"
-                          />
-                        </div>
-                        <div className="space-y-1">
-                          <label htmlFor="m-sleeve" className="text-xs font-medium">
-                            Sleeve (in)
-                          </label>
-                          <Input
-                            id="m-sleeve"
-                            type="number"
-                            step="0.5"
-                            min="1"
-                            value={activeItem.sleeveLength}
-                            onChange={(e) => updateActiveItem({ sleeveLength: e.target.value })}
-                            placeholder="Optional"
-                          />
-                        </div>
+                      {(() => {
+                        const activeSvc = services.find((s) => s.key === activeItem.serviceKey)
+                        const customFields = activeSvc?.measurementFields || []
+                        if (customFields.length > 0) {
+                          return (
+                            <div className="space-y-3">
+                              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                                {customFields.map((field) => (
+                                  <div key={field.key} className="space-y-1">
+                                    <label className="text-xs font-medium">
+                                      {field.label}
+                                      {field.unit ? ` (${field.unit})` : ""}
+                                    </label>
+                                    {field.image ? (
+                                      <img
+                                        src={field.image}
+                                        alt={field.label}
+                                        className="h-16 w-full rounded border bg-background object-contain"
+                                      />
+                                    ) : null}
+                                    <Input
+                                      type="number"
+                                      step="0.5"
+                                      min="1"
+                                      placeholder={`Enter ${field.label}`}
+                                      value={activeItem.customValues?.[field.key] ?? ""}
+                                      onChange={(e) =>
+                                        updateActiveItem({
+                                          customValues: {
+                                            ...(activeItem.customValues || {}),
+                                            [field.key]: e.target.value,
+                                          },
+                                        })
+                                      }
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )
+                        }
+                        return (
+                          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                            <div className="space-y-1">
+                              <label htmlFor="m-chest" className="text-xs font-medium">
+                                Chest (in) <span className="text-destructive">*</span>
+                              </label>
+                              <Input
+                                id="m-chest"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.chest}
+                                onChange={(e) => updateActiveItem({ chest: e.target.value })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="m-waist" className="text-xs font-medium">
+                                Waist (in) <span className="text-destructive">*</span>
+                              </label>
+                              <Input
+                                id="m-waist"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.waist}
+                                onChange={(e) => updateActiveItem({ waist: e.target.value })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="m-shoulder" className="text-xs font-medium">
+                                Shoulder (in) <span className="text-destructive">*</span>
+                              </label>
+                              <Input
+                                id="m-shoulder"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.shoulder}
+                                onChange={(e) => updateActiveItem({ shoulder: e.target.value })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="m-length" className="text-xs font-medium">
+                                Garment Length (in) <span className="text-destructive">*</span>
+                              </label>
+                              <Input
+                                id="m-length"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.garmentLength}
+                                onChange={(e) => updateActiveItem({ garmentLength: e.target.value })}
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="m-hip" className="text-xs font-medium">
+                                Hip (in)
+                              </label>
+                              <Input
+                                id="m-hip"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.hip}
+                                onChange={(e) => updateActiveItem({ hip: e.target.value })}
+                                placeholder="Optional"
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <label htmlFor="m-sleeve" className="text-xs font-medium">
+                                Sleeve (in)
+                              </label>
+                              <Input
+                                id="m-sleeve"
+                                type="number"
+                                step="0.5"
+                                min="1"
+                                value={activeItem.sleeveLength}
+                                onChange={(e) => updateActiveItem({ sleeveLength: e.target.value })}
+                                placeholder="Optional"
+                              />
+                            </div>
+                          </div>
+                        )
+                      })()}
+                    </div>
+                  ) : null}
+
+                  {specialRequirements.length > 0 ? (
+                    <div className="space-y-2 rounded-xl border border-border/80 bg-secondary/15 p-3.5">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                        Special Requirements (Select Multiple • {(activeItem.specialRequirements || []).length} selected)
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        {specialRequirements.map((sr) => {
+                          const selected = (activeItem.specialRequirements || []).some((r) => r.id === sr.id)
+                          return (
+                            <button
+                              key={sr.id}
+                              type="button"
+                              onClick={() => {
+                                const cur = activeItem.specialRequirements || []
+                                updateActiveItem({
+                                  specialRequirements: selected
+                                    ? cur.filter((r) => r.id !== sr.id)
+                                    : [...cur, { id: sr.id, name: sr.name, extraPrice: sr.extraPrice || 0 }],
+                                })
+                              }}
+                              className={cn(
+                                "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+                                selected
+                                  ? "border-primary bg-primary text-primary-foreground"
+                                  : "border-border bg-background hover:border-accent",
+                              )}
+                            >
+                              {sr.name}
+                              {sr.extraPrice > 0 ? ` (+Rs. ${sr.extraPrice})` : ""}
+                            </button>
+                          )
+                        })}
                       </div>
                     </div>
                   ) : null}
@@ -1568,14 +1715,13 @@ export function CustomStitchingStudio({
                     />
                   </div>
 
-                  <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:items-center sm:justify-between">
-                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(2)}>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2">
+                    <Button type="button" variant="outline" onClick={() => setStep(2)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
                     <Button
                       type="button"
-                      className="w-full sm:w-auto"
                       onClick={() => {
                         if (validateBeforeStep(4)) setStep(4)
                       }}
@@ -1756,25 +1902,23 @@ export function CustomStitchingStudio({
                     </div>
                   ) : null}
 
-                  <div className="flex flex-col-reverse gap-2.5 border-t border-border/70 pt-4 sm:flex-row sm:items-center sm:justify-between">
-                    <Button type="button" variant="outline" className="w-full sm:w-auto" onClick={() => setStep(3)}>
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border/70 pt-4">
+                    <Button type="button" variant="outline" onClick={() => setStep(3)}>
                       <ChevronLeft className="mr-1 h-4 w-4" />
                       Back
                     </Button>
 
                     {!session?.user ? (
-                      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Button
                           type="button"
                           variant="outline"
-                          className="w-full sm:w-auto"
                           onClick={() => void handleFinalSubmit("signup")}
                         >
                           Create Account &amp; Book
                         </Button>
                         <Button
                           type="button"
-                          className="w-full sm:w-auto"
                           onClick={() => void handleFinalSubmit("login")}
                         >
                           Sign In &amp; Confirm Order
@@ -1783,7 +1927,6 @@ export function CustomStitchingStudio({
                     ) : (
                       <Button
                         type="button"
-                        className="w-full sm:w-auto"
                         disabled={submitting || !isCustomer}
                         onClick={() => void handleFinalSubmit("submit")}
                       >
@@ -1838,8 +1981,15 @@ export function CustomStitchingStudio({
                       Fit:{" "}
                       {b.item.selectedMeasurementId
                         ? measurements.find((m) => m.id === b.item.selectedMeasurementId)?.name || "Saved profile"
-                        : `${b.item.chest}" C • ${b.item.waist}" W • ${b.item.shoulder}" S`}
+                        : b.svc?.measurementFields && b.svc.measurementFields.length > 0
+                          ? b.item.measurementName || `${b.svc.measurementFields.length} custom inputs`
+                          : `${b.item.chest}" C • ${b.item.waist}" W • ${b.item.shoulder}" S`}
                     </p>
+                    {b.item.specialRequirements && b.item.specialRequirements.length > 0 ? (
+                      <p className="text-[11px] font-medium text-accent">
+                        Req: {b.item.specialRequirements.map((r) => r.name).join(", ")}
+                      </p>
+                    ) : null}
                   </div>
                 ))}
 

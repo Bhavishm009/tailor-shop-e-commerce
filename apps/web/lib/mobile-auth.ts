@@ -2,7 +2,8 @@ import type { AppRole } from "@/lib/role-routes"
 
 export type MobileTokenPayload = {
   id: string
-  email: string
+  email?: string | null
+  phone?: string | null
   name: string
   role: AppRole
   roles?: AppRole[]

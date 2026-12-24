@@ -14,7 +14,14 @@ import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Spinner } from "@/components/ui/spinner"
 import { Eye, EyeOff, KeyRound, Lock, Mail, Scissors, Sparkles } from "lucide-react"
 import { getDashboardByRole } from "@/lib/role-routes"
-import { validateEmail } from "@/lib/validation"
+import { validateEmail, validateIndianMobile } from "@/lib/validation"
+
+function isValidLoginIdentifier(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (trimmed.includes("@")) return validateEmail(trimmed.toLowerCase())
+  return validateIndianMobile(trimmed)
+}
 
 function sanitizeCallbackUrl(raw: string | null): string | null {
   if (!raw) return null
@@ -91,10 +98,10 @@ export default function LoginPage() {
     })()
   }, [])
 
-  const isEmailValid = validateEmail(email)
-  const canSubmitPassword = isEmailValid && password.length >= 6 && !loading
-  const canRequestOtp = isEmailValid && !loading
-  const canVerifyOtp = isEmailValid && otp.trim().length === 6 && !loading
+  const isIdentifierValid = isValidLoginIdentifier(email)
+  const canSubmitPassword = isIdentifierValid && password.length >= 6 && !loading
+  const canRequestOtp = isIdentifierValid && !loading
+  const canVerifyOtp = isIdentifierValid && otp.trim().length === 6 && !loading
 
   useEffect(() => {
     if (status !== "authenticated" || !session?.user?.role) return
@@ -140,14 +147,16 @@ export default function LoginPage() {
     setLoading(true)
 
     try {
+      const cleanIdentifier = email.trim()
       const result = await signIn("password", {
-        email: email.trim().toLowerCase(),
+        identifier: cleanIdentifier,
+        email: cleanIdentifier,
         password,
         redirect: false,
       })
 
       if (!result || result.error || (result.url && result.url.includes("error="))) {
-        throw new Error("Invalid email or password.")
+        throw new Error("Invalid mobile number, email, or password.")
       }
 
       await redirectToRoleDashboard()
@@ -170,8 +179,10 @@ export default function LoginPage() {
           throw new Error("Enter the 6-digit OTP sent to your email")
         }
 
+        const cleanIdentifier = email.trim()
         const result = await signIn("credentials", {
-          email,
+          identifier: cleanIdentifier,
+          email: cleanIdentifier,
           otp: otp.trim(),
           redirect: false,
         })
@@ -192,17 +203,17 @@ export default function LoginPage() {
       const otpResponse = await fetch("/api/auth/request-login-otp", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ identifier: email.trim(), email: email.trim() }),
       })
 
-      const otpData = (await otpResponse.json()) as { error?: string }
+      const otpData = (await otpResponse.json()) as { error?: string; message?: string }
 
       if (!otpResponse.ok) {
         throw new Error(otpData.error || "Login failed")
       }
 
       setOtpRequested(true)
-      setInfo("OTP sent to your email. Enter it below to continue.")
+      setInfo(otpData.message || "OTP sent. Enter it below to continue.")
     } catch (err) {
       setError(err instanceof Error ? err.message : "Login failed")
     } finally {
@@ -326,25 +337,25 @@ export default function LoginPage() {
                 </TabsTrigger>
                 <TabsTrigger value="otp">
                   <Mail className="mr-1.5 h-3.5 w-3.5" />
-                  Email OTP
+                  OTP Login
                 </TabsTrigger>
               </TabsList>
 
               <TabsContent value="password">
                 <form onSubmit={handlePasswordLogin} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="login-email">Email Address <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="login-email">Mobile Number or Email <span className="text-destructive">*</span></Label>
                     <Input
                       id="login-email"
-                      type="email"
+                      type="text"
                       value={email}
                       onBlur={() => setEmailTouched(true)}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@tailorhub.com"
+                      placeholder="9876543210 or name@tailorhub.com"
                       required
                     />
-                    {emailTouched && email.length > 0 && !isEmailValid ? (
-                      <p className="text-xs text-destructive">Enter a valid email address.</p>
+                    {emailTouched && email.length > 0 && !isIdentifierValid ? (
+                      <p className="text-xs text-destructive">Enter a valid 10-digit mobile number or email address.</p>
                     ) : null}
                   </div>
 
@@ -401,14 +412,14 @@ export default function LoginPage() {
               <TabsContent value="otp">
                 <form onSubmit={handleOtpLogin} className="space-y-4">
                   <div className="space-y-1.5">
-                    <Label htmlFor="otp-email">Email Address <span className="text-destructive">*</span></Label>
+                    <Label htmlFor="otp-email">Mobile Number or Email <span className="text-destructive">*</span></Label>
                     <Input
                       id="otp-email"
-                      type="email"
+                      type="text"
                       value={email}
                       onBlur={() => setEmailTouched(true)}
                       onChange={(e) => setEmail(e.target.value)}
-                      placeholder="name@tailorhub.com"
+                      placeholder="9876543210 or name@tailorhub.com"
                       disabled={otpRequested}
                       required
                     />

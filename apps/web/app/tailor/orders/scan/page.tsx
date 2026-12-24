@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { FeedbackToasts } from "@/components/feedback-toasts"
+import { Spinner } from "@/components/ui/spinner"
 import { Camera, ChevronLeft, StopCircle } from "lucide-react"
 
 type ScannedOrder = {
@@ -237,7 +238,14 @@ export default function TailorScanOrderPage() {
             placeholder="Scan or enter ST-XXXXXX"
           />
           <Button type="submit" disabled={loading || !codeInput.trim()}>
-            {loading ? "Scanning..." : "Scan & Assign"}
+            {loading ? (
+              <>
+                <Spinner className="mr-1.5 h-4 w-4" />
+                Scanning...
+              </>
+            ) : (
+              "Scan & Assign"
+            )}
           </Button>
         </form>
 
@@ -289,12 +297,26 @@ export default function TailorScanOrderPage() {
             <div className="flex flex-wrap gap-2">
               {order.status === "ASSIGNED" ? (
                 <Button type="button" onClick={() => void updateStage("STITCHING")} disabled={updatingStatus}>
-                  Start Stitching
+                  {updatingStatus ? (
+                    <>
+                      <Spinner className="mr-1.5 h-4 w-4" />
+                      Starting...
+                    </>
+                  ) : (
+                    "Start Stitching"
+                  )}
                 </Button>
               ) : null}
               {order.status === "STITCHING" ? (
                 <Button type="button" onClick={() => void updateStage("COMPLETED")} disabled={updatingStatus}>
-                  Mark Completed
+                  {updatingStatus ? (
+                    <>
+                      <Spinner className="mr-1.5 h-4 w-4" />
+                      Completing...
+                    </>
+                  ) : (
+                    "Mark Completed"
+                  )}
                 </Button>
               ) : null}
               <Button type="button" variant="outline" asChild>

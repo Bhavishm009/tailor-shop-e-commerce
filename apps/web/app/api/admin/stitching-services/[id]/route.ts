@@ -59,6 +59,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       key?: string
       measurementType?: string
       image?: string | null
+      fabricStitchingImage?: string | null
+      fabricOnlyImage?: string | null
+      fabricMetersPerUnit?: number
       measurementGuideImage?: string | null
       measurementFields?: MeasurementFieldInput[]
       customerPrice?: number
@@ -88,6 +91,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           typeof body.image === "string"
             ? body.image.trim() || null
             : existing.image,
+        fabricStitchingImage:
+          typeof body.fabricStitchingImage === "string"
+            ? body.fabricStitchingImage.trim() || null
+            : existing.fabricStitchingImage,
+        fabricOnlyImage:
+          typeof body.fabricOnlyImage === "string"
+            ? body.fabricOnlyImage.trim() || null
+            : existing.fabricOnlyImage,
+        fabricMetersPerUnit:
+          typeof body.fabricMetersPerUnit === "number" && Number.isFinite(body.fabricMetersPerUnit) && body.fabricMetersPerUnit > 0
+            ? body.fabricMetersPerUnit
+            : existing.fabricMetersPerUnit,
         measurementGuideImage:
           typeof body.measurementGuideImage === "string"
             ? body.measurementGuideImage.trim() || null

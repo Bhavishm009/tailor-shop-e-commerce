@@ -67,7 +67,7 @@ type AuthContextValue = {
   resetPasswordWithOtp: (email: string, otp: string, newPassword: string) => Promise<string>
   loginWithBiometrics: () => Promise<void>
   toggleBiometrics: (enabled: boolean) => Promise<boolean>
-  signupCustomer: (payload: { name: string; email: string; phone: string; dateOfBirth?: string }) => Promise<{ message: string; autoSignedIn: boolean }>
+  signupCustomer: (payload: { name: string; email?: string; phone: string; dateOfBirth?: string }) => Promise<{ message: string; autoSignedIn: boolean }>
   refreshPermissions: () => Promise<void>
   logout: () => Promise<void>
   can: (moduleKey: string, action?: PermissionAction) => boolean
@@ -111,9 +111,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return
       }
       const vault = JSON.parse(rawVault) as BioVault
-      if (vault?.token && vault?.user?.email) {
+      if (vault?.token && vault?.user?.id) {
         setBiometricEnabled(true)
-        setBiometricEmail(vault.user.email)
+        setBiometricEmail(vault.user.phone || vault.user.email || vault.user.name || "Saved User")
       } else {
         setBiometricEnabled(false)
         setBiometricEmail(null)
@@ -133,7 +133,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const payload: BioVault = { token: nextToken, user: nextUser, permissions: nextPerms }
       await SecureStore.setItemAsync(BIO_VAULT_KEY, JSON.stringify(payload))
       setBiometricEnabled(true)
-      setBiometricEmail(nextUser.email)
+      setBiometricEmail(nextUser.phone || nextUser.email || nextUser.name || "Saved User")
     } catch {
       // ignore hardware keystore failure
     }
@@ -261,15 +261,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [token, refreshPermissions])
 
   const loginWithPassword = useCallback(
-    async (email: string, password: string) => {
+    async (identifier: string, password: string) => {
+      const cleanId = identifier.trim()
       const res = await fetch(`${apiBaseUrl}/api/auth/mobile-login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "password", email: email.trim(), password }),
+        body: JSON.stringify({ mode: "password", identifier: cleanId, email: cleanId, password }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.token || !data.user) {
-        throw new Error(data.error || "Invalid email or password.")
+        throw new Error(data.error || "Invalid mobile number, email, or password.")
       }
       await persistSession(data.token, data.user, data.permissions || {})
     },
@@ -277,27 +278,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const requestLoginOtp = useCallback(
-    async (email: string) => {
+    async (identifier: string) => {
+      const cleanId = identifier.trim()
       const res = await fetch(`${apiBaseUrl}/api/auth/request-login-otp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim() }),
+        body: JSON.stringify({ identifier: cleanId, email: cleanId }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
         throw new Error(data.error || "Failed to send OTP.")
       }
-      return data.message || "OTP sent to your email."
+      return data.message || "OTP sent."
     },
     [apiBaseUrl],
   )
 
   const loginWithOtp = useCallback(
-    async (email: string, otp: string) => {
+    async (identifier: string, otp: string) => {
+      const cleanId = identifier.trim()
       const res = await fetch(`${apiBaseUrl}/api/auth/mobile-login`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ mode: "otp", email: email.trim(), otp: otp.trim() }),
+        body: JSON.stringify({ mode: "otp", identifier: cleanId, email: cleanId, otp: otp.trim() }),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok || !data.token || !data.user) {
@@ -309,29 +312,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const requestPasswordResetOtp = useCallback(
-    async (email: string) => {
+    async (identifier: string) => {
+      const cleanId = identifier.trim()
       const res = await fetch(`${apiBaseUrl}/api/auth/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ step: "request", email: email.trim().toLowerCase() }),
+        body: JSON.stringify({ step: "request", identifier: cleanId, email: cleanId }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
       if (!res.ok) {
         throw new Error(data.error || "Failed to send reset OTP.")
       }
-      return data.message || "Password reset OTP sent to your email."
+      return data.message || "Password reset OTP sent."
     },
     [apiBaseUrl],
   )
 
   const resetPasswordWithOtp = useCallback(
-    async (email: string, otp: string, newPassword: string) => {
+    async (identifier: string, otp: string, newPassword: string) => {
+      const cleanId = identifier.trim()
       const res = await fetch(`${apiBaseUrl}/api/auth/forgot-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           step: "reset",
-          email: email.trim().toLowerCase(),
+          identifier: cleanId,
+          email: cleanId,
           otp: otp.trim(),
           newPassword,
         }),
@@ -356,8 +362,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error("Sign in once with Password or OTP first to save Biometric Sign-In.")
     }
     const vault = JSON.parse(rawVault) as BioVault
+    const bioLabel = vault.user?.phone || vault.user?.email || vault.user?.name || "TailorHub User"
     const authRes = await LocalAuthentication.authenticateAsync({
-      promptMessage: `Sign in as ${vault.user?.email || "TailorHub User"}`,
+      promptMessage: `Sign in as ${bioLabel}`,
       cancelLabel: "Cancel",
       fallbackLabel: "Use Device Passcode",
       disableDeviceFallback: false,
@@ -366,23 +373,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       throw new Error(authRes.error === "user_cancel" ? "Biometric sign-in cancelled." : "Biometric verification failed.")
     }
 
-    // Validate token live against server
-    const check = await fetch(`${apiBaseUrl}/api/auth/permissions`, {
+    const refreshRes = await fetch(`${apiBaseUrl}/api/auth/biometric-refresh`, {
+      method: "POST",
       headers: { Authorization: `Bearer ${vault.token}` },
       cache: "no-store",
     })
-    if (check.status === 401) {
+    if (refreshRes.status === 401) {
       await SecureStore.deleteItemAsync(BIO_VAULT_KEY)
       setBiometricEnabled(false)
       setBiometricEmail(null)
       throw new Error("Saved biometric session expired. Please sign in once with Password or OTP.")
     }
-    let freshPerms = vault.permissions || {}
-    if (check.ok) {
-      const parsed = (await check.json().catch(() => ({}))) as { permissions?: PermissionMap }
-      if (parsed.permissions) freshPerms = parsed.permissions
+    if (refreshRes.ok) {
+      const parsed = (await refreshRes.json().catch(() => ({}))) as {
+        token?: string
+        user?: MobileUser
+        permissions?: PermissionMap
+      }
+      if (parsed.token && parsed.user) {
+        await persistSession(parsed.token, parsed.user, parsed.permissions || vault.permissions || {})
+        return
+      }
     }
-    await persistSession(vault.token, vault.user, freshPerms)
+    await persistSession(vault.token, vault.user, vault.permissions || {})
   }, [apiBaseUrl, persistSession])
 
   const toggleBiometrics = useCallback(
@@ -409,7 +422,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const payload: BioVault = { token: tokenRef.current, user, permissions }
         await SecureStore.setItemAsync(BIO_VAULT_KEY, JSON.stringify(payload))
         setBiometricEnabled(true)
-        setBiometricEmail(user.email)
+        setBiometricEmail(user.phone || user.email || user.name || "Saved User")
       }
       return true
     },
@@ -417,11 +430,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   )
 
   const signupCustomer = useCallback(
-    async (payload: { name: string; email: string; phone: string; dateOfBirth?: string }) => {
+    async (payload: { name: string; email?: string; phone: string; dateOfBirth?: string }) => {
       const cleanBody: Record<string, string> = {
         name: payload.name.trim(),
-        email: payload.email.trim().toLowerCase(),
         phone: payload.phone.trim(),
+      }
+      if (payload.email?.trim()) {
+        cleanBody.email = payload.email.trim().toLowerCase()
       }
       if (payload.dateOfBirth?.trim()) {
         cleanBody.dateOfBirth = payload.dateOfBirth.trim()

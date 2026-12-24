@@ -7,7 +7,9 @@ import {
   CustomStitchingStudio,
   type StudioFabricOption,
   type StudioServiceOption,
+  type StudioSpecialRequirementOption,
 } from "@/components/custom-stitching-studio"
+import { getMeasurementPreset, resolveMeasurementType } from "@/lib/measurement-presets"
 
 export const metadata: Metadata = {
   title: "Custom Stitching & Bespoke Tailoring | TailorHub",
@@ -40,12 +42,26 @@ export const metadata: Metadata = {
 }
 
 const getCachedStudioCatalog = unstable_cache(
-  async (): Promise<{ services: StudioServiceOption[]; fabrics: StudioFabricOption[] }> => {
-    const [dbServices, dbFabrics] = await Promise.all([
+  async (): Promise<{
+    services: StudioServiceOption[]
+    fabrics: StudioFabricOption[]
+    specialRequirements: StudioSpecialRequirementOption[]
+  }> => {
+    const [dbServices, dbFabrics, dbRequirements] = await Promise.all([
       db.stitchingService.findMany({
         where: { isActive: true },
         orderBy: [{ category: "asc" }, { customerPrice: "asc" }, { name: "asc" }],
-        select: { id: true, key: true, name: true, category: true, image: true, customerPrice: true },
+        select: {
+          id: true,
+          key: true,
+          name: true,
+          category: true,
+          image: true,
+          customerPrice: true,
+          measurementType: true,
+          measurementFields: true,
+          measurementGuideImage: true,
+        },
       }),
       db.fabricOption.findMany({
         where: { isActive: true },
@@ -60,11 +76,32 @@ const getCachedStudioCatalog = unstable_cache(
           description: true,
         },
       }),
+      db.specialRequirement.findMany({
+        where: { isActive: true },
+        orderBy: [{ name: "asc" }],
+        select: { id: true, name: true, description: true, category: true, extraPrice: true },
+      }),
     ])
 
     const services: StudioServiceOption[] =
       dbServices.length > 0
-        ? dbServices
+        ? dbServices.map((s) => {
+            const mType = s.measurementType || resolveMeasurementType(s.key, s.name)
+            const customFields = Array.isArray(s.measurementFields)
+              ? (s.measurementFields as Array<{ key: string; label: string; unit?: string; image?: string | null }>)
+              : []
+            return {
+              id: s.id,
+              key: s.key,
+              name: s.name,
+              category: s.category,
+              image: s.image || null,
+              customerPrice: s.customerPrice,
+              measurementType: mType,
+              measurementGuideImage: s.measurementGuideImage || null,
+              measurementFields: customFields.length > 0 ? customFields : getMeasurementPreset(mType).fields,
+            }
+          })
         : DEFAULT_STITCHING_SERVICES.map((s) => ({
             id: s.key,
             key: s.key,
@@ -87,13 +124,17 @@ const getCachedStudioCatalog = unstable_cache(
             description: f.description || null,
           }))
 
-    return { services, fabrics }
+    return { services, fabrics, specialRequirements: dbRequirements }
   },
   ["custom-stitching-studio-catalog"],
   { revalidate: 60 },
 )
 
-async function getStudioCatalog(): Promise<{ services: StudioServiceOption[]; fabrics: StudioFabricOption[] }> {
+async function getStudioCatalog(): Promise<{
+  services: StudioServiceOption[]
+  fabrics: StudioFabricOption[]
+  specialRequirements: StudioSpecialRequirementOption[]
+}> {
   try {
     return await getCachedStudioCatalog()
   } catch {
@@ -115,11 +156,18 @@ async function getStudioCatalog(): Promise<{ services: StudioServiceOption[]; fa
         image: f.image || null,
         description: f.description || null,
       })),
+      specialRequirements: [],
     }
   }
 }
 
 export default async function CustomStitchingPage() {
-  const { services, fabrics } = await getStudioCatalog()
-  return <CustomStitchingStudio initialServices={services} initialFabrics={fabrics} />
+  const { services, fabrics, specialRequirements } = await getStudioCatalog()
+  return (
+    <CustomStitchingStudio
+      initialServices={services}
+      initialFabrics={fabrics}
+      initialSpecialRequirements={specialRequirements}
+    />
+  )
 }

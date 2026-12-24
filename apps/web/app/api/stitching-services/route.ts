@@ -41,6 +41,9 @@ export async function GET() {
           measurementType,
           measurementFields: customFields.length > 0 ? customFields : getMeasurementPreset(measurementType).fields,
           image: service.image || null,
+          fabricStitchingImage: service.fabricStitchingImage || null,
+          fabricOnlyImage: service.fabricOnlyImage || null,
+          fabricMetersPerUnit: service.fabricMetersPerUnit ?? 1.5,
           measurementGuideImage: service.measurementGuideImage || null,
         }
       }),

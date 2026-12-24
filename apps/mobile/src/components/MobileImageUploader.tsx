@@ -1,7 +1,7 @@
 import React, { useState } from "react"
 import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native"
 import * as ImagePicker from "expo-image-picker"
-import { ImagePlus, Trash2 } from "lucide-react-native"
+import { Camera, ImagePlus, Trash2 } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { appendImageToFormData } from "../utils/formUpload"
 import { UnderlineInput } from "./UnderlineInput"
@@ -22,24 +22,9 @@ export function MobileImageUploader({
   const { tokens } = useMobileTheme()
   const [uploading, setUploading] = useState(false)
 
-  const pickAndUpload = async () => {
+  const uploadAsset = async (asset: ImagePicker.ImagePickerAsset) => {
+    setUploading(true)
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
-      if (!perm.granted) {
-        Alert.alert("Permission Needed", "Allow Photo Library access to upload studio images.")
-        return
-      }
-      const picked = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ["images"],
-        allowsEditing: true,
-        aspect: [3, 4],
-        quality: 0.88,
-      })
-      if (picked.canceled || !picked.assets?.[0]) return
-
-      const asset = picked.assets[0]
-      setUploading(true)
-
       const form = new FormData()
       const fileName = asset.fileName || `mobile-${Date.now()}.jpg`
       const mimeType = asset.mimeType || "image/jpeg"
@@ -63,17 +48,72 @@ export function MobileImageUploader({
     }
   }
 
+  const pickAndUpload = async () => {
+    try {
+      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync()
+      if (!perm.granted) {
+        Alert.alert("Permission Needed", "Allow Photo Library access to upload studio images.")
+        return
+      }
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.88,
+      })
+      if (picked.canceled || !picked.assets?.[0]) return
+      await uploadAsset(picked.assets[0])
+    } catch {
+      Alert.alert("Upload Failed", "Could not open photo library.")
+    }
+  }
+
+  const captureFromCamera = async () => {
+    try {
+      const perm = await ImagePicker.requestCameraPermissionsAsync()
+      if (!perm.granted) {
+        Alert.alert("Camera Permission Needed", "Allow Camera access in app settings to capture fabric or garment photos.")
+        return
+      }
+      const shot = await ImagePicker.launchCameraAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [3, 4],
+        quality: 0.88,
+      })
+      if (shot.canceled || !shot.assets?.[0]) return
+      await uploadAsset(shot.assets[0])
+    } catch {
+      Alert.alert("Camera Error", "Could not open camera on this device.")
+    }
+  }
+
   return (
     <View style={{ gap: 8 }}>
       <View style={styles.rowBetween}>
         <Text style={[styles.label, { color: tokens.mutedForeground }]}>{label.toUpperCase()}</Text>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
           {value ? (
             <Pressable onPress={() => onChange("")} style={{ flexDirection: "row", alignItems: "center", gap: 3 }}>
               <Trash2 size={13} color={tokens.destructive} />
               <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.destructive }}>Clear</Text>
             </Pressable>
           ) : null}
+          <Pressable
+            disabled={uploading}
+            onPress={() => void captureFromCamera()}
+            style={[
+              styles.uploadBtn,
+              {
+                backgroundColor: tokens.secondary,
+                borderColor: tokens.border,
+                borderRadius: Math.max(8, tokens.radius - 2),
+              },
+            ]}
+          >
+            <Camera size={14} color={tokens.foreground} />
+            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.foreground }}>Camera</Text>
+          </Pressable>
           <Pressable
             disabled={uploading}
             onPress={() => void pickAndUpload()}
@@ -92,7 +132,7 @@ export function MobileImageUploader({
               <>
                 <ImagePlus size={14} color={tokens.sidebarAccentForeground} />
                 <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.sidebarAccentForeground }}>
-                  Pick &amp; Upload
+                  Gallery
                 </Text>
               </>
             )}

@@ -10,6 +10,7 @@ import { generateSystemPasswordHash, verifyPassword } from "@/lib/auth-utils"
 import { consumePasskeyLoginToken } from "@/lib/passkey-login-store"
 import { getAuthSecret } from "@/lib/auth-secret"
 import { ALL_ROLES, normalizeUserRoles, type AppRole } from "@/lib/role-routes"
+import { getUserOtpTargetKey, resolveUserByIdentifier } from "@/lib/user-lookup"
 
 export const authOptions: NextAuthOptions = {
   secret: getAuthSecret() || undefined,
@@ -116,20 +117,22 @@ export const authOptions: NextAuthOptions = {
       id: "password",
       name: "password",
       credentials: {
-        email: { label: "Email", type: "email" },
+        email: { label: "Mobile or Email", type: "text" },
+        identifier: { label: "Mobile or Email", type: "text" },
         password: { label: "Password", type: "password" },
       },
       async authorize(credentials) {
-        const email = credentials?.email
+        const identifier =
+          (typeof credentials?.identifier === "string" && credentials.identifier.trim()) ||
+          (typeof credentials?.email === "string" && credentials.email.trim()) ||
+          ""
         const password = credentials?.password
 
-        if (typeof email !== "string" || typeof password !== "string" || !password) {
+        if (!identifier || typeof password !== "string" || !password) {
           return null
         }
 
-        const user = await db.user.findUnique({
-          where: { email: email.trim().toLowerCase() },
-        })
+        const user = await resolveUserByIdentifier(identifier)
 
         if (!user || !user.password) {
           return null
@@ -143,7 +146,7 @@ export const authOptions: NextAuthOptions = {
         return {
           id: user.id,
           name: user.name,
-          email: user.email,
+          email: user.email || user.phone || user.id,
           image: user.profileImage,
           role: user.role,
           roles: normalizeUserRoles(user.role, user.roles),
@@ -154,33 +157,39 @@ export const authOptions: NextAuthOptions = {
     CredentialsProvider({
       name: "credentials",
       credentials: {
-        email: { label: "Email", type: "email" },
+        email: { label: "Mobile or Email", type: "text" },
+        identifier: { label: "Mobile or Email", type: "text" },
         otp: { label: "OTP", type: "text" },
       },
       async authorize(credentials) {
-        const email = credentials?.email
+        const identifier =
+          (typeof credentials?.identifier === "string" && credentials.identifier.trim()) ||
+          (typeof credentials?.email === "string" && credentials.email.trim()) ||
+          ""
         const otp = credentials?.otp
 
-        if (typeof email !== "string" || typeof otp !== "string") {
+        if (!identifier || typeof otp !== "string") {
           return null
         }
 
-        const user = await db.user.findUnique({
-          where: { email: email.trim().toLowerCase() },
-        })
+        const user = await resolveUserByIdentifier(identifier)
 
         if (!user) {
           return null
         }
 
-        if (!(await verifyAndConsumeLoginOtp(user.email, otp.trim()))) {
+        const otpKey = getUserOtpTargetKey(user)
+        const otpOk =
+          (await verifyAndConsumeLoginOtp(otpKey, otp.trim())) ||
+          (user.email ? await verifyAndConsumeLoginOtp(user.email, otp.trim()) : false)
+        if (!otpOk) {
           return null
         }
 
         return {
           id: user.id,
           name: user.name,
-          email: user.email,
+          email: user.email || user.phone || user.id,
           image: user.profileImage,
           role: user.role,
           roles: normalizeUserRoles(user.role, user.roles),
@@ -216,7 +225,7 @@ export const authOptions: NextAuthOptions = {
         return {
           id: user.id,
           name: user.name,
-          email: user.email,
+          email: user.email || user.phone || user.id,
           image: user.profileImage,
           role: user.role,
           roles: normalizeUserRoles(user.role, user.roles),

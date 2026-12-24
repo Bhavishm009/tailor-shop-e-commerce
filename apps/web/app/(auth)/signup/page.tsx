@@ -64,8 +64,9 @@ export default function SignupPage() {
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault()
     setError("")
-    if (!validateEmail(formData.email)) {
-      setError("Enter a valid email")
+    const trimmedEmail = formData.email.trim().toLowerCase()
+    if (trimmedEmail && !validateEmail(trimmedEmail)) {
+      setError("Enter a valid email or leave it blank")
       return
     }
     if (!validateIndianMobile(formData.phone)) {
@@ -81,7 +82,7 @@ export default function SignupPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: formData.name.trim(),
-          email: formData.email.trim().toLowerCase(),
+          ...(trimmedEmail ? { email: trimmedEmail } : {}),
           phone: formData.phone.trim(),
           ...(formData.dateOfBirth ? { dateOfBirth: formData.dateOfBirth } : {}),
         }),
@@ -139,7 +140,7 @@ export default function SignupPage() {
   }
 
   const isNameValid = formData.name.trim().length >= 2
-  const isEmailValid = validateEmail(formData.email)
+  const isEmailValid = !formData.email.trim() || validateEmail(formData.email.trim())
   const isPhoneValid = validateIndianMobile(formData.phone)
   const canSubmit = isNameValid && isEmailValid && isPhoneValid && !loading && !socialLoading
 
@@ -216,7 +217,7 @@ export default function SignupPage() {
 
                   <div>
                     <label htmlFor="email" className="block text-sm font-medium mb-2">
-                      Email <span className="text-destructive">*</span>
+                      Email <span className="text-xs font-normal text-muted-foreground">(Optional)</span>
                     </label>
                     <Input
                       id="email"
@@ -224,8 +225,7 @@ export default function SignupPage() {
                       type="email"
                       value={formData.email}
                       onChange={handleChange}
-                      placeholder="you@example.com"
-                      required
+                      placeholder="you@example.com (optional)"
                     />
                     {!isEmailValid && formData.email ? <p className="text-xs text-red-600 mt-1">Invalid email</p> : null}
                   </div>

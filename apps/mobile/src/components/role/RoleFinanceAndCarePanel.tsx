@@ -72,6 +72,8 @@ export function RoleFinanceAndCarePanel({
   const [payRef, setPayRef] = useState("")
   const [payNote, setPayNote] = useState("")
   const [specText, setSpecText] = useState("")
+  const [actingKey, setActingKey] = useState<string | null>(null)
+  const isActionBusy = actingKey !== null
 
   // Notifications & Broadcast
   const [notifs, setNotifs] = useState<Array<{ id: string; title: string; message: string; isRead: boolean; createdAt: string }>>([])
@@ -290,33 +292,45 @@ export function RoleFinanceAndCarePanel({
     if (!activeComplaint) return
     const orderId = String((activeComplaint.stitchingOrder as { id?: string } | undefined)?.id ?? activeComplaint.stitchingOrderId ?? "")
     if (!orderId) return
-    const res = await ctx.authFetch(`/api/orders/${orderId}/complaints/${activeComplaint.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status, adminNote }),
-    })
-    if (!res.ok) {
-      Alert.alert("Update Failed", "Could not update complaint.")
-      return
+    setActingKey(`complaint:${status}`)
+    try {
+      const res = await ctx.authFetch(`/api/orders/${orderId}/complaints/${activeComplaint.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status, adminNote }),
+      })
+      if (!res.ok) {
+        Alert.alert("Update Failed", "Could not update complaint.")
+        return
+      }
+      ctx.showToast?.(`Complaint marked ${status}.`, "success")
+      setActiveComplaint(null)
+      await load()
+    } finally {
+      setActingKey(null)
     }
-    setActiveComplaint(null)
-    await load()
   }
 
   const submitPayout = async (mode: "admin_pay" | "accountant_status", nextStatus?: "PENDING" | "APPROVED" | "PAID") => {
     if (!activePayout) return
     if (mode === "accountant_status" && nextStatus) {
-      const res = await ctx.authFetch("/api/accountant/payouts", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ assignmentId: activePayout.id, payoutStatus: nextStatus }),
-      })
-      if (!res.ok) {
-        Alert.alert("Failed", "Could not update payout status.")
-        return
+      setActingKey(`payout:${nextStatus}`)
+      try {
+        const res = await ctx.authFetch("/api/accountant/payouts", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ assignmentId: activePayout.id, payoutStatus: nextStatus }),
+        })
+        if (!res.ok) {
+          Alert.alert("Failed", "Could not update payout status.")
+          return
+        }
+        ctx.showToast?.(`Payout status updated to ${nextStatus}.`, "success")
+        setActivePayout(null)
+        await load()
+      } finally {
+        setActingKey(null)
       }
-      setActivePayout(null)
-      await load()
       return
     }
 
@@ -350,43 +364,56 @@ export function RoleFinanceAndCarePanel({
           reference: payRef.trim() || undefined,
           note: payNote.trim() || undefined,
         }
-    const res = await ctx.authFetch("/api/admin/tailor-accounts/payout", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
-    const json = (await res.json()) as {
-      error?: string
-      paidAmount?: number
-      whatsappLinks?: MobileWhatsAppLink[]
+    setActingKey("payout:admin_pay")
+    try {
+      const res = await ctx.authFetch("/api/admin/tailor-accounts/payout", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      })
+      const json = (await res.json()) as {
+        error?: string
+        paidAmount?: number
+        whatsappLinks?: MobileWhatsAppLink[]
+      }
+      if (!res.ok) {
+        Alert.alert("Payout Failed", json.error || "Could not record payout.")
+        return
+      }
+      ctx.showToast?.(`Rs. ${json.paidAmount || amt} (${payMethod}) payout recorded.`, "success")
+      const waItem = json.whatsappLinks?.[0]
+      promptWhatsAppShare({
+        title: "Payout Recorded",
+        message: `Rs. ${json.paidAmount || amt} (${payMethod}) paid.${waItem ? `\nSend payout receipt to ${waItem.recipientName || waItem.role || "staff"} on WhatsApp?` : ""}`,
+        whatsappMobileUrl: waItem?.whatsappMobileUrl,
+        whatsappUrl: waItem?.whatsappUrl,
+        primaryLabel: "Send Receipt on WhatsApp",
+        secondaryLabel: "Done",
+      })
+      setPayRef("")
+      setPayNote("")
+      setActivePayout(null)
+      await load()
+    } finally {
+      setActingKey(null)
     }
-    if (!res.ok) {
-      Alert.alert("Payout Failed", json.error || "Could not record payout.")
-      return
-    }
-    ctx.showToast?.(`Rs. ${json.paidAmount || amt} (${payMethod}) payout recorded.`, "success")
-    const waItem = json.whatsappLinks?.[0]
-    promptWhatsAppShare({
-      title: "Payout Recorded",
-      message: `Rs. ${json.paidAmount || amt} (${payMethod}) paid.${waItem ? `\nSend payout receipt to ${waItem.recipientName || waItem.role || "staff"} on WhatsApp?` : ""}`,
-      whatsappMobileUrl: waItem?.whatsappMobileUrl,
-      whatsappUrl: waItem?.whatsappUrl,
-      primaryLabel: "Send Receipt on WhatsApp",
-      secondaryLabel: "Done",
-    })
-    setPayRef("")
-    setPayNote("")
-    setActivePayout(null)
-    await load()
   }
 
   const saveTailorSpecs = async () => {
-    const res = await ctx.authFetch("/api/account/specializations", {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ specializations: specText }),
-    })
-    if (res.ok) Alert.alert("Saved", "Your specializations were updated.")
+    setActingKey("save_specs")
+    try {
+      const res = await ctx.authFetch("/api/account/specializations", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ specializations: specText }),
+      })
+      if (res.ok) {
+        ctx.showToast?.("Specializations updated.", "success")
+        Alert.alert("Saved", "Your specializations were updated.")
+      }
+    } finally {
+      setActingKey(null)
+    }
   }
 
   const sendBroadcast = async () => {
@@ -560,22 +587,31 @@ export function RoleFinanceAndCarePanel({
             <View style={[styles.panelBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
               <UnderlineInput label="Resolution / Admin Note" value={adminNote} onChangeText={setAdminNote} placeholder="Write resolution details..." multiline />
               <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {(["IN_REVIEW", "RESOLVED", "REJECTED"] as const).map((st) => (
-                  <AnimatedPressable
-                    key={st}
-                    onPress={() => void updateComplaint(st)}
-                    style={[
-                      styles.chipBtn,
-                      {
-                        flex: 1,
-                        backgroundColor: st === "RESOLVED" ? "#16A34A" : st === "REJECTED" ? tokens.destructive : tokens.primary,
-                        borderRadius: tokens.radius,
-                      },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>{st}</Text>
-                  </AnimatedPressable>
-                ))}
+                {(["IN_REVIEW", "RESOLVED", "REJECTED"] as const).map((st) => {
+                  const busySt = actingKey === `complaint:${st}`
+                  return (
+                    <AnimatedPressable
+                      key={st}
+                      disabled={isActionBusy}
+                      onPress={() => void updateComplaint(st)}
+                      style={[
+                        styles.chipBtn,
+                        {
+                          flex: 1,
+                          alignSelf: "auto",
+                          backgroundColor: st === "RESOLVED" ? "#16A34A" : st === "REJECTED" ? tokens.destructive : tokens.primary,
+                          borderRadius: tokens.radius,
+                          opacity: isActionBusy && !busySt ? 0.6 : 1,
+                        },
+                      ]}
+                    >
+                      {busySt ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>
+                        {busySt ? "Updating..." : st}
+                      </Text>
+                    </AnimatedPressable>
+                  )
+                })}
               </View>
             </View>
           ) : null}
@@ -718,26 +754,42 @@ export function RoleFinanceAndCarePanel({
               <UnderlineInput label="Reference / UTR (Optional)" value={payRef} onChangeText={setPayRef} placeholder="UPI / Transaction ID" />
               <UnderlineInput label="Note / Remark (Optional)" value={payNote} onChangeText={setPayNote} placeholder="Settlement note..." />
               <AnimatedPressable
+                disabled={isActionBusy}
                 onPress={() => void submitPayout("admin_pay")}
-                style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: isActionBusy && actingKey !== "payout:admin_pay" ? 0.65 : 1 }]}
               >
+                {actingKey === "payout:admin_pay" ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
                 <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
-                  Record Payout Payment
+                  {actingKey === "payout:admin_pay" ? "Recording..." : "Record Payout Payment"}
                 </Text>
               </AnimatedPressable>
               {ctx.role === "ACCOUNTANT" && isOrderRow && activePayout.rowType !== "CUTTER_ORDER" ? (
                 <View style={{ flexDirection: "row", gap: 8, marginTop: 4 }}>
-                  {(["PENDING", "APPROVED", "PAID"] as const).map((st) => (
-                    <AnimatedPressable
-                      key={st}
-                      onPress={() => void submitPayout("accountant_status", st)}
-                      style={[styles.chipBtn, { flex: 1, backgroundColor: st === "PAID" ? "#16A34A" : tokens.secondary, borderRadius: tokens.radius }]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: "700", color: st === "PAID" ? "#FFFFFF" : tokens.foreground, textAlign: "center" }}>
-                        Mark {st}
-                      </Text>
-                    </AnimatedPressable>
-                  ))}
+                  {(["PENDING", "APPROVED", "PAID"] as const).map((st) => {
+                    const busyPaySt = actingKey === `payout:${st}`
+                    return (
+                      <AnimatedPressable
+                        key={st}
+                        disabled={isActionBusy}
+                        onPress={() => void submitPayout("accountant_status", st)}
+                        style={[
+                          styles.chipBtn,
+                          {
+                            flex: 1,
+                            alignSelf: "auto",
+                            backgroundColor: st === "PAID" ? "#16A34A" : tokens.secondary,
+                            borderRadius: tokens.radius,
+                            opacity: isActionBusy && !busyPaySt ? 0.6 : 1,
+                          },
+                        ]}
+                      >
+                        {busyPaySt ? <ActivityIndicator size="small" color={st === "PAID" ? "#FFFFFF" : tokens.foreground} /> : null}
+                        <Text style={{ fontSize: 11, fontWeight: "700", color: st === "PAID" ? "#FFFFFF" : tokens.foreground, textAlign: "center" }}>
+                          {busyPaySt ? "Updating..." : `Mark ${st}`}
+                        </Text>
+                      </AnimatedPressable>
+                    )
+                  })}
                 </View>
               ) : null}
             </View>
@@ -912,10 +964,14 @@ export function RoleFinanceAndCarePanel({
                   placeholder="shirt, kurta, blazer"
                 />
                 <AnimatedPressable
+                  disabled={isActionBusy}
                   onPress={() => void saveTailorSpecs()}
                   style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, alignSelf: "flex-start" }]}
                 >
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>Save Specializations</Text>
+                  {actingKey === "save_specs" ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>
+                    {actingKey === "save_specs" ? "Saving..." : "Save Specializations"}
+                  </Text>
                 </AnimatedPressable>
               </View>
             ) : null}
@@ -1108,8 +1164,9 @@ export function RoleFinanceAndCarePanel({
             <AnimatedPressable
               disabled={broadcasting}
               onPress={() => void sendBroadcast()}
-              style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+              style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: broadcasting ? 0.7 : 1 }]}
             >
+              {broadcasting ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
               <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
                 {broadcasting ? "Sending..." : "Broadcast to All Users"}
               </Text>
@@ -1154,8 +1211,9 @@ export function RoleFinanceAndCarePanel({
       <AnimatedPressable
         disabled={savingSettings}
         onPress={() => void saveAppearance()}
-        style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+        style={[styles.chipBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingSettings ? 0.7 : 1 }]}
       >
+        {savingSettings ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
         <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground, textAlign: "center" }}>
           {savingSettings ? "Saving..." : "Save Appearance"}
         </Text>
@@ -1207,8 +1265,12 @@ const styles = StyleSheet.create({
     padding: 12,
   },
   chipBtn: {
-    paddingHorizontal: 14,
-    paddingVertical: 11,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: 7,
+    minHeight: 42,
+    paddingHorizontal: 18,
+    paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
   },

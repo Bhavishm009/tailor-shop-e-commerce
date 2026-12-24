@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { FeedbackToasts } from "@/components/feedback-toasts"
+import { Spinner } from "@/components/ui/spinner"
 import { Camera, ChevronLeft, ExternalLink, Home, MessageCircle, Scissors, StopCircle, Store, UserCheck } from "lucide-react"
 
 type ScanOrderSummary = {
@@ -56,6 +57,7 @@ type AdminScanResponse = {
 export default function AdminCustomOrderScanPage() {
   const [codeInput, setCodeInput] = useState("")
   const [loading, setLoading] = useState(false)
+  const [loadingAction, setLoadingAction] = useState<string | null>(null)
   const [cameraActive, setCameraActive] = useState(false)
   const [result, setResult] = useState<AdminScanResponse | null>(null)
   const [selectedCutterId, setSelectedCutterId] = useState("")
@@ -93,6 +95,7 @@ export default function AdminCustomOrderScanPage() {
     const clean = rawCode.trim().toUpperCase()
     if (!clean) return
     setLoading(true)
+    setLoadingAction(opts?.action || "LOOKUP")
     setError("")
     setSuccess("")
     try {
@@ -121,6 +124,7 @@ export default function AdminCustomOrderScanPage() {
       if (data.message) setSuccess(data.message)
     } finally {
       setLoading(false)
+      setLoadingAction(null)
     }
   }
 
@@ -233,7 +237,14 @@ export default function AdminCustomOrderScanPage() {
             placeholder="Scan or enter ST-XXXXXX"
           />
           <Button type="submit" disabled={loading || !codeInput.trim()}>
-            {loading ? "Loading..." : "Lookup QR"}
+            {loading && loadingAction === "LOOKUP" ? (
+              <>
+                <Spinner className="mr-1.5 h-4 w-4" />
+                Scanning...
+              </>
+            ) : (
+              "Lookup QR"
+            )}
           </Button>
         </form>
 
@@ -315,8 +326,12 @@ export default function AdminCustomOrderScanPage() {
                         disabled={loading || !selectedCutterId}
                         onClick={() => void runAction(order.orderCode, { action: "ASSIGN_CUTTER", cutterId: selectedCutterId })}
                       >
-                        <Scissors className="mr-1.5 h-4 w-4" />
-                        Assign Cutter
+                        {loadingAction === "ASSIGN_CUTTER" ? (
+                          <Spinner className="mr-1.5 h-4 w-4" />
+                        ) : (
+                          <Scissors className="mr-1.5 h-4 w-4" />
+                        )}
+                        {loadingAction === "ASSIGN_CUTTER" ? "Assigning..." : "Assign Cutter"}
                       </Button>
                     </div>
                   </div>
@@ -343,8 +358,12 @@ export default function AdminCustomOrderScanPage() {
                         disabled={loading || !selectedTailorId}
                         onClick={() => void runAction(order.orderCode, { action: "ASSIGN_TAILOR", tailorId: selectedTailorId })}
                       >
-                        <UserCheck className="mr-1.5 h-4 w-4" />
-                        Assign Tailor
+                        {loadingAction === "ASSIGN_TAILOR" ? (
+                          <Spinner className="mr-1.5 h-4 w-4" />
+                        ) : (
+                          <UserCheck className="mr-1.5 h-4 w-4" />
+                        )}
+                        {loadingAction === "ASSIGN_TAILOR" ? "Assigning..." : "Assign Tailor"}
                       </Button>
                     </div>
                   </div>
@@ -358,7 +377,8 @@ export default function AdminCustomOrderScanPage() {
                       disabled={loading}
                       onClick={() => void runAction(order.orderCode, { action: "CUTTING_COMPLETED" })}
                     >
-                      Mark Cut Returned
+                      {loadingAction === "CUTTING_COMPLETED" ? <Spinner className="mr-1.5 h-4 w-4" /> : null}
+                      {loadingAction === "CUTTING_COMPLETED" ? "Updating..." : "Mark Cut Returned"}
                     </Button>
                   ) : null}
                   {order.status !== "COMPLETED" ? (
@@ -368,7 +388,8 @@ export default function AdminCustomOrderScanPage() {
                       disabled={loading}
                       onClick={() => void runAction(order.orderCode, { action: "RECEIVE_BACK" })}
                     >
-                      Mark Finished &amp; Receive
+                      {loadingAction === "RECEIVE_BACK" ? <Spinner className="mr-1.5 h-4 w-4" /> : null}
+                      {loadingAction === "RECEIVE_BACK" ? "Updating..." : "Mark Finished & Receive"}
                     </Button>
                   ) : null}
                   <Button
@@ -376,8 +397,12 @@ export default function AdminCustomOrderScanPage() {
                     disabled={loading}
                     onClick={() => void runAction(order.orderCode, { action: "PICKUP" })}
                   >
-                    <Store className="mr-1.5 h-4 w-4" />
-                    Direct Pickup
+                    {loadingAction === "PICKUP" ? (
+                      <Spinner className="mr-1.5 h-4 w-4" />
+                    ) : (
+                      <Store className="mr-1.5 h-4 w-4" />
+                    )}
+                    {loadingAction === "PICKUP" ? "Updating..." : "Direct Pickup"}
                   </Button>
                   <Button
                     type="button"
@@ -385,8 +410,12 @@ export default function AdminCustomOrderScanPage() {
                     disabled={loading}
                     onClick={() => void runAction(order.orderCode, { action: "HOME_DELIVERY" })}
                   >
-                    <Home className="mr-1.5 h-4 w-4" />
-                    Home Delivery
+                    {loadingAction === "HOME_DELIVERY" ? (
+                      <Spinner className="mr-1.5 h-4 w-4" />
+                    ) : (
+                      <Home className="mr-1.5 h-4 w-4" />
+                    )}
+                    {loadingAction === "HOME_DELIVERY" ? "Updating..." : "Home Delivery"}
                   </Button>
                 </div>
               </div>

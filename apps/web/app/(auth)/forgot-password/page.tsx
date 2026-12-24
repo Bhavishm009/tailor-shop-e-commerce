@@ -11,7 +11,14 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { FeedbackToasts } from "@/components/feedback-toasts"
-import { validateEmail } from "@/lib/validation"
+import { validateEmail, validateIndianMobile } from "@/lib/validation"
+
+function isValidIdentifier(value: string): boolean {
+  const trimmed = value.trim()
+  if (!trimmed) return false
+  if (trimmed.includes("@")) return validateEmail(trimmed.toLowerCase())
+  return validateIndianMobile(trimmed)
+}
 
 export default function ForgotPasswordPage() {
   const router = useRouter()
@@ -35,23 +42,24 @@ export default function ForgotPasswordPage() {
     if (cb.startsWith("/") && !cb.startsWith("//")) setCallbackUrl(cb)
   }, [])
 
-  const isEmailValid = validateEmail(email)
+  const isEmailValid = isValidIdentifier(email)
 
   const requestResetOtp = async (e?: React.FormEvent) => {
     e?.preventDefault()
     setError("")
     setInfo("")
     if (!isEmailValid) {
-      setError("Please enter a valid registered email address.")
+      setError("Please enter a valid registered mobile number or email address.")
       return
     }
 
     setLoading(true)
     try {
+      const cleanId = email.trim()
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ step: "request", email: email.trim().toLowerCase() }),
+        body: JSON.stringify({ step: "request", identifier: cleanId, email: cleanId }),
       })
       const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string }
       if (!res.ok) {
@@ -89,12 +97,14 @@ export default function ForgotPasswordPage() {
 
     setLoading(true)
     try {
+      const cleanId = email.trim()
       const res = await fetch("/api/auth/forgot-password", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           step: "reset",
-          email: email.trim().toLowerCase(),
+          identifier: cleanId,
+          email: cleanId,
           otp: otp.trim(),
           newPassword,
         }),
@@ -159,14 +169,14 @@ export default function ForgotPasswordPage() {
               <form onSubmit={requestResetOtp} className="space-y-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="forgot-email">
-                    Registered Email Address <span className="text-destructive">*</span>
+                    Registered Mobile Number or Email <span className="text-destructive">*</span>
                   </Label>
                   <Input
                     id="forgot-email"
-                    type="email"
+                    type="text"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@tailorhub.com"
+                    placeholder="9876543210 or name@tailorhub.com"
                     required
                   />
                 </div>

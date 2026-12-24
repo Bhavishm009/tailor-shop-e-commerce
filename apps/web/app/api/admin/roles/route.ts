@@ -6,6 +6,8 @@ import { sendUserCredentialsEmail } from "@/lib/email"
 import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
 import { ALL_ROLES, BUSINESS_ROLES, normalizeUserRoles, pickPrimaryRole, type AppRole } from "@/lib/role-routes"
 import { roleWhere } from "@/lib/role-queries"
+import { findExistingUserConflict } from "@/lib/user-lookup"
+import { normalizeIndianPhone, validateEmail, validateIndianMobile } from "@/lib/validation"
 
 function resolveSiteUrl(request: Request) {
   const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim()
@@ -82,7 +84,9 @@ export async function POST(request: Request) {
     }
 
     const name = body.name?.trim()
-    const email = body.email?.trim().toLowerCase()
+    const email = body.email?.trim().toLowerCase() || ""
+    const rawPhone = body.phone?.trim() || ""
+    const normalizedPhone = rawPhone ? normalizeIndianPhone(rawPhone) : ""
     const rawPassword = body.password?.trim()
     const defaultPassword = rawPassword || generateDefaultUserPassword()
     const incomingRoles = Array.isArray(body.roles)
@@ -94,16 +98,23 @@ export async function POST(request: Request) {
     const hasBusinessRole = roles.some((r) => BUSINESS_ROLES.includes(r))
     const role = pickPrimaryRole(roles, body.role)
 
-    if (!name || !email || defaultPassword.length < 6 || incomingRoles.length === 0 || !hasBusinessRole) {
+    if (!name || (!email && !normalizedPhone) || defaultPassword.length < 6 || incomingRoles.length === 0 || !hasBusinessRole) {
       return NextResponse.json(
-        { error: "Name, valid email, and at least one business role are required (password min 6 chars if provided)." },
+        { error: "Name, mobile number or email, and at least one business role are required (password min 6 chars if provided)." },
         { status: 400 },
       )
     }
 
-    const existing = await db.user.findUnique({ where: { email } })
-    if (existing) {
-      return NextResponse.json({ error: "User with this email already exists." }, { status: 409 })
+    if (email && !validateEmail(email)) {
+      return NextResponse.json({ error: "Enter a valid email or leave blank when phone is provided." }, { status: 400 })
+    }
+    if (rawPhone && !validateIndianMobile(rawPhone)) {
+      return NextResponse.json({ error: "Enter a valid 10-digit Indian mobile number." }, { status: 400 })
+    }
+
+    const conflict = await findExistingUserConflict({ email: email || null, phone: normalizedPhone || null })
+    if (conflict) {
+      return NextResponse.json({ error: conflict }, { status: 409 })
     }
 
     const passwordHash = await hashPassword(defaultPassword)
@@ -111,8 +122,8 @@ export async function POST(request: Request) {
     const created = await db.user.create({
       data: {
         name,
-        email,
-        phone: body.phone?.trim() || null,
+        email: email || null,
+        phone: normalizedPhone || rawPhone || null,
         role,
         roles,
         password: passwordHash,
@@ -143,7 +154,7 @@ export async function POST(request: Request) {
     const siteUrl = resolveSiteUrl(request)
     const loginUrl = `${siteUrl}/login`
     const appDownloadUrl = `${siteUrl}/api/app-release/download`
-    const encodedCreds = Buffer.from(JSON.stringify({ e: created.email, p: defaultPassword }), "utf8").toString("base64url")
+    const encodedCreds = Buffer.from(JSON.stringify({ e: created.email || created.phone || "", p: defaultPassword }), "utf8").toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
     const normalizedCreatedRoles = normalizeUserRoles(created.role, created.roles)
 
@@ -153,6 +164,7 @@ export async function POST(request: Request) {
             toPhone: created.phone,
             name: created.name,
             email: created.email,
+            phone: created.phone,
             defaultPassword,
             loginUrl,
             embeddedLoginUrl,
@@ -167,16 +179,18 @@ export async function POST(request: Request) {
             whatsappMobileUrl: "",
             message: "",
           }),
-      sendUserCredentialsEmail({
-        to: created.email,
-        name: created.name,
-        defaultPassword,
-        loginUrl,
-        embeddedLoginUrl,
-      }).catch((err) => {
-        console.error("[admin/roles/email]", err)
-        return false
-      }),
+      created.email
+        ? sendUserCredentialsEmail({
+            to: created.email,
+            name: created.name,
+            defaultPassword,
+            loginUrl,
+            embeddedLoginUrl,
+          }).catch((err) => {
+            console.error("[admin/roles/email]", err)
+            return false
+          })
+        : Promise.resolve(false),
     ])
 
     return NextResponse.json(

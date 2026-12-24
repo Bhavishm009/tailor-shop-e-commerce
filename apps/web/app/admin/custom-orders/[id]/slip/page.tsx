@@ -15,6 +15,7 @@ type SlipTab = "CUSTOMER" | "CUTTER" | "TAILOR" | "ALL"
 type SlipOrder = {
   id: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource: string
   clothName?: string | null
@@ -219,10 +220,14 @@ export default function CustomOrderPrintSlipPage() {
     .filter(Boolean)
     .join(", ")
 
+  const srLine = Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0
+    ? `Special Req: ${order.specialRequirements.map((r) => r.name).join(", ")}`
+    : ""
+
   const customerRows: string[][] = [
     [
       "1",
-      `${order.stitchingService} (Custom Stitching)`,
+      `${order.stitchingService} (Custom Stitching)${srLine ? ` — ${srLine}` : ""}`,
       `Rs. ${(order.stitchingPrice || order.price).toFixed(2)}`,
       `Rs. ${(order.stitchingPrice || order.price).toFixed(2)}`,
     ],
@@ -294,7 +299,10 @@ export default function CustomOrderPrintSlipPage() {
           `Customer Ref: ${order.contactName || order.customer.name}`,
         ],
         rightBoxTitle: "CUTTING INSTRUCTIONS",
-        rightBoxLines: [order.measurement?.notes || order.notes || "Standard atelier cutting fit."],
+        rightBoxLines: [
+          srLine,
+          order.measurement?.notes || order.notes || "Standard atelier cutting fit.",
+        ].filter(Boolean),
         columns: [
           { label: "SR", widthRatio: 0.1 },
           { label: "MEASUREMENT", widthRatio: 0.5 },
@@ -320,7 +328,10 @@ export default function CustomOrderPrintSlipPage() {
         `Customer Ref: ${order.contactName || order.customer.name}`,
       ],
       rightBoxTitle: "STITCHING NOTES",
-      rightBoxLines: [order.notes || order.measurement?.notes || "Follow standard finishing checklist."],
+      rightBoxLines: [
+        srLine,
+        order.notes || order.measurement?.notes || "Follow standard finishing checklist.",
+      ].filter(Boolean),
       columns: [
         { label: "SR", widthRatio: 0.1 },
         { label: "MEASUREMENT", widthRatio: 0.5 },

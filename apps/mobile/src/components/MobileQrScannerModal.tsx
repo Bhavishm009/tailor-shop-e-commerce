@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from "react"
-import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
-import { WebView } from "react-native-webview"
+import React, { useEffect, useRef, useState } from "react"
+import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native"
+import { CameraView, useCameraPermissions } from "expo-camera"
 import { Camera, CheckCircle2, QrCode, Scissors, UserCheck, X } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
@@ -14,6 +14,7 @@ type ScannedOrder = {
   id: string
   orderCode: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource?: string
   clothName?: string | null
@@ -107,6 +108,8 @@ export function MobileQrScannerModal({
 }) {
   const { tokens } = useMobileTheme()
   const { user, authFetch } = useAuth()
+  const [cameraPermission, requestCameraPermission] = useCameraPermissions()
+  const scanLockRef = useRef(false)
   const userRoles = user ? normalizeMobileRoles(user.role, user.roles) : []
   const isAdminOrManager = userRoles.includes("ADMIN") || userRoles.includes("MANAGER")
   const isCutter = userRoles.includes("CUTTER")
@@ -122,6 +125,7 @@ export function MobileQrScannerModal({
   const [tailors, setTailors] = useState<StaffCandidate[]>([])
   const [selectedCutterId, setSelectedCutterId] = useState("")
   const [selectedTailorId, setSelectedTailorId] = useState("")
+  const [actingAction, setActingAction] = useState<string | null>(null)
   const [orderOptions, setOrderOptions] = useState<Array<{ value: string; label: string; subtitle?: string; searchText?: string }>>([])
 
   useEffect(() => {
@@ -189,6 +193,7 @@ export function MobileQrScannerModal({
     const clean = rawCode.trim().toUpperCase()
     if (!clean) return
     setLoading(true)
+    setActingAction(opts?.action || "LOOKUP")
     setError("")
     setMessage("")
     try {
@@ -244,6 +249,7 @@ export function MobileQrScannerModal({
       }
     } finally {
       setLoading(false)
+      setActingAction(null)
     }
   }
 
@@ -273,21 +279,18 @@ export function MobileQrScannerModal({
             {Platform.OS !== "web" ? (
               cameraOpen ? (
                 <View style={{ gap: 8 }}>
-                  <View style={{ height: 220, borderRadius: tokens.radius, overflow: "hidden", borderWidth: 1, borderColor: tokens.border }}>
-                    <WebView
-                      source={{ html: CAMERA_SCAN_HTML }}
-                      mediaPlaybackRequiresUserAction={false}
-                      allowsInlineMediaPlayback
-                      onMessage={(event) => {
-                        try {
-                          const payload = JSON.parse(event.nativeEvent.data) as { code?: string }
-                          if (payload.code) {
-                            setCameraOpen(false)
-                            void runScanAction(payload.code, { action: isAdminOrManager ? "LOOKUP" : undefined })
-                          }
-                        } catch {
-                          // ignore malformed message
-                        }
+                  <View style={{ height: 240, borderRadius: tokens.radius, overflow: "hidden", borderWidth: 1, borderColor: tokens.border, backgroundColor: "#000" }}>
+                    <CameraView
+                      style={{ flex: 1 }}
+                      facing="back"
+                      barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
+                      onBarcodeScanned={(scanResult) => {
+                        if (scanLockRef.current) return
+                        const scanned = scanResult?.data?.trim()
+                        if (!scanned) return
+                        scanLockRef.current = true
+                        setCameraOpen(false)
+                        void runScanAction(scanned, { action: isAdminOrManager ? "LOOKUP" : undefined })
                       }}
                     />
                   </View>
@@ -300,7 +303,17 @@ export function MobileQrScannerModal({
                 </View>
               ) : (
                 <Pressable
-                  onPress={() => setCameraOpen(true)}
+                  onPress={async () => {
+                    scanLockRef.current = false
+                    if (!cameraPermission?.granted) {
+                      const res = await requestCameraPermission()
+                      if (!res.granted) {
+                        Alert.alert("Camera Permission Needed", "Please allow Camera permission in Android settings to scan QR codes.")
+                        return
+                      }
+                    }
+                    setCameraOpen(true)
+                  }}
                   style={[styles.btn, { backgroundColor: tokens.secondary, borderColor: tokens.border, borderWidth: 1, borderRadius: tokens.radius }]}
                 >
                   <Camera size={15} color={tokens.foreground} />
@@ -381,6 +394,11 @@ export function MobileQrScannerModal({
                 <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
                   Customer: {order.customer?.name || "-"}
                 </Text>
+                {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+                  <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.accent }}>
+                    Special Req: {order.specialRequirements.map((r) => r.name).join(", ")}
+                  </Text>
+                ) : null}
 
                 <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
                   <View style={[styles.stageChip, { borderColor: tokens.border }]}>
@@ -441,11 +459,15 @@ export function MobileQrScannerModal({
                       onPress={() =>
                         void runScanAction(order.orderCode, { action: "ASSIGN_CUTTER", cutterId: selectedCutterId })
                       }
-                      style={[styles.btn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                      style={[styles.btn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: loading && actingAction !== "ASSIGN_CUTTER" ? 0.65 : 1 }]}
                     >
-                      <Scissors size={14} color={tokens.primaryForeground} />
+                      {actingAction === "ASSIGN_CUTTER" ? (
+                        <ActivityIndicator size="small" color={tokens.primaryForeground} />
+                      ) : (
+                        <Scissors size={14} color={tokens.primaryForeground} />
+                      )}
                       <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>
-                        {order.cutterId ? "Reassign Cutter" : "Assign Cutter"}
+                        {actingAction === "ASSIGN_CUTTER" ? "Assigning..." : order.cutterId ? "Reassign Cutter" : "Assign Cutter"}
                       </Text>
                     </Pressable>
 
@@ -467,11 +489,15 @@ export function MobileQrScannerModal({
                       onPress={() =>
                         void runScanAction(order.orderCode, { action: "ASSIGN_TAILOR", tailorId: selectedTailorId })
                       }
-                      style={[styles.btn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                      style={[styles.btn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: loading && actingAction !== "ASSIGN_TAILOR" ? 0.65 : 1 }]}
                     >
-                      <UserCheck size={14} color={tokens.primaryForeground} />
+                      {actingAction === "ASSIGN_TAILOR" ? (
+                        <ActivityIndicator size="small" color={tokens.primaryForeground} />
+                      ) : (
+                        <UserCheck size={14} color={tokens.primaryForeground} />
+                      )}
                       <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>
-                        {order.tailor ? "Reassign Tailor" : "Assign Tailor"}
+                        {actingAction === "ASSIGN_TAILOR" ? "Assigning..." : order.tailor ? "Reassign Tailor" : "Assign Tailor"}
                       </Text>
                     </Pressable>
 
@@ -479,10 +505,11 @@ export function MobileQrScannerModal({
                       <Pressable
                         disabled={loading}
                         onPress={() => void runScanAction(order.orderCode, { action: "CUTTING_COMPLETED" })}
-                        style={[styles.btn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
+                        style={[styles.btn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius, opacity: loading && actingAction !== "CUTTING_COMPLETED" ? 0.65 : 1 }]}
                       >
+                        {actingAction === "CUTTING_COMPLETED" ? <ActivityIndicator size="small" color={tokens.foreground} /> : null}
                         <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
-                          Mark Cut Returned from Cutter
+                          {actingAction === "CUTTING_COMPLETED" ? "Updating..." : "Mark Cut Returned from Cutter"}
                         </Text>
                       </Pressable>
                     ) : null}
@@ -491,10 +518,11 @@ export function MobileQrScannerModal({
                       <Pressable
                         disabled={loading}
                         onPress={() => void runScanAction(order.orderCode, { action: "RECEIVE_BACK" })}
-                        style={[styles.btn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius }]}
+                        style={[styles.btn, { backgroundColor: tokens.secondary, borderRadius: tokens.radius, opacity: loading && actingAction !== "RECEIVE_BACK" ? 0.65 : 1 }]}
                       >
+                        {actingAction === "RECEIVE_BACK" ? <ActivityIndicator size="small" color={tokens.foreground} /> : null}
                         <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
-                          Mark Stitching Finished &amp; Receive
+                          {actingAction === "RECEIVE_BACK" ? "Updating..." : "Mark Stitching Finished & Receive"}
                         </Text>
                       </Pressable>
                     ) : null}
@@ -505,10 +533,16 @@ export function MobileQrScannerModal({
                   <Pressable
                     disabled={loading}
                     onPress={() => void runScanAction(order.orderCode, { action: "CUTTING_COMPLETED" })}
-                    style={[styles.btn, { backgroundColor: "#16A34A", borderRadius: tokens.radius }]}
+                    style={[styles.btn, { backgroundColor: "#16A34A", borderRadius: tokens.radius, opacity: loading && actingAction !== "CUTTING_COMPLETED" ? 0.65 : 1 }]}
                   >
-                    <Scissors size={14} color="#FFFFFF" />
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>Mark Cutting Done</Text>
+                    {actingAction === "CUTTING_COMPLETED" ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Scissors size={14} color="#FFFFFF" />
+                    )}
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>
+                      {actingAction === "CUTTING_COMPLETED" ? "Updating..." : "Mark Cutting Done"}
+                    </Text>
                   </Pressable>
                 ) : null}
 
@@ -520,10 +554,17 @@ export function MobileQrScannerModal({
                         action: order.status === "ASSIGNED" ? "START_STITCHING" : "COMPLETE_STITCHING",
                       })
                     }
-                    style={[styles.btn, { backgroundColor: "#16A34A", borderRadius: tokens.radius }]}
+                    style={[styles.btn, { backgroundColor: "#16A34A", borderRadius: tokens.radius, opacity: loading ? 0.65 : 1 }]}
                   >
+                    {actingAction === "START_STITCHING" || actingAction === "COMPLETE_STITCHING" ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : null}
                     <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>
-                      {order.status === "ASSIGNED" ? "Start Stitching" : "Mark Stitching Completed"}
+                      {actingAction === "START_STITCHING" || actingAction === "COMPLETE_STITCHING"
+                        ? "Updating..."
+                        : order.status === "ASSIGNED"
+                          ? "Start Stitching"
+                          : "Mark Stitching Completed"}
                     </Text>
                   </Pressable>
                 ) : null}
@@ -560,12 +601,14 @@ const styles = StyleSheet.create({
     padding: 4,
   },
   btn: {
+    alignSelf: "flex-start",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
+    minHeight: 42,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
   },
   alertBox: {
     borderWidth: 1,

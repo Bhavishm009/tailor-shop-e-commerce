@@ -4,6 +4,7 @@ import { Bell, ChevronLeft, Moon, QrCode, Search, Sun } from "lucide-react-nativ
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
 import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
+import { normalizeMobileRoles } from "../config/roles"
 import { BrandLogoMark } from "./BrandLogoMark"
 import { MobileQrScannerModal } from "./MobileQrScannerModal"
 
@@ -26,10 +27,18 @@ export function CustomerHeader({
   const { user } = useAuth()
   const { unreadCount } = useNotificationsAndUpdate()
   const [scannerOpen, setScannerOpen] = useState(false)
+  const userRoles = user ? normalizeMobileRoles(user.role, user.roles) : []
+  const canScanWorkshopQr =
+    userRoles.includes("ADMIN") ||
+    userRoles.includes("MANAGER") ||
+    userRoles.includes("CUTTER") ||
+    userRoles.includes("TAILOR")
 
   return (
     <View style={[styles.topBar, { borderBottomColor: tokens.border, backgroundColor: tokens.background }]}>
-      <MobileQrScannerModal visible={scannerOpen} onClose={() => setScannerOpen(false)} />
+      {canScanWorkshopQr ? (
+        <MobileQrScannerModal visible={scannerOpen} onClose={() => setScannerOpen(false)} />
+      ) : null}
       <View style={styles.brandLeft}>
         {onBack ? (
           <Pressable
@@ -55,7 +64,7 @@ export function CustomerHeader({
 
       <View style={styles.topActions}>
         {rightExtra}
-        {user ? (
+        {canScanWorkshopQr ? (
           <Pressable
             onPress={() => setScannerOpen(true)}
             hitSlop={6}

@@ -378,6 +378,11 @@ export function CustomerAccountScreen({
                       <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>
                         {order.stitchingService}
                       </Text>
+                      {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+                        <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.accent }}>
+                          Req: {order.specialRequirements.map((r) => r.name).join(", ")}
+                        </Text>
+                      ) : null}
                       <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
                         {[
                           order.cutterName ? `Cutter: ${order.cutterName}` : null,

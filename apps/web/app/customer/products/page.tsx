@@ -398,25 +398,27 @@ export default function CustomerCheckoutPage() {
             </div>
           </div>
 
-          {step === 1 ? (
-            <Button type="button" className="w-full" disabled={!selectedAddressId} onClick={() => setStep(2)}>
-              Continue to Review
-              <ArrowRight className="ml-2 h-4 w-4" />
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+            <Button variant="outline" size="sm" asChild>
+              <Link href="/cart">Back to Bag</Link>
             </Button>
-          ) : (
-            <Button type="button" className="w-full" disabled={placingOrder || !selectedAddressId} onClick={() => void onPlaceOrder()}>
-              {placingOrder ? (
-                <>
-                  <Spinner className="mr-2 h-4 w-4" /> Placing Order...
-                </>
-              ) : (
-                "Place Order"
-              )}
-            </Button>
-          )}
-          <Button variant="outline" className="w-full" asChild>
-            <Link href="/cart">Back to Bag</Link>
-          </Button>
+            {step === 1 ? (
+              <Button type="button" size="sm" disabled={!selectedAddressId} onClick={() => setStep(2)}>
+                Continue to Review
+                <ArrowRight className="ml-2 h-4 w-4" />
+              </Button>
+            ) : (
+              <Button type="button" size="sm" disabled={placingOrder || !selectedAddressId} onClick={() => void onPlaceOrder()}>
+                {placingOrder ? (
+                  <>
+                    <Spinner className="mr-2 h-4 w-4" /> Placing Order...
+                  </>
+                ) : (
+                  "Place Order"
+                )}
+              </Button>
+            )}
+          </div>
         </Card>
       </div>
     </div>

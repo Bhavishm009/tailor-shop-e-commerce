@@ -7,6 +7,7 @@ import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import { FeedbackToasts } from "@/components/feedback-toasts"
+import { Spinner } from "@/components/ui/spinner"
 import { OrderChatPanel } from "@/components/order-chat-panel"
 import { ChevronLeft, Download, FileImage } from "lucide-react"
 import { useSession } from "next-auth/react"
@@ -24,6 +25,7 @@ type TailorOrderDetail = {
     name: string
   }
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
@@ -97,6 +99,7 @@ export default function TailorOrderDetailPage() {
   const [order, setOrder] = useState<TailorOrderDetail | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
+  const [downloadingSlip, setDownloadingSlip] = useState<"PDF" | "IMAGE" | null>(null)
 
   useEffect(() => {
     const loadOrder = async () => {
@@ -166,73 +169,95 @@ export default function TailorOrderDetailPage() {
                   type="button"
                   size="sm"
                   variant="outline"
+                  disabled={Boolean(downloadingSlip)}
                   onClick={async () => {
-                    const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
-                    const config: SlipExportConfig = {
-                      type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
-                      orderCode: order.orderCode,
-                      qrDataUrl,
-                      metaLeft: `Slip No : ${order.orderCode}`,
-                      metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
-                      metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
-                      leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
-                      leftBoxLines: [
-                        order.stitchingService,
-                        `Cloth: ${order.clothName || order.clothType}`,
-                        `Customer Ref: ${order.customer.name}`,
-                      ],
-                      rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
-                      rightBoxLines: [order.notes || order.measurement?.notes || "Standard atelier fit."],
-                      columns: [
-                        { label: "SR", widthRatio: 0.1 },
-                        { label: "MEASUREMENT", widthRatio: 0.5 },
-                        { label: "VALUE", widthRatio: 0.22, align: "right" },
-                        { label: "UNIT", widthRatio: 0.18, align: "right" },
-                      ],
-                      rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
-                      footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                    setDownloadingSlip("PDF")
+                    try {
+                      const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
+                      const config: SlipExportConfig = {
+                        type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
+                        orderCode: order.orderCode,
+                        qrDataUrl,
+                        metaLeft: `Slip No : ${order.orderCode}`,
+                        metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
+                        metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
+                        leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
+                        leftBoxLines: [
+                          order.stitchingService,
+                          `Cloth: ${order.clothName || order.clothType}`,
+                          `Customer Ref: ${order.customer.name}`,
+                        ],
+                        rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
+                        rightBoxLines: [
+                          Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0
+                            ? `Special Req: ${order.specialRequirements.map((r) => r.name).join(", ")}`
+                            : "",
+                          order.notes || order.measurement?.notes || "Standard atelier fit.",
+                        ].filter(Boolean),
+                        columns: [
+                          { label: "SR", widthRatio: 0.1 },
+                          { label: "MEASUREMENT", widthRatio: 0.5 },
+                          { label: "VALUE", widthRatio: 0.22, align: "right" },
+                          { label: "UNIT", widthRatio: 0.18, align: "right" },
+                        ],
+                        rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
+                        footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                      }
+                      await downloadSlipAsPdf(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.pdf`)
+                    } finally {
+                      setDownloadingSlip(null)
                     }
-                    await downloadSlipAsPdf(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.pdf`)
                   }}
                 >
-                  <Download className="mr-1.5 h-4 w-4" />
-                  My Slip (PDF)
+                  {downloadingSlip === "PDF" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
+                  {downloadingSlip === "PDF" ? "Generating..." : "My Slip (PDF)"}
                 </Button>
                 <Button
                   type="button"
                   size="sm"
                   variant="outline"
+                  disabled={Boolean(downloadingSlip)}
                   onClick={async () => {
-                    const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
-                    const config: SlipExportConfig = {
-                      type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
-                      orderCode: order.orderCode,
-                      qrDataUrl,
-                      metaLeft: `Slip No : ${order.orderCode}`,
-                      metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
-                      metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
-                      leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
-                      leftBoxLines: [
-                        order.stitchingService,
-                        `Cloth: ${order.clothName || order.clothType}`,
-                        `Customer Ref: ${order.customer.name}`,
-                      ],
-                      rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
-                      rightBoxLines: [order.notes || order.measurement?.notes || "Standard atelier fit."],
-                      columns: [
-                        { label: "SR", widthRatio: 0.1 },
-                        { label: "MEASUREMENT", widthRatio: 0.5 },
-                        { label: "VALUE", widthRatio: 0.22, align: "right" },
-                        { label: "UNIT", widthRatio: 0.18, align: "right" },
-                      ],
-                      rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
-                      footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                    setDownloadingSlip("IMAGE")
+                    try {
+                      const qrDataUrl = await QRCode.toDataURL(order.orderCode, { width: 220, margin: 1 })
+                      const config: SlipExportConfig = {
+                        type: isCutter ? "CUTTER SLIP" : "TAILOR SLIP",
+                        orderCode: order.orderCode,
+                        qrDataUrl,
+                        metaLeft: `Slip No : ${order.orderCode}`,
+                        metaMid: `Date : ${formatDisplayDate(order.createdAt)}`,
+                        metaRight: `${isCutter ? "Cutter" : "Tailor"} : ${session?.user?.name || "Assigned"}`,
+                        leftBoxTitle: isCutter ? "GARMENT & FABRIC" : "STITCHING JOB",
+                        leftBoxLines: [
+                          order.stitchingService,
+                          `Cloth: ${order.clothName || order.clothType}`,
+                          `Customer Ref: ${order.customer.name}`,
+                        ],
+                        rightBoxTitle: isCutter ? "CUTTING INSTRUCTIONS" : "STITCHING NOTES",
+                        rightBoxLines: [
+                          Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0
+                            ? `Special Req: ${order.specialRequirements.map((r) => r.name).join(", ")}`
+                            : "",
+                          order.notes || order.measurement?.notes || "Standard atelier fit.",
+                        ].filter(Boolean),
+                        columns: [
+                          { label: "SR", widthRatio: 0.1 },
+                          { label: "MEASUREMENT", widthRatio: 0.5 },
+                          { label: "VALUE", widthRatio: 0.22, align: "right" },
+                          { label: "UNIT", widthRatio: 0.18, align: "right" },
+                        ],
+                        rows: measurements.map((m, idx) => [String(idx + 1), String(m.label || ""), String(m.value), "in"]),
+                        footerLeftSub: `${isCutter ? "Cutter" : "Tailor"} Sign: __________________`,
+                      }
+                      await downloadSlipAsImage(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.png`)
+                    } finally {
+                      setDownloadingSlip(null)
                     }
-                    await downloadSlipAsImage(config, `${isCutter ? "cutter" : "tailor"}-slip-${order.orderCode}.png`)
                   }}
                 >
-                  <FileImage className="mr-1.5 h-4 w-4" />
-                  Image
+                  {downloadingSlip === "IMAGE" ? <Spinner className="mr-1.5 h-4 w-4" /> : <FileImage className="mr-1.5 h-4 w-4" />}
+                  {downloadingSlip === "IMAGE" ? "Generating..." : "Image"}
                 </Button>
               </>
             ) : null}
@@ -291,6 +316,18 @@ export default function TailorOrderDetailPage() {
               <Badge variant="outline">{order.payoutStatus || "PENDING"}</Badge>
             </p>
           </div>
+          {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Special Requirements:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {order.specialRequirements.map((sr, idx) => (
+                  <Badge key={`${sr.name}-${idx}`} variant="secondary">
+                    {sr.name}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
             {order.fabricImage ? (

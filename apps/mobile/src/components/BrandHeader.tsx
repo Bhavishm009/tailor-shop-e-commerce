@@ -338,6 +338,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   fullBtn: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 18,
     height: 42,
     alignItems: "center",
     justifyContent: "center",

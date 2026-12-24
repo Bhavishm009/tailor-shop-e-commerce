@@ -128,7 +128,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const siteUrl = resolveSiteUrl(request)
     const loginUrl = `${siteUrl}/login`
     const appDownloadUrl = `${siteUrl}/api/app-release/download`
-    const encodedCreds = Buffer.from(JSON.stringify({ e: updated.email, p: passwordToSet }), "utf8").toString("base64url")
+    const encodedCreds = Buffer.from(JSON.stringify({ e: updated.email || updated.phone || "", p: passwordToSet }), "utf8").toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
 
     const [whatsappResult, emailSent] = await Promise.all([
@@ -137,6 +137,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             toPhone: updated.phone,
             name: updated.name,
             email: updated.email,
+            phone: updated.phone,
             defaultPassword: passwordToSet,
             loginUrl,
             embeddedLoginUrl,
@@ -151,16 +152,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
             whatsappMobileUrl: "",
             message: "",
           }),
-      sendUserCredentialsEmail({
-        to: updated.email,
-        name: updated.name,
-        defaultPassword: passwordToSet,
-        loginUrl,
-        embeddedLoginUrl,
-      }).catch((err) => {
-        console.error("[admin/roles/patch-email]", err)
-        return false
-      }),
+      updated.email
+        ? sendUserCredentialsEmail({
+            to: updated.email,
+            name: updated.name,
+            defaultPassword: passwordToSet,
+            loginUrl,
+            embeddedLoginUrl,
+          }).catch((err) => {
+            console.error("[admin/roles/patch-email]", err)
+            return false
+          })
+        : Promise.resolve(false),
     ])
 
     return NextResponse.json({

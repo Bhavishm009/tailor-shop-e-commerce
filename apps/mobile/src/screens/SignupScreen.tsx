@@ -43,7 +43,7 @@ export function SignupScreen({
         ? digitsPhone.slice(1)
         : digitsPhone
   const isNameValid = name.trim().length >= 2
-  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const isEmailValid = !email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
   const isPhoneValid = /^[6-9]\d{9}$/.test(normalizedPhone)
 
   const submitSignup = async () => {
@@ -59,7 +59,7 @@ export function SignupScreen({
     try {
       const result = await signupCustomer({
         name: name.trim(),
-        email: email.trim().toLowerCase(),
+        ...(email.trim() ? { email: email.trim().toLowerCase() } : {}),
         phone: normalizedPhone,
         ...(dateOfBirth.trim() ? { dateOfBirth: dateOfBirth.trim() } : {}),
       })
@@ -68,7 +68,7 @@ export function SignupScreen({
         onSignedUp?.()
       } else {
         setTimeout(() => {
-          onGoLogin(email.trim().toLowerCase())
+          onGoLogin(normalizedPhone || email.trim().toLowerCase())
         }, 700)
       }
     } catch (err) {
@@ -120,14 +120,13 @@ export function SignupScreen({
         />
 
         <UnderlineInput
-          label="Email"
-          required
+          label="Email (Optional)"
           value={email}
           onChangeText={setEmail}
-          placeholder="you@example.com"
+          placeholder="you@example.com (optional)"
           autoCapitalize="none"
           keyboardType="email-address"
-          errorText={submitted && !isEmailValid ? "Enter a valid email address." : ""}
+          errorText={submitted && !isEmailValid ? "Enter a valid email or leave blank." : ""}
         />
 
         <UnderlineInput

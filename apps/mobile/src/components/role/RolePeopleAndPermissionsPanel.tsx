@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native"
-import { Check, CheckSquare, ChevronRight, Lock, MapPin, MessageCircle, Pencil, Plus, RotateCcw, Scissors, Square, Trash2, X } from "lucide-react-native"
+import { ActivityIndicator, Alert, Image, Pressable, StyleSheet, Text, View } from "react-native"
+import { Check, CheckSquare, ChevronRight, Lock, MapPin, MessageCircle, Minus, Pencil, Plus, RotateCcw, Scissors, Square, Trash2, X } from "lucide-react-native"
 import { ALL_ROLES_LIST, type AppRole, MODULE_LABELS, normalizeMobileRoles, type PermissionFlags, ROLE_LABELS } from "../../config/roles"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { openWhatsAppUrl, promptWhatsAppShare } from "../../utils/whatsapp"
@@ -30,10 +30,90 @@ type StaffOrCustomer = {
   createdAt?: string
 }
 
+type CustomOrderTypeChoice = "STITCHING_ONLY" | "FABRIC_AND_STITCHING" | "FABRIC_ONLY"
+
 type StitchingServiceField = {
   key: string
   label: string
   unit?: string
+  required?: boolean
+  image?: string | null
+}
+
+type MobileOrderItemDraft = {
+  clientId: string
+  serviceKey: string
+  orderType: CustomOrderTypeChoice
+  qtyText: string
+  clothType: string
+  fabricId: string
+  metersText: string
+  metersManuallyEdited: boolean
+  fabricImage: string
+  specialRequirements: Array<{ id?: string; name: string; extraPrice?: number }>
+  notes: string
+}
+
+type MobileItemMeasurementState = {
+  profileName: string
+  notes: string
+  values: Record<string, string>
+}
+
+const makeMobileOrderItem = (service?: StitchingServiceChoice): MobileOrderItemDraft => {
+  const perUnit = service?.fabricMetersPerUnit && service.fabricMetersPerUnit > 0 ? service.fabricMetersPerUnit : 1.5
+  return {
+    clientId: `mord_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    serviceKey: service?.key || "",
+    orderType: "STITCHING_ONLY",
+    qtyText: "1",
+    clothType: "COTTON",
+    fabricId: "",
+    metersText: String(Number(perUnit.toFixed(2))),
+    metersManuallyEdited: false,
+    fabricImage: "",
+    specialRequirements: [],
+    notes: "",
+  }
+}
+
+function parseMobilePositiveInt(raw: string): number | null {
+  const t = raw.trim()
+  if (!/^[1-9]\d*$/.test(t)) return null
+  const n = Number.parseInt(t, 10)
+  return Number.isInteger(n) && n >= 1 ? n : null
+}
+
+function parseMobileNonNegative(raw: string): number | null {
+  const t = raw.trim()
+  if (!t) return 0
+  if (!/^\d+(\.\d+)?$/.test(t)) return null
+  const n = Number(t)
+  return Number.isFinite(n) && n >= 0 ? n : null
+}
+
+function getMobileTodayIso(): string {
+  const d = new Date()
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+function addDaysIso(days: number): string {
+  const d = new Date()
+  d.setDate(d.getDate() + days)
+  const y = d.getFullYear()
+  const m = String(d.getMonth() + 1).padStart(2, "0")
+  const day = String(d.getDate()).padStart(2, "0")
+  return `${y}-${m}-${day}`
+}
+
+type SpecialRequirementChoice = {
+  id: string
+  name: string
+  category?: string | null
+  extraPrice: number
 }
 
 type StitchingServiceChoice = {
@@ -44,6 +124,24 @@ type StitchingServiceChoice = {
   customerPrice: number
   measurementType?: string
   measurementFields?: StitchingServiceField[]
+  image?: string | null
+  fabricStitchingImage?: string | null
+  fabricOnlyImage?: string | null
+  fabricMetersPerUnit?: number
+}
+
+function resolveMobileOrderPreviewUrl(
+  service: StitchingServiceChoice | undefined,
+  orderType: CustomOrderTypeChoice,
+  fabric: { image?: string | null } | undefined,
+): string | null {
+  if (orderType === "FABRIC_ONLY") {
+    return fabric?.image || service?.fabricOnlyImage || service?.image || null
+  }
+  if (orderType === "FABRIC_AND_STITCHING") {
+    return service?.fabricStitchingImage || fabric?.image || service?.image || null
+  }
+  return service?.image || null
 }
 
 type UserDetailPayload = StaffOrCustomer & {
@@ -72,14 +170,6 @@ type MobileAddressDraft = {
   isDefault: boolean
 }
 
-type MobileMeasurementDraft = {
-  draftId: string
-  serviceKey: string
-  name: string
-  notes: string
-  values: Record<string, string>
-}
-
 const makeMobileId = (prefix: string) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
 
 const makeMobileAddrDraft = (isDefault = false): MobileAddressDraft => ({
@@ -93,14 +183,6 @@ const makeMobileAddrDraft = (isDefault = false): MobileAddressDraft => ({
   latitude: null,
   longitude: null,
   isDefault,
-})
-
-const makeMobileMeasDraft = (): MobileMeasurementDraft => ({
-  draftId: makeMobileId("meas"),
-  serviceKey: "",
-  name: "",
-  notes: "",
-  values: {},
 })
 
 const BUSINESS_ROLE_CHOICES: AppRole[] = ["TAILOR", "CUTTER", "MANAGER", "ACCOUNTANT", "CUSTOMER_CARE", "ADMIN"]
@@ -158,27 +240,35 @@ export function RolePeopleAndPermissionsPanel({
   const [fActive, setFActive] = useState(true)
   const [savingForm, setSavingForm] = useState(false)
 
-  // Multi-address & multi-measurement drafts during Add Customer
+  // Multi-address & 4-tab Add Customer workflow state
   const [fAddresses, setFAddresses] = useState<MobileAddressDraft[]>([])
   const [mapDraftId, setMapDraftId] = useState<string | null>(null)
   const [services, setServices] = useState<StitchingServiceChoice[]>([])
   const [fabrics, setFabrics] = useState<Array<{ id: string; name: string; clothType: string; sellRatePerMeter: number; stockMeters: number; image?: string | null }>>([])
   const [craftStaff, setCraftStaff] = useState<Array<{ id: string; name: string; role?: string; roles?: AppRole[]; specializations?: string; isActive?: boolean }>>([])
-  const [fMeasurements, setFMeasurements] = useState<MobileMeasurementDraft[]>([])
-  const [custWizardStep, setCustWizardStep] = useState<1 | 2 | 3>(1)
+  const [loadingCatalog, setLoadingCatalog] = useState(false)
+  const [catalogError, setCatalogError] = useState("")
+  const [custWizardStep, setCustWizardStep] = useState<1 | 2 | 3 | 4>(1)
   const [showCustomerRoles, setShowCustomerRoles] = useState(false)
 
-  // Step 3 Optional Custom Order Booking inside Add Customer
-  const [bookCustomNow, setBookCustomNow] = useState(false)
-  const [optServiceKey, setOptServiceKey] = useState("")
-  const [optQty, setOptQty] = useState("1")
-  const [optFabricMode, setOptFabricMode] = useState<"WITHOUT_FABRIC" | "WITH_OWN_FABRIC" | "WITH_SHOP_FABRIC">("WITHOUT_FABRIC")
-  const [optClothType, setOptClothType] = useState("COTTON")
-  const [optFabricId, setOptFabricId] = useState("")
-  const [optMeters, setOptMeters] = useState("2.5")
-  const [optFabricImage, setOptFabricImage] = useState("")
+  // Tab 2: Dynamic Order Details
+  const [specialReqs, setSpecialReqs] = useState<SpecialRequirementChoice[]>([])
+  const [optItems, setOptItems] = useState<MobileOrderItemDraft[]>([])
+  const [deliveryDate, setDeliveryDate] = useState("")
   const [optCutterId, setOptCutterId] = useState("")
   const [optTailorId, setOptTailorId] = useState("")
+  const [srAddTargetId, setSrAddTargetId] = useState<string | null>(null)
+  const [srQuickName, setSrQuickName] = useState("")
+  const [srQuickPrice, setSrQuickPrice] = useState("0")
+  const [savingQuickSr, setSavingQuickSr] = useState(false)
+
+  // Tab 3: Dynamic Measurements keyed by item clientId
+  const [measByItem, setMeasByItem] = useState<Record<string, MobileItemMeasurementState>>({})
+
+  // Tab 4: Financial Adjustments
+  const [discountText, setDiscountText] = useState("0")
+  const [additionalChargesText, setAdditionalChargesText] = useState("0")
+  const [advancePaymentText, setAdvancePaymentText] = useState("0")
 
   // Permissions matrix
   const [permMatrix, setPermMatrix] = useState<Record<AppRole, Record<string, PermissionFlags>> | null>(null)
@@ -258,35 +348,66 @@ export function RolePeopleAndPermissionsPanel({
     void loadPeopleOrPerms(false)
   }, [loadPeopleOrPerms, section])
 
-  useEffect(() => {
-    if (section !== "users" || services.length > 0) return
-    void (async () => {
-      try {
-        const [srvRes, fabRes, staffRes] = await Promise.all([
-          ctx.authFetch("/api/stitching-services"),
-          ctx.authFetch("/api/cloth-options"),
-          ctx.authFetch("/api/admin/tailors?craftRole=ALL"),
-        ])
-        if (srvRes.ok) {
-          const list = (await srvRes.json()) as StitchingServiceChoice[]
-          if (Array.isArray(list)) {
-            setServices(list)
-            if (list[0]?.key) setOptServiceKey((prev) => prev || list[0].key)
-          }
-        }
-        if (fabRes.ok) {
-          const fList = await fabRes.json()
-          if (Array.isArray(fList)) setFabrics(fList)
-        }
-        if (staffRes.ok) {
-          const sList = await staffRes.json()
-          if (Array.isArray(sList)) setCraftStaff(sList)
-        }
-      } catch {
-        // ignore service prefetch failure
+  const loadCustomerCatalog = useCallback(async () => {
+    setLoadingCatalog(true)
+    setCatalogError("")
+    try {
+      const [srvRes, fabRes, staffRes, srRes] = await Promise.all([
+        ctx.authFetch("/api/stitching-services"),
+        ctx.authFetch("/api/cloth-options"),
+        ctx.authFetch("/api/admin/tailors?craftRole=ALL"),
+        ctx.authFetch("/api/special-requirements"),
+      ])
+      if (!srvRes.ok) {
+        throw new Error("Could not load tailoring services.")
       }
-    })()
-  }, [ctx, section, services.length])
+      const [list, fList, sList, srList] = await Promise.all([
+        srvRes.json(),
+        fabRes.ok ? fabRes.json() : [],
+        staffRes.ok ? staffRes.json() : [],
+        srRes.ok ? srRes.json() : [],
+      ])
+      if (Array.isArray(list)) setServices(list as StitchingServiceChoice[])
+      if (Array.isArray(fList)) setFabrics(fList)
+      if (Array.isArray(sList)) setCraftStaff(sList)
+      if (Array.isArray(srList)) setSpecialReqs(srList as SpecialRequirementChoice[])
+    } catch (err) {
+      setCatalogError(err instanceof Error ? err.message : "Failed to load catalog.")
+    } finally {
+      setLoadingCatalog(false)
+    }
+  }, [ctx])
+
+  useEffect(() => {
+    if (section !== "users" || services.length > 0 || loadingCatalog) return
+    void loadCustomerCatalog()
+  }, [section, services.length, loadingCatalog, loadCustomerCatalog])
+
+  useEffect(() => {
+    setMeasByItem((prev) => {
+      const next: Record<string, MobileItemMeasurementState> = {}
+      let changed = false
+      for (const it of optItems) {
+        const svc = services.find((s) => s.key === it.serviceKey)
+        const needsMeas =
+          it.orderType !== "FABRIC_ONLY" &&
+          Boolean(svc?.measurementFields && svc.measurementFields.length > 0)
+        if (!needsMeas || !svc) continue
+        if (prev[it.clientId]) {
+          next[it.clientId] = prev[it.clientId]
+        } else {
+          next[it.clientId] = {
+            profileName: `${svc.name} Fit`,
+            notes: "",
+            values: {},
+          }
+          changed = true
+        }
+      }
+      if (!changed && Object.keys(next).length === Object.keys(prev).length) return prev
+      return next
+    })
+  }, [optItems, services])
 
   const openCreatePage = useCallback(() => {
     if (!canAddPerson) return
@@ -299,21 +420,21 @@ export function RolePeopleAndPermissionsPanel({
     setFActive(true)
     setFAddresses([])
     setMapDraftId(null)
-    setFMeasurements([])
     setCustWizardStep(1)
     setShowCustomerRoles(false)
-    setBookCustomNow(false)
-    setOptServiceKey(services[0]?.key || "")
-    setOptQty("1")
-    setOptFabricMode("WITHOUT_FABRIC")
-    setOptClothType("COTTON")
-    setOptFabricId("")
-    setOptMeters("2.5")
-    setOptFabricImage("")
+    setOptItems([])
+    setDeliveryDate("")
+    setMeasByItem({})
+    setDiscountText("0")
+    setAdditionalChargesText("0")
+    setAdvancePaymentText("0")
     setOptCutterId("")
     setOptTailorId("")
+    setSrAddTargetId(null)
+    setSrQuickName("")
+    setSrQuickPrice("0")
     setSubView("form")
-  }, [canAddPerson, section, services])
+  }, [canAddPerson, section])
 
   useEffect(() => {
     if (section === "users" && ctx.pendingAction === "add_customer" && canAddCustomer) {
@@ -370,43 +491,215 @@ export function RolePeopleAndPermissionsPanel({
     })
   }
 
-  const handleSaveForm = async (afterCreateBookOrder = false) => {
-    if (fRoles.length === 0) {
-      Alert.alert("Required", "Select at least one role.")
+  const itemsNeedingMeasMobile = useMemo(
+    () =>
+      optItems.filter((item) => {
+        if (item.orderType === "FABRIC_ONLY") return false
+        const svc = services.find((s) => s.key === item.serviceKey)
+        return Boolean(svc?.measurementFields && svc.measurementFields.length > 0)
+      }),
+    [optItems, services],
+  )
+
+  const mobileBreakdowns = useMemo(
+    () =>
+      optItems.map((item) => {
+        const svc = services.find((s) => s.key === item.serviceKey)
+        const fab = fabrics.find((f) => f.id === item.fabricId)
+        const qty = parseMobilePositiveInt(item.qtyText) ?? 1
+        const meters =
+          Number.isFinite(Number(item.metersText)) && Number(item.metersText) > 0 ? Number(item.metersText) : 0
+        const includeStitching = item.orderType !== "FABRIC_ONLY"
+        const includeFabric = item.orderType !== "STITCHING_ONLY"
+        const stitchUnit = includeStitching ? svc?.customerPrice || 0 : 0
+        const srUnit = includeStitching
+          ? item.specialRequirements.reduce((s, r) => s + (r.extraPrice || 0), 0)
+          : 0
+        const stitchTotal = Math.round(stitchUnit * qty * 100) / 100
+        const srTotal = Math.round(srUnit * qty * 100) / 100
+        const fabricTotal = includeFabric && fab ? Math.round(fab.sellRatePerMeter * meters * 100) / 100 : 0
+        const itemTotal = Math.round((stitchTotal + srTotal + fabricTotal) * 100) / 100
+        return {
+          item,
+          service: svc,
+          fabric: fab,
+          qty,
+          meters,
+          previewUrl: resolveMobileOrderPreviewUrl(svc, item.orderType, fab),
+          stitchUnit,
+          stitchTotal,
+          srTotal,
+          fabricTotal,
+          itemTotal,
+        }
+      }),
+    [optItems, services, fabrics],
+  )
+
+  const mobileFinancials = useMemo(() => {
+    const subtotal = Math.round(mobileBreakdowns.reduce((s, b) => s + b.itemTotal, 0) * 100) / 100
+    const discountParsed = parseMobileNonNegative(discountText)
+    const addParsed = parseMobileNonNegative(additionalChargesText)
+    const advParsed = parseMobileNonNegative(advancePaymentText)
+    const discount = discountParsed ?? 0
+    const additionalCharges = addParsed ?? 0
+    const grandTotal = Math.max(0, Math.round((subtotal + additionalCharges - discount) * 100) / 100)
+    const advance = advParsed ?? 0
+    const remainingBalance = Math.max(0, Math.round((grandTotal - advance) * 100) / 100)
+    return {
+      subtotal,
+      discount,
+      additionalCharges,
+      grandTotal,
+      advance,
+      remainingBalance,
+      discountInvalid: discountParsed === null || discount > subtotal + additionalCharges,
+      additionalInvalid: addParsed === null,
+      advanceInvalid: advParsed === null || advance > grandTotal,
+    }
+  }, [mobileBreakdowns, discountText, additionalChargesText, advancePaymentText])
+
+  const getMobileTab1Err = () => {
+    if (fRoles.length === 0) return "Select at least one role."
+    if (!fName.trim() || !fPhone.trim()) return "Full name and 10-digit mobile number are required."
+    for (let i = 0; i < fAddresses.length; i += 1) {
+      const a = fAddresses[i]
+      if (!a.street.trim() || !a.city.trim() || !a.state.trim() || !/^\d{6}$/.test(a.postalCode.trim())) {
+        return `Complete street, city, state, and 6-digit PIN for Address #${i + 1}.`
+      }
+    }
+    return ""
+  }
+
+  const getMobileTab2Err = () => {
+    if (optItems.length === 0) return "Select at least one tailoring service."
+    for (let i = 0; i < optItems.length; i += 1) {
+      const it = optItems[i]
+      const svc = services.find((s) => s.key === it.serviceKey)
+      const label = svc?.name || `Item #${i + 1}`
+      if (parseMobilePositiveInt(it.qtyText) === null) {
+        return `Enter a valid positive whole number quantity (min 1) for ${label}.`
+      }
+      if (it.orderType === "FABRIC_AND_STITCHING" || it.orderType === "FABRIC_ONLY") {
+        const fab = fabrics.find((f) => f.id === it.fabricId)
+        if (!fab) return `Select a shop fabric for ${label}.`
+        const m = Number(it.metersText)
+        if (!Number.isFinite(m) || m <= 0) return `Enter valid fabric meters for ${label}.`
+        if (m > fab.stockMeters) return `Requested ${m.toFixed(2)}m exceeds stock (${fab.stockMeters.toFixed(2)}m) for ${fab.name}.`
+      }
+    }
+    if (!deliveryDate.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate.trim())) {
+      return "Enter expected delivery date (YYYY-MM-DD)."
+    }
+    if (deliveryDate.trim() < getMobileTodayIso()) {
+      return "Delivery date cannot be in the past."
+    }
+    return ""
+  }
+
+  const getMobileTab3Err = () => {
+    for (const item of itemsNeedingMeasMobile) {
+      const svc = services.find((s) => s.key === item.serviceKey)
+      const st = measByItem[item.clientId]
+      const label = svc?.name || "Service"
+      if (!st?.profileName?.trim()) return `Enter measurement profile name for ${label}.`
+      for (const f of svc?.measurementFields || []) {
+        const raw = st.values[f.key]?.trim() || ""
+        if (f.required && !raw) return `Measurement "${f.label}" is required for ${label}.`
+        if (raw) {
+          const n = Number(raw)
+          if (!Number.isFinite(n) || n <= 0) return `Enter a valid positive number for "${f.label}" in ${label}.`
+        }
+      }
+    }
+    return ""
+  }
+
+  const getMobileTab4Err = () => {
+    if (mobileFinancials.additionalInvalid) return "Additional charges must be zero or positive."
+    if (mobileFinancials.discountInvalid) return "Discount cannot exceed Subtotal + Additional Charges."
+    if (mobileFinancials.advanceInvalid) return "Advance payment cannot exceed Grand Total."
+    return ""
+  }
+
+  const navigateMobileCustStep = (target: 1 | 2 | 3 | 4) => {
+    if (target <= custWizardStep) {
+      setCustWizardStep(target)
       return
     }
-    if (!editingId && (!fName.trim() || !fEmail.trim())) {
-      Alert.alert("Required", "Name and email are required.")
-      return
+    if (target >= 2) {
+      const e1 = getMobileTab1Err()
+      if (e1) {
+        Alert.alert("Customer Information", e1)
+        setCustWizardStep(1)
+        return
+      }
     }
-    if (!editingId && section === "users" && !fPhone.trim()) {
-      Alert.alert("Required", "Valid 10-digit Indian mobile number is required for customers.")
-      return
+    if (target >= 3) {
+      const e2 = getMobileTab2Err()
+      if (e2) {
+        Alert.alert("Order Details", e2)
+        setCustWizardStep(2)
+        return
+      }
     }
-    if (section === "roles" && !fRoles.some((r) => BUSINESS_ROLE_CHOICES.includes(r))) {
-      Alert.alert("Required", "Select at least one business role.")
-      return
+    if (target >= 4) {
+      const e3 = getMobileTab3Err()
+      if (e3) {
+        Alert.alert("Measurements", e3)
+        setCustWizardStep(3)
+        return
+      }
     }
+    setCustWizardStep(target)
+  }
+
+  const handleSaveForm = async (saveCustomerOnly = false) => {
+    if (!editingId && section === "users") {
+      const e1 = getMobileTab1Err()
+      if (e1) {
+        Alert.alert("Customer Information", e1)
+        setCustWizardStep(1)
+        return
+      }
+      if (!saveCustomerOnly) {
+        const e2 = getMobileTab2Err()
+        if (e2) {
+          Alert.alert("Order Details", e2)
+          setCustWizardStep(2)
+          return
+        }
+        const e3 = getMobileTab3Err()
+        if (e3) {
+          Alert.alert("Measurements", e3)
+          setCustWizardStep(3)
+          return
+        }
+        const e4 = getMobileTab4Err()
+        if (e4) {
+          Alert.alert("Calculation & Summary", e4)
+          setCustWizardStep(4)
+          return
+        }
+      }
+    } else {
+      if (fRoles.length === 0) {
+        Alert.alert("Required", "Select at least one role.")
+        return
+      }
+      if (!editingId && section !== "users" && (!fName.trim() || (!fEmail.trim() && !fPhone.trim()))) {
+        Alert.alert("Required", "Name and mobile number (or email) are required.")
+        return
+      }
+      if (section === "roles" && !fRoles.some((r) => BUSINESS_ROLE_CHOICES.includes(r))) {
+        Alert.alert("Required", "Select at least one business role.")
+        return
+      }
+    }
+
     setSavingForm(true)
     try {
       if (!editingId && section === "users") {
-        for (let i = 0; i < fAddresses.length; i += 1) {
-          const a = fAddresses[i]
-          if (!a.street.trim() || !a.city.trim() || !a.state.trim() || !/^\d{6}$/.test(a.postalCode.trim())) {
-            setSavingForm(false)
-            Alert.alert("Address Incomplete", `Complete street, city, state, and 6-digit PIN for Address #${i + 1}.`)
-            return
-          }
-        }
-        for (let i = 0; i < fMeasurements.length; i += 1) {
-          const m = fMeasurements[i]
-          if (!m.name.trim()) {
-            setSavingForm(false)
-            Alert.alert("Measurement Incomplete", `Enter profile name for Measurement #${i + 1}.`)
-            return
-          }
-        }
-
         const addressesPayload = fAddresses.map((a) => ({
           label: a.label.trim() || undefined,
           street: a.street.trim(),
@@ -419,75 +712,45 @@ export function RolePeopleAndPermissionsPanel({
           isDefault: a.isDefault,
         }))
 
-        const measurementsPayload = fMeasurements.map((m) => {
-          const selectedSvc = services.find((s) => s.key === m.serviceKey)
-          const measurementData = Object.entries(m.values).reduce<Record<string, number | string | null>>(
-            (acc, [k, v]) => {
-              if (!v?.trim()) return acc
-              const num = Number(v)
-              acc[k] = Number.isFinite(num) ? num : v.trim()
-              return acc
-            },
-            {},
-          )
-          return {
-            name: m.name.trim(),
-            notes: m.notes.trim() || undefined,
-            serviceKey: m.serviceKey || undefined,
-            measurementType: selectedSvc?.measurementType || undefined,
-            measurementData,
-          }
-        })
-
-        if (bookCustomNow) {
-          if (!optServiceKey) {
-            setSavingForm(false)
-            Alert.alert("Service Required", "Select a stitching service for custom order.")
-            return
-          }
-          if (optFabricMode === "WITH_OWN_FABRIC" && !optFabricImage.trim()) {
-            setSavingForm(false)
-            Alert.alert("Fabric Photo Required", "Upload a cloth photo for Customer Own Cloth.")
-            return
-          }
-          if (optFabricMode === "WITH_SHOP_FABRIC") {
-            const fab = fabrics.find((f) => f.id === optFabricId)
-            if (!fab) {
-              setSavingForm(false)
-              Alert.alert("Fabric Required", "Select an atelier fabric.")
-              return
-            }
-            if (!fab.image && !optFabricImage.trim()) {
-              setSavingForm(false)
-              Alert.alert("Bundle Photo Required", "Upload a photo for the selected fabric.")
-              return
-            }
-          }
-        }
+        const measurementsPayload = saveCustomerOnly
+          ? []
+          : itemsNeedingMeasMobile.map((it) => {
+              const svc = services.find((s) => s.key === it.serviceKey)
+              const st = measByItem[it.clientId]
+              const measurementData = Object.entries(st?.values || {}).reduce<Record<string, number | string | null>>(
+                (acc, [k, v]) => {
+                  if (!v?.trim()) return acc
+                  const num = Number(v)
+                  acc[k] = Number.isFinite(num) ? num : v.trim()
+                  return acc
+                },
+                {},
+              )
+              return {
+                _itemClientId: it.clientId,
+                name: (st?.profileName || `${svc?.name || "Garment"} Fit`).trim(),
+                notes: st?.notes?.trim() || undefined,
+                serviceKey: it.serviceKey,
+                measurementType: svc?.measurementType || undefined,
+                measurementData,
+              }
+            })
 
         const primaryRole: AppRole = fRoles.includes("CUSTOMER") ? "CUSTOMER" : fRoles[0]
-        const finalMeasurementsPayload = [...measurementsPayload]
-        if (bookCustomNow && finalMeasurementsPayload.length === 0) {
-          const ordSvc = services.find((s) => s.key === optServiceKey)
-          finalMeasurementsPayload.push({
-            name: `${ordSvc?.name || "Garment"} Standard Fit`,
-            notes: undefined,
-            serviceKey: optServiceKey,
-            measurementType: ordSvc?.measurementType || undefined,
-            measurementData: { chest: 40, waist: 33, shoulder: 17.5, garmentLength: 29 },
-          })
-        }
         const res = await ctx.authFetch("/api/admin/users", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             name: fName.trim(),
-            email: fEmail.trim(),
+            ...(fEmail.trim() ? { email: fEmail.trim() } : {}),
             phone: fPhone.trim(),
             role: primaryRole,
             roles: fRoles,
             addresses: addressesPayload.length > 0 ? addressesPayload : undefined,
-            measurements: finalMeasurementsPayload.length > 0 ? finalMeasurementsPayload : undefined,
+            measurements:
+              measurementsPayload.length > 0
+                ? measurementsPayload.map(({ _itemClientId: _u, ...rest }) => rest)
+                : undefined,
           }),
         })
         const json = (await res.json().catch(() => ({}))) as {
@@ -496,6 +759,7 @@ export function RolePeopleAndPermissionsPanel({
           email?: string
           phone?: string | null
           createdMeasurementId?: string | null
+          createdMeasurementIds?: string[]
           defaultPassword?: string
           whatsappUrl?: string
           whatsappMobileUrl?: string
@@ -508,10 +772,6 @@ export function RolePeopleAndPermissionsPanel({
           Alert.alert("Create Failed", msg)
           return
         }
-        setEditingId(null)
-        setSelected(null)
-        setSubView("list")
-        await loadPeopleOrPerms(true)
         const customerOrderTarget = {
           id: json.id,
           name: json.name || fName.trim(),
@@ -519,17 +779,27 @@ export function RolePeopleAndPermissionsPanel({
           phone: json.phone || fPhone.trim(),
           measurementId: json.createdMeasurementId || undefined,
         }
-        if (bookCustomNow && json.createdMeasurementId) {
-          const chosenFab = fabrics.find((f) => f.id === optFabricId)
-          const parsedQty = Math.max(1, Math.min(50, Number.parseInt(optQty || "1", 10) || 1))
+
+        if (!saveCustomerOnly) {
+          const createdIds = json.createdMeasurementIds || []
+          const itemToMeas = new Map<string, string>()
+          measurementsPayload.forEach((m, idx) => {
+            if (createdIds[idx]) itemToMeas.set(m._itemClientId, createdIds[idx])
+          })
+          const hasTailoring = optItems.some((it) => it.orderType !== "FABRIC_ONLY")
           const addr0 = addressesPayload.find((a) => a.isDefault) || addressesPayload[0]
+
           const ordRes = await ctx.authFetch("/api/admin/custom-orders", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               customerId: json.id,
-              cutterId: optCutterId || undefined,
-              tailorId: optTailorId || undefined,
+              cutterId: hasTailoring && optCutterId ? optCutterId : undefined,
+              tailorId: hasTailoring && optTailorId ? optTailorId : undefined,
+              deliveryDate: deliveryDate.trim(),
+              discount: mobileFinancials.discount,
+              additionalCharges: mobileFinancials.additionalCharges,
+              advanceAmount: mobileFinancials.advance,
               contactName: fName.trim(),
               contactPhone: fPhone.trim(),
               ...(addr0
@@ -543,66 +813,75 @@ export function RolePeopleAndPermissionsPanel({
                     addressLongitude: addr0.longitude,
                   }
                 : {}),
-              items: [
-                {
-                  serviceKey: optServiceKey,
-                  measurementId: json.createdMeasurementId,
+              items: optItems.map((it) => {
+                const svc = services.find((s) => s.key === it.serviceKey)
+                const chosenFab = fabrics.find((f) => f.id === it.fabricId)
+                const parsedQty = parseMobilePositiveInt(it.qtyText) ?? 1
+                const isFab = it.orderType === "FABRIC_AND_STITCHING" || it.orderType === "FABRIC_ONLY"
+                return {
+                  serviceKey: it.serviceKey,
+                  orderType: it.orderType,
+                  measurementId: it.orderType === "FABRIC_ONLY" ? null : itemToMeas.get(it.clientId) || null,
                   quantity: parsedQty,
-                  fabricMode: optFabricMode,
-                  clothType: optFabricMode === "WITH_SHOP_FABRIC" ? chosenFab?.clothType : optClothType,
-                  fabricOptionId: optFabricMode === "WITH_SHOP_FABRIC" ? optFabricId : undefined,
-                  fabricMeters: optFabricMode === "WITH_SHOP_FABRIC" ? Number(optMeters) || 2.5 : undefined,
+                  fabricMode:
+                    it.orderType === "STITCHING_ONLY"
+                      ? it.fabricImage
+                        ? "WITH_OWN_FABRIC"
+                        : "WITHOUT_FABRIC"
+                      : "WITH_SHOP_FABRIC",
+                  clothType: isFab ? chosenFab?.clothType : it.clothType,
+                  fabricOptionId: isFab ? it.fabricId : undefined,
+                  fabricMeters: isFab ? Number(it.metersText) || 0 : undefined,
+                  fabricConsumptionMode: isFab ? "TOTAL" : undefined,
                   fabricImage:
-                    optFabricMode === "WITH_OWN_FABRIC"
-                      ? optFabricImage
-                      : optFabricMode === "WITH_SHOP_FABRIC"
-                        ? optFabricImage || chosenFab?.image || null
-                        : null,
-                },
-              ],
+                    it.fabricImage ||
+                    resolveMobileOrderPreviewUrl(svc, it.orderType, chosenFab),
+                  specialRequirements:
+                    it.orderType !== "FABRIC_ONLY" && it.specialRequirements.length > 0
+                      ? it.specialRequirements
+                      : undefined,
+                  notes: it.notes.trim() || undefined,
+                }
+              }),
             }),
           })
           if (!ordRes.ok) {
             const ordErr = (await ordRes.json().catch(() => ({}))) as { error?: string }
             ctx.showToast?.(ordErr.error || "Customer saved, but order failed.", "error")
-          } else {
-            ctx.showToast?.(`Customer ${customerOrderTarget.name} + Custom Order booked!`, "success")
-            promptWhatsAppShare({
-              title: "Customer & Custom Order Ready",
-              message: `${customerOrderTarget.name} created and Custom Order booked!${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\nShare login details on WhatsApp?`,
-              whatsappMobileUrl: json.whatsappMobileUrl,
-              whatsappUrl: json.whatsappUrl,
-              primaryLabel: "Send on WhatsApp",
-              secondaryLabel: "Done",
-              onError: (msg) => ctx.showToast?.(msg, "error"),
-            })
+            Alert.alert("Order Error", ordErr.error || "Customer saved, but order creation failed.")
             return
           }
-        }
-        if (afterCreateBookOrder && ctx.onBookOrderForCustomer) {
-          ctx.showToast?.("Customer created! Send login on WhatsApp or continue booking.", "success")
+          setEditingId(null)
+          setSelected(null)
+          setSubView("list")
+          await loadPeopleOrPerms(true)
+          ctx.showToast?.(`Customer ${customerOrderTarget.name} & ${optItems.length} order item(s) saved!`, "success")
           promptWhatsAppShare({
-            title: "Customer Created",
-            message: `${customerOrderTarget.name} is ready.${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\nSend login credentials on WhatsApp before booking?`,
-            whatsappMobileUrl: json.whatsappMobileUrl,
-            whatsappUrl: json.whatsappUrl,
-            primaryLabel: "Send WhatsApp & Book",
-            secondaryLabel: "Book Order Now",
-            onAfter: () => ctx.onBookOrderForCustomer?.(customerOrderTarget),
-            onError: (msg) => ctx.showToast?.(msg, "error"),
-          })
-        } else {
-          ctx.showToast?.(`Customer ${customerOrderTarget.name} created.`, "success")
-          promptWhatsAppShare({
-            title: "Customer Created — Share on WhatsApp",
-            message: `Name: ${customerOrderTarget.name}\nEmail: ${customerOrderTarget.email}${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\n\nSend login details via WhatsApp?`,
+            title: "Customer & Order Ready",
+            message: `${customerOrderTarget.name} created and order booked!${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\nShare login details on WhatsApp?`,
             whatsappMobileUrl: json.whatsappMobileUrl,
             whatsappUrl: json.whatsappUrl,
             primaryLabel: "Send on WhatsApp",
             secondaryLabel: "Done",
             onError: (msg) => ctx.showToast?.(msg, "error"),
           })
+          return
         }
+
+        setEditingId(null)
+        setSelected(null)
+        setSubView("list")
+        await loadPeopleOrPerms(true)
+        ctx.showToast?.(`Customer ${customerOrderTarget.name} created.`, "success")
+        promptWhatsAppShare({
+          title: "Customer Created — Share on WhatsApp",
+          message: `Name: ${customerOrderTarget.name}${json.email ? `\nEmail: ${json.email}` : ""}${json.defaultPassword ? `\nDefault Password: ${json.defaultPassword}` : ""}\n\nSend login details via WhatsApp?`,
+          whatsappMobileUrl: json.whatsappMobileUrl,
+          whatsappUrl: json.whatsappUrl,
+          primaryLabel: "Send on WhatsApp",
+          secondaryLabel: "Done",
+          onError: (msg) => ctx.showToast?.(msg, "error"),
+        })
         return
       }
 
@@ -965,8 +1244,9 @@ export function RolePeopleAndPermissionsPanel({
               <AnimatedPressable
                 disabled={savingPerms}
                 onPress={() => void savePermissions(false)}
-                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, marginTop: 6 }]}
+                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, marginTop: 6, opacity: savingPerms ? 0.7 : 1 }]}
               >
+                {savingPerms ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
                 <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
                   {savingPerms ? "Saving Matrix..." : `Save ${activePermRole} Permissions`}
                 </Text>
@@ -1016,40 +1296,51 @@ export function RolePeopleAndPermissionsPanel({
           }}
         />
         <RoleSubPageHeader
-          title={editingId ? "Edit User Account & Roles" : isCustomerCreate ? "Add Customer" : "New Business Staff / Tailor"}
-          subtitle={section === "roles" ? "Business Users & Tailors" : isCustomerCreate ? `Step ${custWizardStep} of 3` : "Customers"}
+          title={editingId ? "Edit User Account & Roles" : isCustomerCreate ? "Add Customer & Order" : "New Business Staff / Tailor"}
+          subtitle={
+            section === "roles"
+              ? "Business Users & Tailors"
+              : isCustomerCreate
+                ? `Step ${custWizardStep} of 4 — ${
+                    custWizardStep === 1
+                      ? "Customer Information"
+                      : custWizardStep === 2
+                        ? "Order Details"
+                        : custWizardStep === 3
+                          ? "Measurements"
+                          : "Calculation & Summary"
+                  }`
+                : "Customers"
+          }
           onBack={() => setSubView(selected && editingId ? "detail" : "list")}
         />
 
         {isCustomerCreate ? (
-          <View style={{ flexDirection: "row", gap: 6 }}>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             {[
-              { step: 1 as const, label: "1. Info *" },
-              { step: 2 as const, label: "2. Fit (Opt)" },
-              { step: 3 as const, label: "3. Order (Opt)" },
+              { step: 1 as const, label: "1. Info" },
+              { step: 2 as const, label: "2. Order" },
+              { step: 3 as const, label: "3. Measure" },
+              { step: 4 as const, label: "4. Summary" },
             ].map((s) => {
               const active = custWizardStep === s.step
+              const done = custWizardStep > s.step
               return (
                 <Pressable
                   key={s.step}
-                  onPress={() => {
-                    if (s.step > 1 && (!fName.trim() || !fEmail.trim() || !fPhone.trim())) {
-                      Alert.alert("Required", "Enter Name, Email and Phone first.")
-                      return
-                    }
-                    setCustWizardStep(s.step)
-                  }}
+                  onPress={() => navigateMobileCustStep(s.step)}
                   style={[
                     styles.chip,
                     {
                       flex: 1,
+                      minWidth: "22%",
                       alignItems: "center",
-                      backgroundColor: active ? tokens.primary : tokens.card,
-                      borderColor: active ? tokens.primary : tokens.border,
+                      backgroundColor: active ? tokens.primary : done ? tokens.secondary : tokens.card,
+                      borderColor: active ? tokens.primary : done ? tokens.accent : tokens.border,
                     },
                   ]}
                 >
-                  <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                  <Text style={{ fontSize: 10, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
                     {s.label}
                   </Text>
                 </Pressable>
@@ -1062,7 +1353,7 @@ export function RolePeopleAndPermissionsPanel({
           {(!editingId && (!isCustomerCreate || custWizardStep === 1)) || isBusinessEdit ? (
             <>
               <UnderlineInput label="Full Name *" value={fName} onChangeText={setFName} placeholder={isCustomerCreate ? "Customer Full Name" : "Master Tailor Name"} />
-              <UnderlineInput label="Email *" value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder={isCustomerCreate ? "customer@example.com" : "staff@tailorhub.com"} />
+              <UnderlineInput label={isCustomerCreate ? "Email (Optional)" : "Email (Optional if phone set)"} value={fEmail} onChangeText={setFEmail} autoCapitalize="none" keyboardType="email-address" placeholder={isCustomerCreate ? "customer@example.com (optional)" : "staff@tailorhub.com"} />
               <UnderlineInput
                 label={isCustomerCreate ? "Phone *" : "Phone"}
                 value={fPhone}
@@ -1304,269 +1595,485 @@ export function RolePeopleAndPermissionsPanel({
             </>
           ) : null}
 
+          {/* TAB 2 — ORDER DETAILS (NO CUSTOMER PII DISPLAYED) */}
           {isCustomerCreate && custWizardStep === 2 ? (
-              <View style={{ gap: 10 }}>
-                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
-                      VERIFIED MEASUREMENTS ({fMeasurements.length})
-                    </Text>
-                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                      Attach one or more garment fits (Shirt, Pant, Kurta...)
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setFMeasurements((prev) => [...prev, makeMobileMeasDraft()])}
-                    style={[styles.chip, { backgroundColor: tokens.secondary, borderColor: tokens.border, flexDirection: "row", alignItems: "center", gap: 4 }]}
-                  >
-                    <Plus size={12} color={tokens.foreground} />
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.foreground }}>
-                      {fMeasurements.length === 0 ? "Add Fit" : "Add Another"}
-                    </Text>
-                  </Pressable>
-                </View>
-
-                {fMeasurements.map((mDraft, mIdx) => {
-                  const selectedMeasSvc = services.find((s) => s.key === mDraft.serviceKey)
-                  const measFields = selectedMeasSvc?.measurementFields || []
-                  return (
-                    <View
-                      key={mDraft.draftId}
-                      style={{
-                        borderWidth: 1,
-                        borderColor: tokens.border,
-                        backgroundColor: tokens.background,
-                        borderRadius: tokens.radius,
-                        padding: 10,
-                        gap: 8,
-                      }}
-                    >
-                      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
-                        <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
-                          MEASUREMENT #{mIdx + 1}
-                        </Text>
-                        <Pressable
-                          onPress={() => setFMeasurements((prev) => prev.filter((m) => m.draftId !== mDraft.draftId))}
-                        >
-                          <Trash2 size={14} color={tokens.destructive} />
-                        </Pressable>
-                      </View>
-
-                      <MobileSearchableSelect
-                        label="Stitching Service"
-                        value={mDraft.serviceKey}
-                        options={servicePickerOptions}
-                        placeholder="Select stitching option"
-                        modalTitle="Select Stitching Service"
-                        searchPlaceholder="Search shirt, kurta, blazer..."
-                        onValueChange={(svcKey) => {
-                          const svc = services.find((s) => s.key === svcKey)
-                          setFMeasurements((prev) =>
-                            prev.map((m) =>
-                              m.draftId === mDraft.draftId
-                                ? {
-                                    ...m,
-                                    serviceKey: svcKey,
-                                    values: {},
-                                    name: m.name.trim() ? m.name : `${svc?.name || "Custom"} - Verified`,
-                                  }
-                                : m,
-                            ),
-                          )
-                        }}
-                      />
-
-                      <UnderlineInput
-                        label="Measurement Profile Name *"
-                        value={mDraft.name}
-                        onChangeText={(txt) =>
-                          setFMeasurements((prev) =>
-                            prev.map((m) => (m.draftId === mDraft.draftId ? { ...m, name: txt } : m)),
-                          )
-                        }
-                        placeholder="e.g. Formal Shirt Fit"
-                      />
-
-                      {measFields.map((field) => (
-                        <UnderlineInput
-                          key={field.key}
-                          label={`${field.label}${field.unit ? ` (${field.unit})` : ""}`}
-                          value={mDraft.values[field.key] || ""}
-                          onChangeText={(val) =>
-                            setFMeasurements((prev) =>
-                              prev.map((m) =>
-                                m.draftId === mDraft.draftId
-                                  ? { ...m, values: { ...m.values, [field.key]: val } }
-                                  : m,
-                              ),
-                            )
-                          }
-                          keyboardType="decimal-pad"
-                          placeholder={`Enter ${field.label}`}
-                        />
-                      ))}
-
-                      <UnderlineInput
-                        label="Measurement Notes"
-                        value={mDraft.notes}
-                        onChangeText={(txt) =>
-                          setFMeasurements((prev) =>
-                            prev.map((m) => (m.draftId === mDraft.draftId ? { ...m, notes: txt } : m)),
-                          )
-                        }
-                        placeholder="Optional fit notes"
-                      />
-                    </View>
-                  )
-                })}
-              </View>
-          ) : null}
-
-          {isCustomerCreate && custWizardStep === 3 ? (
             <View style={{ gap: 12 }}>
-              <DetailField label="Customer" value={`${fName} • ${fPhone}`} />
-              <DetailField label="Email" value={fEmail} />
-              <DetailField
-                label="Addresses / Verified Fits"
-                value={`${fAddresses.length} address(es) • ${fMeasurements.length} measurement(s)`}
-              />
-
-              <View
-                style={{
-                  borderWidth: 1,
-                  borderColor: bookCustomNow ? tokens.accent : tokens.border,
-                  borderRadius: tokens.radius,
-                  backgroundColor: tokens.background,
-                  padding: 10,
-                  gap: 10,
-                }}
-              >
-                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                      Book Custom Order Now (Optional)
-                    </Text>
-                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                      Optional: turn on to book an order directly in this step.
-                    </Text>
-                  </View>
-                  <Pressable
-                    onPress={() => setBookCustomNow((p) => !p)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: bookCustomNow ? tokens.primary : tokens.card,
-                        borderColor: bookCustomNow ? tokens.primary : tokens.border,
-                      },
-                    ]}
-                  >
-                    <Text style={{ fontSize: 11, fontWeight: "700", color: bookCustomNow ? tokens.primaryForeground : tokens.foreground }}>
-                      {bookCustomNow ? "Included" : "Add Order"}
-                    </Text>
-                  </Pressable>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                    SELECT TAILORING SERVICES
+                  </Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    Dynamic catalog from backend — select multiple services
+                  </Text>
                 </View>
+                {catalogError ? (
+                  <Pressable
+                    onPress={() => void loadCustomerCatalog()}
+                    style={[styles.chip, { borderColor: tokens.accent, backgroundColor: tokens.secondary }]}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Retry</Text>
+                  </Pressable>
+                ) : null}
+              </View>
 
-                {bookCustomNow ? (
-                  <View style={{ gap: 10 }}>
-                    <MobileSearchableSelect
-                      label="Stitching Service"
-                      required
-                      value={optServiceKey}
-                      options={servicePickerOptions}
-                      placeholder="Select garment service"
-                      modalTitle="Select Garment"
-                      onValueChange={setOptServiceKey}
-                    />
-                    <UnderlineInput
-                      label="Quantity *"
-                      value={optQty}
-                      onChangeText={(txt) => setOptQty(txt.replace(/\D/g, "") || "1")}
-                      keyboardType="number-pad"
-                      placeholder="1"
-                    />
-                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                      {[
-                        { key: "WITHOUT_FABRIC" as const, label: "Stitch Only" },
-                        { key: "WITH_OWN_FABRIC" as const, label: "Own Cloth *" },
-                        { key: "WITH_SHOP_FABRIC" as const, label: "Atelier Fabric" },
-                      ].map((fm) => (
+              {loadingCatalog ? (
+                <ActivityIndicator color={tokens.accent} style={{ marginVertical: 14 }} />
+              ) : catalogError ? (
+                <Text style={{ fontSize: 12, color: tokens.destructive }}>{catalogError}</Text>
+              ) : services.length === 0 ? (
+                <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
+                  No active tailoring services found.
+                </Text>
+              ) : (
+                <View style={{ gap: 8 }}>
+                  {services.map((svc) => {
+                    const count = optItems.filter((it) => it.serviceKey === svc.key).length
+                    const picked = count > 0
+                    return (
+                      <View
+                        key={svc.id}
+                        style={{
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 10,
+                          borderWidth: 1,
+                          borderColor: picked ? tokens.primary : tokens.border,
+                          backgroundColor: picked ? tokens.secondary : tokens.background,
+                          borderRadius: tokens.radius,
+                          padding: 8,
+                        }}
+                      >
+                        {svc.image ? (
+                          <Image
+                            source={{ uri: svc.image }}
+                            style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: tokens.card }}
+                          />
+                        ) : (
+                          <View
+                            style={{
+                              width: 44,
+                              height: 44,
+                              borderRadius: 8,
+                              backgroundColor: tokens.card,
+                              alignItems: "center",
+                              justifyContent: "center",
+                            }}
+                          >
+                            <Scissors size={18} color={tokens.mutedForeground} />
+                          </View>
+                        )}
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                            {svc.name}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                            {svc.category} • Rs. {svc.customerPrice.toLocaleString("en-IN")}
+                          </Text>
+                        </View>
+                        {picked ? (
+                          <Pressable
+                            onPress={() => setOptItems((prev) => [...prev, makeMobileOrderItem(svc)])}
+                            style={[styles.chip, { borderColor: tokens.border, backgroundColor: tokens.card }]}
+                          >
+                            <Plus size={14} color={tokens.foreground} />
+                          </Pressable>
+                        ) : null}
                         <Pressable
-                          key={fm.key}
-                          onPress={() => setOptFabricMode(fm.key)}
+                          onPress={() => {
+                            if (picked) {
+                              setOptItems((prev) => prev.filter((it) => it.serviceKey !== svc.key))
+                            } else {
+                              setOptItems((prev) => [...prev, makeMobileOrderItem(svc)])
+                            }
+                          }}
                           style={[
                             styles.chip,
                             {
-                              backgroundColor: optFabricMode === fm.key ? tokens.primary : tokens.card,
-                              borderColor: optFabricMode === fm.key ? tokens.primary : tokens.border,
+                              backgroundColor: picked ? tokens.primary : tokens.card,
+                              borderColor: picked ? tokens.primary : tokens.border,
                             },
                           ]}
                         >
-                          <Text style={{ fontSize: 11, fontWeight: "700", color: optFabricMode === fm.key ? tokens.primaryForeground : tokens.foreground }}>
-                            {fm.label}
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: picked ? tokens.primaryForeground : tokens.foreground }}>
+                            {picked ? (count > 1 ? `Added (${count})` : "Added") : "Select"}
                           </Text>
                         </Pressable>
-                      ))}
+                      </View>
+                    )
+                  })}
+                </View>
+              )}
+
+              {optItems.map((it, idx) => {
+                const svc = services.find((s) => s.key === it.serviceKey)
+                const selectedFab = fabrics.find((f) => f.id === it.fabricId)
+                const previewUrl = resolveMobileOrderPreviewUrl(svc, it.orderType, selectedFab)
+                const parsedQty = parseMobilePositiveInt(it.qtyText)
+                const perUnitM = svc?.fabricMetersPerUnit && svc.fabricMetersPerUnit > 0 ? svc.fabricMetersPerUnit : 1.5
+                const suggestedM = Number((perUnitM * (parsedQty ?? 1)).toFixed(2))
+                const showFab = it.orderType === "FABRIC_AND_STITCHING" || it.orderType === "FABRIC_ONLY"
+                const metersVal = Number(it.metersText)
+
+                return (
+                  <View
+                    key={it.clientId}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: tokens.border,
+                      borderRadius: tokens.radius,
+                      backgroundColor: tokens.background,
+                      padding: 10,
+                      gap: 10,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                        Item #{idx + 1}: {svc?.name || it.serviceKey}
+                      </Text>
+                      <Pressable onPress={() => setOptItems((prev) => prev.filter((r) => r.clientId !== it.clientId))}>
+                        <Trash2 size={14} color={tokens.destructive} />
+                      </Pressable>
                     </View>
 
-                    {optFabricMode === "WITH_SHOP_FABRIC" ? (
-                      <>
+                    {previewUrl ? (
+                      <Image
+                        source={{ uri: previewUrl }}
+                        style={{ width: "100%", height: 130, borderRadius: 8, backgroundColor: tokens.card }}
+                        resizeMode="cover"
+                      />
+                    ) : null}
+
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                      {(
+                        [
+                          { key: "STITCHING_ONLY", label: "Stitching Only" },
+                          { key: "FABRIC_AND_STITCHING", label: "Fabric + Stitching" },
+                          { key: "FABRIC_ONLY", label: "Fabric Only" },
+                        ] as const
+                      ).map((ot) => {
+                        const active = it.orderType === ot.key
+                        return (
+                          <Pressable
+                            key={ot.key}
+                            onPress={() =>
+                              setOptItems((prev) =>
+                                prev.map((r) => {
+                                  if (r.clientId !== it.clientId) return r
+                                  const q = parseMobilePositiveInt(r.qtyText) ?? 1
+                                  return {
+                                    ...r,
+                                    orderType: ot.key,
+                                    specialRequirements: ot.key === "FABRIC_ONLY" ? [] : r.specialRequirements,
+                                    metersText:
+                                      ot.key !== "STITCHING_ONLY" && !r.metersManuallyEdited
+                                        ? String(Number((perUnitM * q).toFixed(2)))
+                                        : r.metersText,
+                                  }
+                                }),
+                              )
+                            }
+                            style={[
+                              styles.chip,
+                              {
+                                backgroundColor: active ? tokens.primary : tokens.card,
+                                borderColor: active ? tokens.primary : tokens.border,
+                              },
+                            ]}
+                          >
+                            <Text style={{ fontSize: 11, fontWeight: "700", color: active ? tokens.primaryForeground : tokens.foreground }}>
+                              {ot.label}
+                            </Text>
+                          </Pressable>
+                        )
+                      })}
+                    </View>
+
+                    {/* Editable Quantity (allows clearing "1" while typing) */}
+                    <View style={{ gap: 4 }}>
+                      <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+                        QUANTITY *
+                      </Text>
+                      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                        <Pressable
+                          onPress={() => {
+                            const cur = parseMobilePositiveInt(it.qtyText) ?? 1
+                            const nextQ = Math.max(1, cur - 1)
+                            setOptItems((prev) =>
+                              prev.map((r) =>
+                                r.clientId === it.clientId
+                                  ? {
+                                      ...r,
+                                      qtyText: String(nextQ),
+                                      metersText: !r.metersManuallyEdited
+                                        ? String(Number((perUnitM * nextQ).toFixed(2)))
+                                        : r.metersText,
+                                    }
+                                  : r,
+                              ),
+                            )
+                          }}
+                          style={[styles.chip, { borderColor: tokens.border, backgroundColor: tokens.card }]}
+                        >
+                          <Minus size={14} color={tokens.foreground} />
+                        </Pressable>
+                        <View style={{ flex: 1 }}>
+                          <UnderlineInput
+                            label="Service Quantity"
+                            value={it.qtyText}
+                            onChangeText={(txt) => {
+                              const cleaned = txt.replace(/[^0-9]/g, "")
+                              const parsed = parseMobilePositiveInt(cleaned)
+                              setOptItems((prev) =>
+                                prev.map((r) =>
+                                  r.clientId === it.clientId
+                                    ? {
+                                        ...r,
+                                        qtyText: cleaned,
+                                        metersText:
+                                          parsed !== null && !r.metersManuallyEdited
+                                            ? String(Number((perUnitM * parsed).toFixed(2)))
+                                            : r.metersText,
+                                      }
+                                    : r,
+                                ),
+                              )
+                            }}
+                            keyboardType="number-pad"
+                            placeholder="1"
+                          />
+                        </View>
+                        <Pressable
+                          onPress={() => {
+                            const cur = parseMobilePositiveInt(it.qtyText) ?? 1
+                            const nextQ = cur + 1
+                            setOptItems((prev) =>
+                              prev.map((r) =>
+                                r.clientId === it.clientId
+                                  ? {
+                                      ...r,
+                                      qtyText: String(nextQ),
+                                      metersText: !r.metersManuallyEdited
+                                        ? String(Number((perUnitM * nextQ).toFixed(2)))
+                                        : r.metersText,
+                                    }
+                                  : r,
+                              ),
+                            )
+                          }}
+                          style={[styles.chip, { borderColor: tokens.border, backgroundColor: tokens.card }]}
+                        >
+                          <Plus size={14} color={tokens.foreground} />
+                        </Pressable>
+                      </View>
+                      {parsedQty === null ? (
+                        <Text style={{ fontSize: 10, color: tokens.destructive }}>
+                          Enter a positive whole number (minimum 1).
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    {showFab ? (
+                      <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: tokens.border, paddingTop: 8 }}>
                         <MobileSearchableSelect
-                          label="Atelier Fabric"
+                          label="Select Shop Fabric"
                           required
-                          value={optFabricId}
+                          value={it.fabricId}
                           options={fabrics
                             .filter((f) => f.stockMeters > 0)
                             .map((f) => ({
                               value: f.id,
                               label: `${f.name} (${f.clothType})`,
-                              subtitle: `Rs. ${f.sellRatePerMeter}/m • ${f.stockMeters.toFixed(1)}m left`,
+                              subtitle: `Rs. ${f.sellRatePerMeter}/m • ${f.stockMeters.toFixed(1)}m in stock`,
                               searchText: `${f.name} ${f.clothType}`,
                             }))}
-                          placeholder="Choose atelier fabric"
-                          modalTitle="Select Atelier Fabric"
-                          onValueChange={setOptFabricId}
+                          placeholder="Choose shop fabric"
+                          modalTitle="Select Shop Fabric"
+                          onValueChange={(v) =>
+                            setOptItems((prev) =>
+                              prev.map((r) => (r.clientId === it.clientId ? { ...r, fabricId: v } : r)),
+                            )
+                          }
                         />
                         <UnderlineInput
-                          label="Meters"
-                          value={optMeters}
-                          onChangeText={setOptMeters}
+                          label={`Total Fabric Meters (Rule: ${suggestedM}m) *`}
+                          value={it.metersText}
+                          onChangeText={(txt) =>
+                            setOptItems((prev) =>
+                              prev.map((r) =>
+                                r.clientId === it.clientId ? { ...r, metersText: txt, metersManuallyEdited: true } : r,
+                              ),
+                            )
+                          }
                           keyboardType="decimal-pad"
+                          placeholder={String(suggestedM)}
                         />
-                      </>
-                    ) : (
-                      <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
-                        {["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"].map((ct) => (
-                          <Pressable
-                            key={ct}
-                            onPress={() => setOptClothType(ct)}
-                            style={[
-                              styles.chip,
-                              {
-                                backgroundColor: optClothType === ct ? tokens.primary : tokens.card,
-                                borderColor: optClothType === ct ? tokens.primary : tokens.border,
-                              },
-                            ]}
-                          >
-                            <Text style={{ fontSize: 10, fontWeight: "700", color: optClothType === ct ? tokens.primaryForeground : tokens.foreground }}>
-                              {ct}
-                            </Text>
-                          </Pressable>
-                        ))}
+                        {selectedFab && Number.isFinite(metersVal) && metersVal > 0 ? (
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>
+                            Fabric Cost: Rs. {(selectedFab.sellRatePerMeter * metersVal).toLocaleString("en-IN")}
+                          </Text>
+                        ) : null}
                       </View>
-                    )}
-
-                    {optFabricMode !== "WITHOUT_FABRIC" ? (
+                    ) : (
                       <MobileImageUploader
-                        label={optFabricMode === "WITH_OWN_FABRIC" ? "Own Cloth Photo *" : "Bundle Photo (Optional)"}
-                        value={optFabricImage}
-                        onChange={setOptFabricImage}
+                        label="Customer Own Cloth Photo (Optional)"
+                        value={it.fabricImage}
+                        onChange={(url) =>
+                          setOptItems((prev) =>
+                            prev.map((r) => (r.clientId === it.clientId ? { ...r, fabricImage: url } : r)),
+                          )
+                        }
                         folder="/tailorhub/custom-orders/fabric"
                         authFetch={ctx.authFetch}
                       />
+                    )}
+
+                    {it.orderType !== "FABRIC_ONLY" ? (
+                      <View style={{ gap: 6 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                          <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+                            SPECIAL REQUIREMENTS ({it.specialRequirements.length})
+                          </Text>
+                          <Pressable onPress={() => setSrAddTargetId((prev) => (prev === it.clientId ? null : it.clientId))}>
+                            <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>
+                              {srAddTargetId === it.clientId ? "Close" : "+ Add New"}
+                            </Text>
+                          </Pressable>
+                        </View>
+                        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                          {specialReqs.map((sr) => {
+                            const picked = it.specialRequirements.some((r) => r.id === sr.id)
+                            return (
+                              <Pressable
+                                key={sr.id}
+                                onPress={() =>
+                                  setOptItems((prev) =>
+                                    prev.map((row) =>
+                                      row.clientId === it.clientId
+                                        ? {
+                                            ...row,
+                                            specialRequirements: picked
+                                              ? row.specialRequirements.filter((x) => x.id !== sr.id)
+                                              : [...row.specialRequirements, { id: sr.id, name: sr.name, extraPrice: sr.extraPrice || 0 }],
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                                style={[
+                                  styles.chip,
+                                  {
+                                    backgroundColor: picked ? tokens.primary : tokens.card,
+                                    borderColor: picked ? tokens.primary : tokens.border,
+                                  },
+                                ]}
+                              >
+                                <Text style={{ fontSize: 11, fontWeight: "600", color: picked ? tokens.primaryForeground : tokens.foreground }}>
+                                  {sr.name}{sr.extraPrice > 0 ? ` (+Rs.${sr.extraPrice})` : ""}
+                                </Text>
+                              </Pressable>
+                            )
+                          })}
+                        </View>
+                        {srAddTargetId === it.clientId ? (
+                          <View style={{ gap: 6, borderWidth: 1, borderColor: tokens.accent, borderRadius: 8, padding: 8 }}>
+                            <UnderlineInput label="Requirement Name *" value={srQuickName} onChangeText={setSrQuickName} placeholder="e.g. Piping" />
+                            <UnderlineInput label="Extra Charge (Rs.)" value={srQuickPrice} onChangeText={setSrQuickPrice} keyboardType="numeric" placeholder="0" />
+                            <AnimatedPressable
+                              disabled={savingQuickSr}
+                              onPress={() =>
+                                void (async () => {
+                                  if (!srQuickName.trim()) return
+                                  setSavingQuickSr(true)
+                                  try {
+                                    const sRes = await ctx.authFetch("/api/admin/special-requirements", {
+                                      method: "POST",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ name: srQuickName.trim(), extraPrice: Number(srQuickPrice) || 0, isActive: true }),
+                                    })
+                                    const created = (await sRes.json().catch(() => null)) as SpecialRequirementChoice | null
+                                    if (sRes.ok && created?.id) {
+                                      setSpecialReqs((prev) => [...prev, created])
+                                      setOptItems((prev) =>
+                                        prev.map((row) =>
+                                          row.clientId === it.clientId
+                                            ? {
+                                                ...row,
+                                                specialRequirements: [...row.specialRequirements, { id: created.id, name: created.name, extraPrice: created.extraPrice || 0 }],
+                                              }
+                                            : row,
+                                        ),
+                                      )
+                                      setSrAddTargetId(null)
+                                      setSrQuickName("")
+                                      setSrQuickPrice("0")
+                                    }
+                                  } finally {
+                                    setSavingQuickSr(false)
+                                  }
+                                })()
+                              }
+                              style={[styles.chip, { alignSelf: "flex-start", backgroundColor: tokens.primary, borderColor: tokens.primary }]}
+                            >
+                              {savingQuickSr ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
+                              <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.primaryForeground }}>
+                                {savingQuickSr ? "Saving..." : "Save & Pick"}
+                              </Text>
+                            </AnimatedPressable>
+                          </View>
+                        ) : null}
+                      </View>
                     ) : null}
 
+                    <UnderlineInput
+                      label="Item Notes (Optional)"
+                      value={it.notes}
+                      onChangeText={(txt) =>
+                        setOptItems((prev) =>
+                          prev.map((r) => (r.clientId === it.clientId ? { ...r, notes: txt } : r)),
+                        )
+                      }
+                      placeholder="Order instructions..."
+                    />
+                  </View>
+                )
+              })}
+
+              {/* Expected Delivery Date & Optional Workshop Staff */}
+              <View style={{ gap: 8, borderTopWidth: 1, borderTopColor: tokens.border, paddingTop: 10 }}>
+                <UnderlineInput
+                  label="Expected Delivery Date (YYYY-MM-DD) *"
+                  value={deliveryDate}
+                  onChangeText={setDeliveryDate}
+                  placeholder="YYYY-MM-DD"
+                />
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+                  {[3, 7, 14, 30].map((d) => {
+                    const iso = addDaysIso(d)
+                    return (
+                      <Pressable
+                        key={d}
+                        onPress={() => setDeliveryDate(iso)}
+                        style={[
+                          styles.chip,
+                          {
+                            backgroundColor: deliveryDate === iso ? tokens.primary : tokens.card,
+                            borderColor: deliveryDate === iso ? tokens.primary : tokens.border,
+                          },
+                        ]}
+                      >
+                        <Text style={{ fontSize: 10, fontWeight: "700", color: deliveryDate === iso ? tokens.primaryForeground : tokens.foreground }}>
+                          +{d} Days ({iso})
+                        </Text>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+
+                {optItems.some((it) => it.orderType !== "FABRIC_ONLY") ? (
+                  <View style={{ gap: 8, marginTop: 4 }}>
                     <MobileSearchableSelect
-                      label="Assign Cutter (Optional — Cutters Only)"
+                      label="Assign Cutter (Optional)"
                       value={optCutterId}
                       options={craftStaff
                         .filter((s) => s.isActive !== false && (Array.isArray(s.roles) && s.roles.length > 0 ? s.roles.includes("CUTTER") : s.role === "CUTTER"))
@@ -1582,9 +2089,8 @@ export function RolePeopleAndPermissionsPanel({
                       clearLabel="Assign Later"
                       onValueChange={setOptCutterId}
                     />
-
                     <MobileSearchableSelect
-                      label="Assign Tailor (Optional — Tailors Only)"
+                      label="Assign Tailor (Optional)"
                       value={optTailorId}
                       options={craftStaff
                         .filter((s) => s.isActive !== false && (Array.isArray(s.roles) && s.roles.length > 0 ? s.roles.includes("TAILOR") : s.role === "TAILOR"))
@@ -1606,6 +2112,219 @@ export function RolePeopleAndPermissionsPanel({
             </View>
           ) : null}
 
+          {/* TAB 3 — MEASUREMENTS (BACKEND-DRIVEN, NO CUSTOMER PII) */}
+          {isCustomerCreate && custWizardStep === 3 ? (
+            <View style={{ gap: 12 }}>
+              {itemsNeedingMeasMobile.length === 0 ? (
+                <View
+                  style={{
+                    borderWidth: 1,
+                    borderColor: tokens.border,
+                    backgroundColor: tokens.background,
+                    borderRadius: tokens.radius,
+                    padding: 16,
+                    alignItems: "center",
+                    gap: 4,
+                  }}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                    No Measurements Required
+                  </Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground, textAlign: "center" }}>
+                    All selected items are Fabric Only. Tap Next to view Calculation &amp; Summary.
+                  </Text>
+                </View>
+              ) : (
+                itemsNeedingMeasMobile.map((it, idx) => {
+                  const svc = services.find((s) => s.key === it.serviceKey)
+                  const fields = svc?.measurementFields || []
+                  const st = measByItem[it.clientId] || {
+                    profileName: `${svc?.name || "Garment"} Fit`,
+                    notes: "",
+                    values: {},
+                  }
+                  const qty = parseMobilePositiveInt(it.qtyText) ?? 1
+                  return (
+                    <View
+                      key={it.clientId}
+                      style={{
+                        borderWidth: 1,
+                        borderColor: tokens.border,
+                        backgroundColor: tokens.background,
+                        borderRadius: tokens.radius,
+                        padding: 10,
+                        gap: 8,
+                      }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                        #{idx + 1} {svc?.name || it.serviceKey} • Qty: {qty}
+                      </Text>
+
+                      <UnderlineInput
+                        label="Measurement Profile Name *"
+                        value={st.profileName}
+                        onChangeText={(txt) =>
+                          setMeasByItem((prev) => ({
+                            ...prev,
+                            [it.clientId]: { ...st, profileName: txt },
+                          }))
+                        }
+                        placeholder={`${svc?.name || "Garment"} Fit`}
+                      />
+
+                      {fields.map((field) => (
+                        <UnderlineInput
+                          key={field.key}
+                          label={`${field.label}${field.unit ? ` (${field.unit})` : ""}${field.required ? " *" : ""}`}
+                          value={st.values[field.key] || ""}
+                          onChangeText={(val) =>
+                            setMeasByItem((prev) => ({
+                              ...prev,
+                              [it.clientId]: {
+                                ...st,
+                                values: { ...st.values, [field.key]: val },
+                              },
+                            }))
+                          }
+                          keyboardType="decimal-pad"
+                          placeholder={`Enter ${field.label}`}
+                        />
+                      ))}
+
+                      <UnderlineInput
+                        label="Measurement Notes (Optional)"
+                        value={st.notes}
+                        onChangeText={(txt) =>
+                          setMeasByItem((prev) => ({
+                            ...prev,
+                            [it.clientId]: { ...st, notes: txt },
+                          }))
+                        }
+                        placeholder="Optional fit notes"
+                      />
+                    </View>
+                  )
+                })
+              )}
+            </View>
+          ) : null}
+
+          {/* TAB 4 — CALCULATION & SUMMARY (NO CUSTOMER PII) */}
+          {isCustomerCreate && custWizardStep === 4 ? (
+            <View style={{ gap: 12 }}>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>
+                  ORDER ITEMS BREAKDOWN ({mobileBreakdowns.length})
+                </Text>
+                <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.accent }}>
+                  Delivery: {deliveryDate}
+                </Text>
+              </View>
+
+              {mobileBreakdowns.map((b, idx) => {
+                const showStitch = b.item.orderType !== "FABRIC_ONLY"
+                const showFab = b.item.orderType !== "STITCHING_ONLY"
+                return (
+                  <View
+                    key={b.item.clientId}
+                    style={{
+                      borderWidth: 1,
+                      borderColor: tokens.border,
+                      backgroundColor: tokens.background,
+                      borderRadius: tokens.radius,
+                      padding: 10,
+                      gap: 6,
+                    }}
+                  >
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+                      {b.previewUrl ? (
+                        <Image
+                          source={{ uri: b.previewUrl }}
+                          style={{ width: 46, height: 46, borderRadius: 6, backgroundColor: tokens.card }}
+                        />
+                      ) : null}
+                      <View style={{ flex: 1 }}>
+                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                          #{idx + 1} {b.service?.name || b.item.serviceKey}
+                        </Text>
+                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                          {b.item.orderType === "STITCHING_ONLY"
+                            ? "Stitching Only"
+                            : b.item.orderType === "FABRIC_AND_STITCHING"
+                              ? "Fabric + Stitching"
+                              : "Fabric Only"}{" "}
+                          • Qty: {b.qty}
+                        </Text>
+                      </View>
+                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                        Rs. {b.itemTotal.toLocaleString("en-IN")}
+                      </Text>
+                    </View>
+                    {showStitch ? (
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        Stitching: Rs. {b.stitchUnit.toLocaleString("en-IN")} × {b.qty} = Rs.{" "}
+                        {b.stitchTotal.toLocaleString("en-IN")}
+                      </Text>
+                    ) : null}
+                    {showFab && b.fabric ? (
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        Fabric ({b.fabric.name}): {b.meters}m × Rs. {b.fabric.sellRatePerMeter}/m = Rs.{" "}
+                        {b.fabricTotal.toLocaleString("en-IN")}
+                      </Text>
+                    ) : null}
+                    {showStitch && b.srTotal > 0 ? (
+                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                        Extras: Rs. {b.srTotal.toLocaleString("en-IN")}
+                      </Text>
+                    ) : null}
+                  </View>
+                )
+              })}
+
+              <View
+                style={{
+                  borderWidth: 1,
+                  borderColor: tokens.border,
+                  backgroundColor: tokens.secondary,
+                  borderRadius: tokens.radius,
+                  padding: 12,
+                  gap: 8,
+                }}
+              >
+                <UnderlineInput
+                  label="Discount (Rs.)"
+                  value={discountText}
+                  onChangeText={setDiscountText}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                />
+                <UnderlineInput
+                  label="Additional Charges (Rs.)"
+                  value={additionalChargesText}
+                  onChangeText={setAdditionalChargesText}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                />
+                <UnderlineInput
+                  label="Advance Payment (Rs.)"
+                  value={advancePaymentText}
+                  onChangeText={setAdvancePaymentText}
+                  keyboardType="decimal-pad"
+                  placeholder="0"
+                />
+
+                <View style={{ borderTopWidth: 1, borderTopColor: tokens.border, paddingTop: 8, gap: 4 }}>
+                  <DetailField label="Subtotal" value={`Rs. ${mobileFinancials.subtotal.toLocaleString("en-IN")}`} />
+                  <DetailField label="Additional Charges" value={`+ Rs. ${mobileFinancials.additionalCharges.toLocaleString("en-IN")}`} />
+                  <DetailField label="Discount" value={`- Rs. ${mobileFinancials.discount.toLocaleString("en-IN")}`} />
+                  <DetailField label="Grand Total" value={`Rs. ${mobileFinancials.grandTotal.toLocaleString("en-IN")}`} />
+                  <DetailField label="Advance Payment" value={`Rs. ${mobileFinancials.advance.toLocaleString("en-IN")}`} />
+                  <DetailField label="Remaining Balance" value={`Rs. ${mobileFinancials.remainingBalance.toLocaleString("en-IN")}`} />
+                </View>
+              </View>
+            </View>
+          ) : null}
+
           {Boolean(editingId) && !isBusinessEdit ? (
             <Pressable
               onPress={() => setFActive((p) => !p)}
@@ -1621,7 +2340,7 @@ export function RolePeopleAndPermissionsPanel({
               disabled={savingForm}
               onPress={() => {
                 if (isCustomerCreate && custWizardStep > 1) {
-                  setCustWizardStep((prev) => (prev === 3 ? 2 : 1))
+                  navigateMobileCustStep((custWizardStep - 1) as 1 | 2 | 3 | 4)
                 } else {
                   setSubView(selected && editingId ? "detail" : "list")
                 }
@@ -1633,7 +2352,7 @@ export function RolePeopleAndPermissionsPanel({
               </Text>
             </AnimatedPressable>
 
-            {!isCustomerCreate || custWizardStep === 3 ? (
+            {!isCustomerCreate || custWizardStep === 4 ? (
               <AnimatedPressable
                 disabled={savingForm}
                 onPress={() => void handleSaveForm(false)}
@@ -1641,9 +2360,8 @@ export function RolePeopleAndPermissionsPanel({
                   styles.saveBtn,
                   {
                     flex: 1,
-                    backgroundColor: !isCustomerCreate || bookCustomNow ? tokens.primary : tokens.secondary,
-                    borderColor: tokens.border,
-                    borderWidth: isCustomerCreate && !bookCustomNow ? 1 : 0,
+                    alignSelf: "auto",
+                    backgroundColor: tokens.primary,
                     borderRadius: tokens.radius,
                     opacity: savingForm ? 0.65 : 1,
                     flexDirection: "row",
@@ -1651,49 +2369,42 @@ export function RolePeopleAndPermissionsPanel({
                   },
                 ]}
               >
-                {savingForm ? <ActivityIndicator size="small" color={!isCustomerCreate || bookCustomNow ? tokens.primaryForeground : tokens.foreground} /> : null}
-                <Text style={{ fontSize: 13, fontWeight: "700", color: !isCustomerCreate || bookCustomNow ? tokens.primaryForeground : tokens.foreground }}>
-                  {savingForm ? "Saving..." : editingId ? "Save Changes" : isCustomerCreate ? (bookCustomNow ? "Save & Book Custom Order" : "Save Customer") : "Create Account"}
+                {savingForm ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                  {savingForm
+                    ? "Saving..."
+                    : editingId
+                      ? "Save Changes"
+                      : isCustomerCreate
+                        ? "Save Customer & Book Order"
+                        : "Create Account"}
                 </Text>
               </AnimatedPressable>
             ) : (
               <>
+                {custWizardStep === 1 ? (
+                  <AnimatedPressable
+                    disabled={savingForm}
+                    onPress={() => void handleSaveForm(true)}
+                    style={[styles.outlineBtn, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Save Customer</Text>
+                  </AnimatedPressable>
+                ) : null}
                 <AnimatedPressable
-                  disabled={savingForm}
-                  onPress={() => void handleSaveForm(false)}
-                  style={[styles.outlineBtn, { borderColor: tokens.border, borderRadius: tokens.radius }]}
-                >
-                  <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.foreground }}>Quick Save</Text>
-                </AnimatedPressable>
-                <AnimatedPressable
-                  onPress={() => {
-                    if (custWizardStep === 1 && (!fName.trim() || !fEmail.trim() || !fPhone.trim())) {
-                      Alert.alert("Required", "Name, email and phone are required.")
-                      return
-                    }
-                    setCustWizardStep((prev) => (prev === 1 ? 2 : 3))
-                  }}
-                  style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                  onPress={() => navigateMobileCustStep((custWizardStep + 1) as 1 | 2 | 3 | 4)}
+                  style={[styles.saveBtn, { flex: 1, alignSelf: "auto", backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
                 >
                   <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                    {custWizardStep === 1 ? "Next: Measurements" : "Next: Review & Book"}
+                    {custWizardStep === 1
+                      ? "Next: Order Details"
+                      : custWizardStep === 2
+                        ? "Next: Measurements"
+                        : "Next: Calculation & Summary"}
                   </Text>
                 </AnimatedPressable>
               </>
             )}
-
-            {isCustomerCreate && custWizardStep === 3 && !bookCustomNow && ctx.can("custom_orders", "add") && ctx.onBookOrderForCustomer ? (
-              <AnimatedPressable
-                disabled={savingForm}
-                onPress={() => void handleSaveForm(true)}
-                style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingForm ? 0.65 : 1, flexDirection: "row", gap: 6 }]}
-              >
-                {savingForm ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : <Scissors size={14} color={tokens.primaryForeground} />}
-                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                  Full Multi-Item Order
-                </Text>
-              </AnimatedPressable>
-            ) : null}
           </View>
         </View>
       </View>
@@ -1797,8 +2508,9 @@ export function RolePeopleAndPermissionsPanel({
               <AnimatedPressable
                 disabled={savingSpec}
                 onPress={() => void handleSaveSpecializations()}
-                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                style={[styles.saveBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: savingSpec ? 0.7 : 1 }]}
               >
+                {savingSpec ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
                 <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
                   {savingSpec ? "Saving..." : "Save Specializations"}
                 </Text>
@@ -1834,7 +2546,7 @@ export function RolePeopleAndPermissionsPanel({
           {canEditPerson ? (
             <AnimatedPressable
               onPress={() => openEditPage(selected)}
-              style={[styles.saveBtn, { flex: 1, backgroundColor: tokens.primary, borderRadius: tokens.radius, flexDirection: "row", gap: 6 }]}
+              style={[styles.saveBtn, { flex: 1, alignSelf: "auto", backgroundColor: tokens.primary, borderRadius: tokens.radius, flexDirection: "row", gap: 6 }]}
             >
               <Pencil size={14} color={tokens.primaryForeground} />
               <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>Edit Account &amp; Role</Text>
@@ -2045,10 +2757,14 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
   },
   saveBtn: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    gap: 7,
+    minHeight: 42,
     alignItems: "center",
     justifyContent: "center",
-    paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
   },
   outlineBtn: {
     borderWidth: 1,

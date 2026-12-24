@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { Alert, Pressable, StyleSheet, Text, View } from "react-native"
-import { Check, CheckSquare, ChevronRight, Pencil, Square, Trash2 } from "lucide-react-native"
+import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from "react-native"
+import { ArrowDown, ArrowUp, Check, CheckSquare, ChevronRight, Pencil, Plus, Sparkles, Square, Trash2, X } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
 import { MobileImageUploader } from "../MobileImageUploader"
@@ -24,6 +24,23 @@ const MASTER_TYPES = ["CATEGORY", "SUBCATEGORY", "CLOTH_TYPE", "MATERIAL", "SIZE
 const CLOTH_TYPES = ["COTTON", "SILK", "WOOL", "LINEN", "POLYESTER", "BLEND", "CUSTOM"] as const
 const MEAS_TYPES = ["SHIRT", "PANT", "KURTA", "BLOUSE", "SALWAR", "CUSTOM"] as const
 
+type ServiceMeasurementFieldDraft = {
+  clientId: string
+  key: string
+  label: string
+  unit: string
+  image: string
+}
+
+const makeFieldClientId = () => `mf_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`
+const createBlankField = (index: number): ServiceMeasurementFieldDraft => ({
+  clientId: makeFieldClientId(),
+  key: `measurement_${index + 1}`,
+  label: "",
+  unit: "in",
+  image: "",
+})
+
 export function RoleCatalogAndContentPanel({
   section,
   ctx,
@@ -38,6 +55,7 @@ export function RoleCatalogAndContentPanel({
   const [subFilter, setSubFilter] = useState("ALL")
 
   const [subView, setSubView] = useState<SubView>("list")
+  const [actingId, setActingId] = useState<string | null>(null)
   const [selected, setSelected] = useState<GenericItem | null>(null)
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [bulkBusy, setBulkBusy] = useState(false)
@@ -80,6 +98,18 @@ export function RoleCatalogAndContentPanel({
   const [fThirdPrice, setFThirdPrice] = useState("")
   const [fDesc, setFDesc] = useState("")
   const [fActive, setFActive] = useState(true)
+  const [fGuideImage, setFGuideImage] = useState("")
+  const [fMeasurementFields, setFMeasurementFields] = useState<ServiceMeasurementFieldDraft[]>([createBlankField(0)])
+  const [serviceTab, setServiceTab] = useState<"services" | "special_requirements">("services")
+  const [specialReqs, setSpecialReqs] = useState<GenericItem[]>([])
+  const [srName, setSrName] = useState("")
+  const [srCategory, setSrCategory] = useState("")
+  const [srExtraPrice, setSrExtraPrice] = useState("0")
+  const [srDesc, setSrDesc] = useState("")
+  const [srActive, setSrActive] = useState(true)
+  const [srEditingId, setSrEditingId] = useState<string | null>(null)
+  const [srFormOpen, setSrFormOpen] = useState(false)
+  const [srSaving, setSrSaving] = useState(false)
 
   const permKey = section === "product_masters" ? "products" : section
   const canAdd = section !== "reviews" && ctx.can(permKey, "add")
@@ -152,6 +182,13 @@ export function RoleCatalogAndContentPanel({
       }
       ctx.setCache(cacheKey, list)
       setRows(list)
+      if (section === "stitching_services") {
+        const srRes = await ctx.authFetch("/api/admin/special-requirements")
+        if (srRes.ok) {
+          const srJson = (await srRes.json().catch(() => [])) as GenericItem[]
+          if (Array.isArray(srJson)) setSpecialReqs(srJson)
+        }
+      }
     } catch {
       setRows([])
     } finally {
@@ -166,6 +203,8 @@ export function RoleCatalogAndContentPanel({
     setSelectedIds([])
     setEditingId(null)
     setSubView("list")
+    setServiceTab("services")
+    setSrFormOpen(false)
     void load(false)
   }, [load, section])
 
@@ -185,6 +224,11 @@ export function RoleCatalogAndContentPanel({
     setFThirdPrice("")
     setFDesc("")
     setFActive(true)
+    setFGuideImage("")
+    setFMeasurementFields([
+      { clientId: makeFieldClientId(), key: "length", label: "Length", unit: "in", image: "" },
+      { clientId: makeFieldClientId(), key: "chest", label: "Chest", unit: "in", image: "" },
+    ])
     setSubView("form")
   }
 
@@ -211,6 +255,19 @@ export function RoleCatalogAndContentPanel({
           ? item.isPublished
           : true,
     )
+    setFGuideImage(String(item.measurementGuideImage ?? ""))
+    const existingFields = Array.isArray(item.measurementFields)
+      ? (item.measurementFields as Array<{ key?: string; label?: string; unit?: string; image?: string | null }>)
+          .map((mf, i) => ({
+            clientId: makeFieldClientId(),
+            key: String(mf.key || `measurement_${i + 1}`),
+            label: String(mf.label || ""),
+            unit: String(mf.unit || "in"),
+            image: String(mf.image || ""),
+          }))
+          .filter((mf) => mf.label.trim().length > 0)
+      : []
+    setFMeasurementFields(existingFields.length > 0 ? existingFields : [createBlankField(0)])
     setSubView("form")
   }
 
@@ -261,11 +318,31 @@ export function RoleCatalogAndContentPanel({
         }
       } else if (section === "stitching_services") {
         url = editingId ? `/api/admin/stitching-services/${editingId}` : "/api/admin/stitching-services"
+        const normalizedFields = fMeasurementFields
+          .map((mf) => {
+            const label = mf.label.trim()
+            if (!label) return null
+            const key = label
+              .toLowerCase()
+              .replace(/[^a-z0-9\s-]/g, "")
+              .replace(/\s+/g, "_")
+              .replace(/_+/g, "_")
+            if (!key) return null
+            return {
+              key,
+              label,
+              unit: mf.unit.trim() || "in",
+              image: mf.image.trim() || null,
+            }
+          })
+          .filter(Boolean)
         body = {
           name: fTitle.trim(),
           category: fCategory.trim() || "Men",
           measurementType: MEAS_TYPES.includes(fSubType as (typeof MEAS_TYPES)[number]) ? fSubType : "SHIRT",
           image: fImage.trim() || null,
+          measurementGuideImage: fGuideImage.trim() || null,
+          measurementFields: normalizedFields,
           customerPrice: Number(fPrice) || 799,
           tailorRate: Number(fSecondaryPrice) || 320,
           cutterRate: Number(fThirdPrice) || 90,
@@ -383,14 +460,19 @@ export function RoleCatalogAndContentPanel({
         style: "destructive",
         onPress: () => {
           void (async () => {
-            const res = await ctx.authFetch(endpoint, { method: "DELETE" })
-            if (!res.ok) {
-              Alert.alert("Delete Failed", "Could not delete record.")
-              return
+            setActingId(item.id)
+            try {
+              const res = await ctx.authFetch(endpoint, { method: "DELETE" })
+              if (!res.ok) {
+                Alert.alert("Delete Failed", "Could not delete record.")
+                return
+              }
+              setSelected(null)
+              setSubView("list")
+              await load()
+            } finally {
+              setActingId(null)
             }
-            setSelected(null)
-            setSubView("list")
-            await load()
           })()
         },
       },
@@ -399,15 +481,20 @@ export function RoleCatalogAndContentPanel({
 
   const handleApproveReview = async (item: GenericItem, nextApproved: boolean) => {
     if (!canEdit) return
-    const res = await ctx.authFetch(`/api/admin/reviews/${item.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isApproved: nextApproved }),
-    })
-    if (res.ok) {
-      setSelected(null)
-      setSubView("list")
-      await load()
+    setActingId(item.id)
+    try {
+      const res = await ctx.authFetch(`/api/admin/reviews/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isApproved: nextApproved }),
+      })
+      if (res.ok) {
+        setSelected(null)
+        setSubView("list")
+        await load()
+      }
+    } finally {
+      setActingId(null)
     }
   }
 
@@ -526,6 +613,126 @@ export function RoleCatalogAndContentPanel({
             <UnderlineInput label="Cutter Rate (Rs.)" value={fThirdPrice} onChangeText={setFThirdPrice} keyboardType="numeric" placeholder="90" />
           ) : null}
 
+          {section === "stitching_services" ? (
+            <View style={{ gap: 10, borderWidth: 1, borderColor: tokens.border, borderRadius: tokens.radius, padding: 12, backgroundColor: tokens.background }}>
+              <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                  Measurement Inputs ({fMeasurementFields.length})
+                </Text>
+                <Pressable
+                  onPress={() =>
+                    setFMeasurementFields((prev) => [...prev, createBlankField(prev.length)])
+                  }
+                  style={[styles.chip, { borderColor: tokens.accent, backgroundColor: tokens.sidebarAccent, flexDirection: "row", alignItems: "center", gap: 4 }]}
+                >
+                  <Plus size={12} color={tokens.sidebarAccentForeground} />
+                  <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.sidebarAccentForeground }}>Add Input</Text>
+                </Pressable>
+              </View>
+
+              {fMeasurementFields.map((field, fIdx) => (
+                <View
+                  key={field.clientId}
+                  style={{ borderWidth: 1, borderColor: tokens.border, borderRadius: Math.max(8, tokens.radius - 2), backgroundColor: tokens.card, padding: 10, gap: 8 }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                    <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.mutedForeground }}>
+                      Input #{fIdx + 1}
+                    </Text>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <Pressable
+                        disabled={fIdx === 0}
+                        onPress={() =>
+                          setFMeasurementFields((prev) => {
+                            if (fIdx === 0) return prev
+                            const next = [...prev]
+                            const [it] = next.splice(fIdx, 1)
+                            next.splice(fIdx - 1, 0, it)
+                            return next
+                          })
+                        }
+                        style={{ padding: 4, opacity: fIdx === 0 ? 0.35 : 1 }}
+                      >
+                        <ArrowUp size={15} color={tokens.foreground} />
+                      </Pressable>
+                      <Pressable
+                        disabled={fIdx === fMeasurementFields.length - 1}
+                        onPress={() =>
+                          setFMeasurementFields((prev) => {
+                            if (fIdx >= prev.length - 1) return prev
+                            const next = [...prev]
+                            const [it] = next.splice(fIdx, 1)
+                            next.splice(fIdx + 1, 0, it)
+                            return next
+                          })
+                        }
+                        style={{ padding: 4, opacity: fIdx === fMeasurementFields.length - 1 ? 0.35 : 1 }}
+                      >
+                        <ArrowDown size={15} color={tokens.foreground} />
+                      </Pressable>
+                      <Pressable
+                        disabled={fMeasurementFields.length <= 1}
+                        onPress={() =>
+                          setFMeasurementFields((prev) => (prev.length <= 1 ? prev : prev.filter((_, i) => i !== fIdx)))
+                        }
+                        style={{ padding: 4, opacity: fMeasurementFields.length <= 1 ? 0.35 : 1 }}
+                      >
+                        <X size={15} color={tokens.destructive} />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <View style={{ flexDirection: "row", gap: 8 }}>
+                    <View style={{ flex: 2 }}>
+                      <UnderlineInput
+                        label="Input Label *"
+                        value={field.label}
+                        onChangeText={(txt) =>
+                          setFMeasurementFields((prev) =>
+                            prev.map((m, i) => (i === fIdx ? { ...m, label: txt } : m)),
+                          )
+                        }
+                        placeholder="e.g. Chest, Shoulder, Length"
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <UnderlineInput
+                        label="Unit"
+                        value={field.unit}
+                        onChangeText={(txt) =>
+                          setFMeasurementFields((prev) =>
+                            prev.map((m, i) => (i === fIdx ? { ...m, unit: txt } : m)),
+                          )
+                        }
+                        placeholder="in"
+                      />
+                    </View>
+                  </View>
+
+                  <MobileImageUploader
+                    label="Field Diagram Image (Optional)"
+                    value={field.image}
+                    onChange={(url) =>
+                      setFMeasurementFields((prev) =>
+                        prev.map((m, i) => (i === fIdx ? { ...m, image: url } : m)),
+                      )
+                    }
+                    folder="/tailorhub/measurement-guides"
+                    authFetch={ctx.authFetch}
+                  />
+                </View>
+              ))}
+
+              <MobileImageUploader
+                label="Main Measurement Guide Image (Optional)"
+                value={fGuideImage}
+                onChange={setFGuideImage}
+                folder="/tailorhub/measurement-guides"
+                authFetch={ctx.authFetch}
+              />
+            </View>
+          ) : null}
+
           {section !== "product_masters" ? (
             <MobileImageUploader
               label={section === "blogs" ? "Cover Image" : "Studio Image"}
@@ -576,6 +783,7 @@ export function RoleCatalogAndContentPanel({
               onPress={() => void handleSave()}
               style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: saving ? 0.65 : 1 }]}
             >
+              {saving ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
               <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.primaryForeground }}>
                 {saving ? "Saving..." : editingId ? "Save Changes" : `Create ${singularMap[section]}`}
               </Text>
@@ -647,21 +855,27 @@ export function RoleCatalogAndContentPanel({
             <>
               {canEdit ? (
                 <AnimatedPressable
+                  disabled={actingId === selected.id}
                   onPress={() => void handleApproveReview(selected, !selected.isApproved)}
-                  style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+                  style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: actingId === selected.id ? 0.7 : 1 }]}
                 >
-                  <Check size={15} color={tokens.primaryForeground} />
+                  {actingId === selected.id ? (
+                    <ActivityIndicator size="small" color={tokens.primaryForeground} />
+                  ) : (
+                    <Check size={15} color={tokens.primaryForeground} />
+                  )}
                   <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                    {selected.isApproved ? "Hide Review" : "Approve Review"}
+                    {actingId === selected.id ? "Updating..." : selected.isApproved ? "Hide Review" : "Approve Review"}
                   </Text>
                 </AnimatedPressable>
               ) : null}
               {canDelete ? (
                 <AnimatedPressable
+                  disabled={actingId === selected.id}
                   onPress={() => handleDelete(selected)}
                   style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
                 >
-                  <Trash2 size={16} color={tokens.destructive} />
+                  {actingId === selected.id ? <ActivityIndicator size="small" color={tokens.destructive} /> : <Trash2 size={16} color={tokens.destructive} />}
                 </AnimatedPressable>
               ) : null}
             </>
@@ -678,10 +892,11 @@ export function RoleCatalogAndContentPanel({
               ) : null}
               {canDelete ? (
                 <AnimatedPressable
+                  disabled={actingId === selected.id}
                   onPress={() => handleDelete(selected)}
                   style={[styles.btnIcon, { borderColor: tokens.destructive, borderRadius: tokens.radius }]}
                 >
-                  <Trash2 size={16} color={tokens.destructive} />
+                  {actingId === selected.id ? <ActivityIndicator size="small" color={tokens.destructive} /> : <Trash2 size={16} color={tokens.destructive} />}
                 </AnimatedPressable>
               ) : null}
             </>
@@ -691,28 +906,250 @@ export function RoleCatalogAndContentPanel({
     )
   }
 
+  const saveSpecialRequirement = async () => {
+    if (!srName.trim()) {
+      Alert.alert("Required", "Special requirement name is required.")
+      return
+    }
+    setSrSaving(true)
+    try {
+      const res = await ctx.authFetch(
+        srEditingId ? `/api/admin/special-requirements/${srEditingId}` : "/api/admin/special-requirements",
+        {
+          method: srEditingId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: srName.trim(),
+            category: srCategory.trim() || null,
+            extraPrice: Number(srExtraPrice) || 0,
+            description: srDesc.trim() || null,
+            isActive: srActive,
+          }),
+        },
+      )
+      if (!res.ok) {
+        Alert.alert("Save Failed", "Could not save special requirement.")
+        return
+      }
+      ctx.showToast?.(srEditingId ? "Requirement updated." : "Requirement added.", "success")
+      setSrEditingId(null)
+      setSrName("")
+      setSrCategory("")
+      setSrExtraPrice("0")
+      setSrDesc("")
+      setSrActive(true)
+      setSrFormOpen(false)
+      await load(true)
+    } finally {
+      setSrSaving(false)
+    }
+  }
+
+  const deleteSpecialRequirement = (id: string) => {
+    Alert.alert("Delete Requirement", "Remove this special requirement?", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            setActingId(id)
+            try {
+              const res = await ctx.authFetch(`/api/admin/special-requirements/${id}`, { method: "DELETE" })
+              if (res.ok) await load(true)
+            } finally {
+              setActingId(null)
+            }
+          })()
+        },
+      },
+    ])
+  }
+
   return (
     <View style={{ gap: 12 }}>
       <RoleSectionToolbar
-        title={titleMap[section]}
-        count={filtered.length}
+        title={section === "stitching_services" && serviceTab === "special_requirements" ? "Special Requirements" : titleMap[section]}
+        count={section === "stitching_services" && serviceTab === "special_requirements" ? specialReqs.length : filtered.length}
         search={search}
         onSearchChange={setSearch}
-        searchPlaceholder={`Search ${titleMap[section].toLowerCase()}...`}
+        searchPlaceholder={
+          section === "stitching_services" && serviceTab === "special_requirements"
+            ? "Search special requirements..."
+            : `Search ${titleMap[section].toLowerCase()}...`
+        }
         canAdd={canAdd}
         addLabel="New"
-        onAdd={openCreatePage}
-        filters={filterChips}
+        onAdd={() => {
+          if (section === "stitching_services" && serviceTab === "special_requirements") {
+            setSrEditingId(null)
+            setSrName("")
+            setSrCategory("")
+            setSrExtraPrice("0")
+            setSrDesc("")
+            setSrActive(true)
+            setSrFormOpen(true)
+          } else {
+            openCreatePage()
+          }
+        }}
+        filters={section === "stitching_services" && serviceTab === "special_requirements" ? [] : filterChips}
         activeFilter={subFilter}
         onSelectFilter={setSubFilter}
       />
 
+      {section === "stitching_services" ? (
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          <Pressable
+            onPress={() => { setServiceTab("services"); setSrFormOpen(false) }}
+            style={[
+              styles.chip,
+              {
+                backgroundColor: serviceTab === "services" ? tokens.primary : tokens.card,
+                borderColor: serviceTab === "services" ? tokens.primary : tokens.border,
+              },
+            ]}
+          >
+            <Text style={{ fontSize: 12, fontWeight: "700", color: serviceTab === "services" ? tokens.primaryForeground : tokens.foreground }}>
+              Services ({rows.length})
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => setServiceTab("special_requirements")}
+            style={[
+              styles.chip,
+              {
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                backgroundColor: serviceTab === "special_requirements" ? tokens.primary : tokens.card,
+                borderColor: serviceTab === "special_requirements" ? tokens.primary : tokens.border,
+              },
+            ]}
+          >
+            <Sparkles size={13} color={serviceTab === "special_requirements" ? tokens.primaryForeground : tokens.accent} />
+            <Text style={{ fontSize: 12, fontWeight: "700", color: serviceTab === "special_requirements" ? tokens.primaryForeground : tokens.foreground }}>
+              Special Requirements ({specialReqs.length})
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {section === "stitching_services" && serviceTab === "special_requirements" ? (
+        <View style={{ gap: 10 }}>
+          {srFormOpen ? (
+            <View style={[styles.formCard, { backgroundColor: tokens.card, borderColor: tokens.accent, borderRadius: tokens.radius }]}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                {srEditingId ? "Edit Special Requirement" : "Add Special Requirement"}
+              </Text>
+              <UnderlineInput label="Requirement Name *" value={srName} onChangeText={setSrName} placeholder="e.g. Collar Piping, Pocket Zip, Express" />
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Category (Optional)" value={srCategory} onChangeText={setSrCategory} placeholder="All / Men / Shirt" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <UnderlineInput label="Extra Charge (Rs.)" value={srExtraPrice} onChangeText={setSrExtraPrice} keyboardType="numeric" placeholder="0" />
+                </View>
+              </View>
+              <UnderlineInput label="Description (Optional)" value={srDesc} onChangeText={setSrDesc} placeholder="Instructions for tailor & customer..." />
+              <Pressable
+                onPress={() => setSrActive((p) => !p)}
+                style={[styles.toggleRow, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+              >
+                <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Active for Booking</Text>
+                <StatusPill status={srActive ? "ACTIVE" : "INACTIVE"} />
+              </Pressable>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                <AnimatedPressable
+                  onPress={() => setSrFormOpen(false)}
+                  style={[styles.btnOutline, { borderColor: tokens.border, borderRadius: tokens.radius }]}
+                >
+                  <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.foreground }}>Cancel</Text>
+                </AnimatedPressable>
+                <AnimatedPressable
+                  disabled={srSaving}
+                  onPress={() => void saveSpecialRequirement()}
+                  style={[styles.btnFlex, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: srSaving ? 0.65 : 1 }]}
+                >
+                  {srSaving ? <ActivityIndicator size="small" color={tokens.primaryForeground} /> : null}
+                  <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
+                    {srSaving ? "Saving..." : srEditingId ? "Update" : "Add Requirement"}
+                  </Text>
+                </AnimatedPressable>
+              </View>
+            </View>
+          ) : null}
+
+          {specialReqs.filter((sr) => !search.trim() || JSON.stringify(sr).toLowerCase().includes(search.trim().toLowerCase())).length === 0 ? (
+            <RoleEmptyOrLoading loading={loading} emptyText="No special requirements added yet. Tap + New to add reusable stitching options." />
+          ) : (
+            specialReqs
+              .filter((sr) => !search.trim() || JSON.stringify(sr).toLowerCase().includes(search.trim().toLowerCase()))
+              .map((sr) => (
+                <View
+                  key={sr.id}
+                  style={[styles.rowCard, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}
+                >
+                  <View style={{ flex: 1, gap: 3 }}>
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                      <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>{String(sr.name)}</Text>
+                      <StatusPill status={sr.isActive ? "ACTIVE" : "INACTIVE"} />
+                    </View>
+                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                      {Number(sr.extraPrice || 0) > 0 ? `+Rs. ${Number(sr.extraPrice).toLocaleString("en-IN")}` : "Included"}
+                      {sr.category ? ` • ${String(sr.category)}` : ""}
+                      {sr.description ? ` • ${String(sr.description)}` : ""}
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+                    {canEdit ? (
+                      <Pressable
+                        onPress={() => {
+                          setSrEditingId(sr.id)
+                          setSrName(String(sr.name || ""))
+                          setSrCategory(String(sr.category || ""))
+                          setSrExtraPrice(String(sr.extraPrice ?? 0))
+                          setSrDesc(String(sr.description || ""))
+                          setSrActive(Boolean(sr.isActive))
+                          setSrFormOpen(true)
+                        }}
+                        style={{ padding: 6 }}
+                      >
+                        <Pencil size={15} color={tokens.accent} />
+                      </Pressable>
+                    ) : null}
+                    {canDelete ? (
+                      <Pressable
+                        disabled={actingId === sr.id}
+                        onPress={() => deleteSpecialRequirement(sr.id)}
+                        style={{ padding: 6 }}
+                      >
+                        {actingId === sr.id ? (
+                          <ActivityIndicator size="small" color={tokens.destructive} />
+                        ) : (
+                          <Trash2 size={15} color={tokens.destructive} />
+                        )}
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+              ))
+          )}
+        </View>
+      ) : null}
+
+      {!(section === "stitching_services" && serviceTab === "special_requirements") ? (
+        <>
+
       {selectedIds.length > 0 ? (
         <View style={[styles.multiBar, { backgroundColor: tokens.card, borderColor: tokens.accent, borderRadius: tokens.radius }]}>
           <View style={styles.multiTop}>
-            <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-              {selectedIds.length} selected
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+              {bulkBusy ? <ActivityIndicator size="small" color={tokens.accent} /> : null}
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                {bulkBusy ? "Updating..." : `${selectedIds.length} selected`}
+              </Text>
+            </View>
             <View style={{ flexDirection: "row", gap: 12 }}>
               <Pressable
                 onPress={() =>
@@ -877,6 +1314,8 @@ export function RoleCatalogAndContentPanel({
           })}
         </View>
       )}
+        </>
+      ) : null}
     </View>
   )
 }

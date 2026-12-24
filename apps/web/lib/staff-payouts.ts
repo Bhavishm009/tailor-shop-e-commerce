@@ -215,7 +215,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
     staffById.set(u.id, {
       id: u.id,
       name: u.name,
-      email: u.email,
+      email: u.email || "",
       phone: u.phone,
       role: roles.includes("CUTTER") && !roles.includes("TAILOR") ? "CUTTER" : "TAILOR",
       specializations: u.tailorProfile?.specializations || "",
@@ -282,7 +282,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
   const ensureSummary = (u: {
     id: string
     name: string
-    email: string
+    email?: string | null
     phone?: string | null
     role: string
   }) => {
@@ -290,7 +290,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
       summaryMap.set(u.id, {
         id: u.id,
         name: u.name,
-        email: u.email,
+        email: u.email || "",
         phone: u.phone,
         role: u.role === "CUTTER" ? "CUTTER" : "TAILOR",
         specializations: "",
@@ -339,7 +339,7 @@ export async function loadUnifiedStaffPayoutLedger(filterUserId?: string) {
       targetId: assignment.id,
       tailorId: assignment.tailor.id,
       tailorName: assignment.tailor.name,
-      tailorEmail: assignment.tailor.email,
+      tailorEmail: assignment.tailor.email || "",
       staffRole,
       orderId: assignment.stitchingOrder.id,
       orderCode: `ST-${assignment.stitchingOrder.id.slice(-6).toUpperCase()}`,

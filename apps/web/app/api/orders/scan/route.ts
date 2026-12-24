@@ -29,6 +29,7 @@ function buildOrderSummary(
   order: {
     id: string
     stitchingService: string
+    specialRequirements?: unknown
     clothType: string
     clothSource: string
     clothName: string | null
@@ -58,6 +59,7 @@ function buildOrderSummary(
     id: order.id,
     orderCode: `ST-${order.id.slice(-6).toUpperCase()}`,
     stitchingService: order.stitchingService,
+    specialRequirements: order.specialRequirements ?? [],
     clothType: order.clothType,
     clothSource: order.clothSource,
     clothName: order.clothName,
@@ -168,11 +170,11 @@ export async function GET(request: Request) {
     const isAdminOrManager = userRoles.includes("ADMIN") || userRoles.includes("MANAGER")
     const isStaffOnly =
       !isAdminOrManager && (userRoles.includes("TAILOR") || userRoles.includes("CUTTER"))
+    const isWorkshopOrOffice =
+      isAdminOrManager || isStaffOnly || userRoles.includes("CUSTOMER_CARE") || userRoles.includes("ACCOUNTANT")
 
-    if (!isAdminOrManager && !isStaffOnly && !userRoles.includes("CUSTOMER_CARE") && !userRoles.includes("ACCOUNTANT")) {
-      if (order.customerId !== session.user.id) {
-        return NextResponse.json({ error: "You can only scan your own order QR code." }, { status: 403 })
-      }
+    if (!isWorkshopOrOffice) {
+      return NextResponse.json({ error: "QR Scanner is available for atelier staff only." }, { status: 403 })
     }
 
     const candidates = isAdminOrManager ? await loadWorkshopCandidates() : { availableCutters: [], availableTailors: [] }
@@ -244,16 +246,9 @@ export async function POST(request: Request) {
       hideCustomerPhone: isWorkshopOnly,
     }
 
-    // Customer or Office Viewer scan (read-only live tracking + shared images)
+    // Workshop QR scanner is strictly for staff roles (never exposed to customers)
     if (!isAdminOrManager && !isCutter && !isTailor) {
-      if (!isOfficeStaff && order.customerId !== session.user.id) {
-        return NextResponse.json({ error: "You can only scan your own order QR code." }, { status: 403 })
-      }
-      return NextResponse.json({
-        order: buildOrderSummary(order, summaryOpts),
-        actionTaken: "TRACKING_VIEW",
-        message: `Order ST-${order.id.slice(-6).toUpperCase()} status: ${order.status}.`,
-      })
+      return NextResponse.json({ error: "QR Scanner is available for atelier staff only." }, { status: 403 })
     }
 
     if (order.status === "CANCELLED") {
@@ -311,6 +306,7 @@ export async function POST(request: Request) {
           includeStaff: true,
           link: "/tailor/orders",
           siteUrl,
+          mediaUrls: updated.fabricImage ? [updated.fabricImage] : undefined,
         })
         return NextResponse.json({
           order: buildOrderSummary(updated, summaryOpts),

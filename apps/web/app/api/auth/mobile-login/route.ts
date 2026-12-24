@@ -6,41 +6,46 @@ import { getAuthSecret } from "@/lib/auth-secret"
 import { signMobileToken } from "@/lib/mobile-auth"
 import { getEffectivePermissionsForUser } from "@/lib/permissions"
 import { ALL_ROLES, formatRolesLabel, getDashboardByRole, normalizeUserRoles, ROLE_LABELS, type AppRole } from "@/lib/role-routes"
+import { getUserOtpTargetKey, resolveUserByIdentifier } from "@/lib/user-lookup"
 
 export async function POST(request: Request) {
   try {
     const body = (await request.json()) as {
       mode?: "password" | "otp"
       email?: string
+      identifier?: string
       password?: string
       otp?: string
     }
 
-    const email = body.email?.trim().toLowerCase() || ""
+    const identifier = body.identifier?.trim() || body.email?.trim() || ""
     const mode = body.mode === "otp" || (body.otp && !body.password) ? "otp" : "password"
 
-    if (!email) {
-      return NextResponse.json({ error: "Email is required." }, { status: 400 })
+    if (!identifier) {
+      return NextResponse.json({ error: "Mobile number or email is required." }, { status: 400 })
     }
 
-    const user = await db.user.findUnique({
-      where: { email },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        password: true,
-        role: true,
-        roles: true,
-        phone: true,
-        profileImage: true,
-        tenantId: true,
-        tenant: { select: { name: true } },
-      },
-    })
+    const matched = await resolveUserByIdentifier(identifier)
+    const user = matched
+      ? await db.user.findUnique({
+          where: { id: matched.id },
+          select: {
+            id: true,
+            email: true,
+            name: true,
+            password: true,
+            role: true,
+            roles: true,
+            phone: true,
+            profileImage: true,
+            tenantId: true,
+            tenant: { select: { name: true } },
+          },
+        })
+      : null
 
     if (!user) {
-      return NextResponse.json({ error: "Invalid email or credentials." }, { status: 401 })
+      return NextResponse.json({ error: "Invalid mobile number, email, or credentials." }, { status: 401 })
     }
 
     if (mode === "otp") {
@@ -48,7 +53,10 @@ export async function POST(request: Request) {
       if (!code) {
         return NextResponse.json({ error: "OTP code is required." }, { status: 400 })
       }
-      const valid = await verifyAndConsumeLoginOtp(email, code)
+      const otpKey = getUserOtpTargetKey(user)
+      const valid =
+        (await verifyAndConsumeLoginOtp(otpKey, code)) ||
+        (user.email ? await verifyAndConsumeLoginOtp(user.email, code) : false)
       if (!valid) {
         return NextResponse.json({ error: "Invalid or expired OTP code." }, { status: 401 })
       }
@@ -59,7 +67,7 @@ export async function POST(request: Request) {
       }
       const valid = await verifyPassword(password, user.password)
       if (!valid) {
-        return NextResponse.json({ error: "Invalid email or password." }, { status: 401 })
+        return NextResponse.json({ error: "Invalid login credentials." }, { status: 401 })
       }
     }
 
@@ -78,7 +86,8 @@ export async function POST(request: Request) {
       signMobileToken(
         {
           id: user.id,
-          email: user.email,
+          email: user.email || null,
+          phone: user.phone || null,
           name: user.name,
           role,
           roles: userRoles,
@@ -94,7 +103,7 @@ export async function POST(request: Request) {
       token,
       user: {
         id: user.id,
-        email: user.email,
+        email: user.email || "",
         name: user.name,
         role,
         roles: userRoles,

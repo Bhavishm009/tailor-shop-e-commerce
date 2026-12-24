@@ -951,6 +951,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   mapPickBtn: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 16,
     height: 42,
     borderWidth: 1,
     flexDirection: "row",
@@ -959,6 +961,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   outlineBtn: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 16,
     height: 42,
     borderWidth: 1,
     alignItems: "center",
@@ -971,7 +975,11 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   primaryBtn: {
-    height: 46,
+    alignSelf: "flex-end",
+    minWidth: 180,
+    paddingHorizontal: 20,
+    minHeight: 44,
+    paddingVertical: 10,
     alignItems: "center",
     justifyContent: "center",
   },

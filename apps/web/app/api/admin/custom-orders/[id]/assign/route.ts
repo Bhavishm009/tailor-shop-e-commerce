@@ -2,6 +2,8 @@ import { NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { notifyOrderLifecycle } from "@/lib/order-notifications"
+import { enqueueOutboundMessages, type EnqueueOutboundInput } from "@/lib/message-queue"
+import { buildCutterReceipt, buildTailorReceipt } from "@/lib/receipts"
 import { normalizeUserRoles } from "@/lib/role-routes"
 import { roleWhere } from "@/lib/role-queries"
 
@@ -40,6 +42,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         customer: {
           select: { id: true, name: true },
         },
+        measurement: true,
         assignment: true,
       },
     })
@@ -158,6 +161,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         includeStaff: true,
         link: "/tailor/orders",
         siteUrl,
+        mediaUrls: updatedOrder.fabricImage ? [updatedOrder.fabricImage] : undefined,
       })
       return NextResponse.json({ updatedOrder, whatsappLinks: notifyResult.whatsappLinks })
     }
@@ -215,36 +219,162 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const orderCode = `ST-${order.id.slice(-6).toUpperCase()}`
     const siteUrl = new URL(request.url).origin
     const allWhatsappLinks: Awaited<ReturnType<typeof notifyOrderLifecycle>>["whatsappLinks"] = []
+    const queueBatch: EnqueueOutboundInput[] = []
 
     if (assignedCutter) {
-      const notifyCutter = await notifyOrderLifecycle({
-        type: "CUSTOM_ORDER_CUTTER_ASSIGNED",
-        title: `Order ${orderCode} assigned to Cutter`,
-        message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} assigned to Cutter ${assignedCutter.name}.`,
-        targetUserIds: [assignedCutter.id, order.customerId],
-        includeStaff: true,
-        link: "/tailor/orders",
+      const cutterReceipt = buildCutterReceipt({
+        cutterName: assignedCutter.name,
+        cutterPhone: assignedCutter.phone,
+        orderCode,
+        garmentName: order.stitchingService,
+        clothType: order.clothType,
+        clothSource: order.clothSource,
+        clothName: order.clothName,
+        customerName: order.customer.name,
+        measurement: order.measurement
+          ? {
+              name: order.measurement.name,
+              chest: order.measurement.chest,
+              waist: order.measurement.waist,
+              hip: order.measurement.hip,
+              shoulder: order.measurement.shoulder,
+              sleeveLength: order.measurement.sleeveLength,
+              garmentLength: order.measurement.garmentLength,
+              measurementData: order.measurement.measurementData as Record<string, unknown> | null,
+              notes: order.measurement.notes,
+            }
+          : null,
+        specialRequirements: order.specialRequirements,
+        notes: order.notes,
+        fabricImage: updated.updatedOrder.fabricImage,
+        workshopUrl: `${siteUrl}/tailor/orders`,
         siteUrl,
       })
-      allWhatsappLinks.push(...notifyCutter.whatsappLinks)
+      if (assignedCutter.phone) {
+        queueBatch.push({
+          channel: "WHATSAPP",
+          eventType: "CUSTOM_ORDER_CUTTER_ASSIGNED",
+          recipientRole: "CUTTER",
+          recipientUserId: assignedCutter.id,
+          recipientName: assignedCutter.name,
+          recipientPhone: assignedCutter.phone,
+          subject: cutterReceipt.subject,
+          bodyText: cutterReceipt.bodyText,
+          mediaUrls: cutterReceipt.mediaUrls,
+          whatsappUrl: cutterReceipt.whatsappUrl,
+          whatsappMobileUrl: cutterReceipt.whatsappMobileUrl,
+        })
+        allWhatsappLinks.push({
+          userId: assignedCutter.id,
+          name: assignedCutter.name,
+          role: "CUTTER",
+          phone: assignedCutter.phone,
+          whatsappUrl: cutterReceipt.whatsappUrl,
+          whatsappMobileUrl: cutterReceipt.whatsappMobileUrl,
+          message: cutterReceipt.bodyText,
+        })
+      }
+      if (assignedCutter.email) {
+        queueBatch.push({
+          channel: "EMAIL",
+          eventType: "CUSTOM_ORDER_CUTTER_ASSIGNED",
+          recipientRole: "CUTTER",
+          recipientUserId: assignedCutter.id,
+          recipientName: assignedCutter.name,
+          recipientEmail: assignedCutter.email,
+          subject: cutterReceipt.subject,
+          bodyText: cutterReceipt.bodyText,
+          bodyHtml: cutterReceipt.bodyHtml,
+          mediaUrls: cutterReceipt.mediaUrls,
+        })
+      }
     }
 
     if (assignedTailor) {
-      const notifyTailor = await notifyOrderLifecycle({
-        type: "CUSTOM_ORDER_ASSIGNED",
-        title: `Order ${orderCode} assigned to Tailor`,
-        message: `${order.stitchingService} (${orderCode}) for ${order.customer.name} assigned to Tailor ${assignedTailor.name}.`,
-        targetUserIds: [assignedTailor.id, order.customerId],
-        includeStaff: true,
-        link: "/tailor/orders",
+      const tailorReceipt = buildTailorReceipt({
+        tailorName: assignedTailor.name,
+        tailorPhone: assignedTailor.phone,
+        orderCode,
+        garmentName: order.stitchingService,
+        clothType: order.clothType,
+        clothName: order.clothName,
+        cutterName: assignedCutter?.name || order.cutterName,
+        measurement: order.measurement
+          ? {
+              name: order.measurement.name,
+              chest: order.measurement.chest,
+              waist: order.measurement.waist,
+              hip: order.measurement.hip,
+              shoulder: order.measurement.shoulder,
+              sleeveLength: order.measurement.sleeveLength,
+              garmentLength: order.measurement.garmentLength,
+              measurementData: order.measurement.measurementData as Record<string, unknown> | null,
+              notes: order.measurement.notes,
+            }
+          : null,
+        specialRequirements: order.specialRequirements,
+        notes: order.notes,
+        fabricImage: updated.updatedOrder.fabricImage,
+        payoutRate: service.tailorRate,
+        workshopUrl: `${siteUrl}/tailor/orders`,
         siteUrl,
       })
-      for (const link of notifyTailor.whatsappLinks) {
-        if (!allWhatsappLinks.some((x) => x.userId === link.userId && x.role === link.role)) {
-          allWhatsappLinks.push(link)
-        }
+      if (assignedTailor.phone) {
+        queueBatch.push({
+          channel: "WHATSAPP",
+          eventType: "CUSTOM_ORDER_ASSIGNED",
+          recipientRole: "TAILOR",
+          recipientUserId: assignedTailor.id,
+          recipientName: assignedTailor.name,
+          recipientPhone: assignedTailor.phone,
+          subject: tailorReceipt.subject,
+          bodyText: tailorReceipt.bodyText,
+          mediaUrls: tailorReceipt.mediaUrls,
+          whatsappUrl: tailorReceipt.whatsappUrl,
+          whatsappMobileUrl: tailorReceipt.whatsappMobileUrl,
+        })
+        allWhatsappLinks.push({
+          userId: assignedTailor.id,
+          name: assignedTailor.name,
+          role: "TAILOR",
+          phone: assignedTailor.phone,
+          whatsappUrl: tailorReceipt.whatsappUrl,
+          whatsappMobileUrl: tailorReceipt.whatsappMobileUrl,
+          message: tailorReceipt.bodyText,
+        })
+      }
+      if (assignedTailor.email) {
+        queueBatch.push({
+          channel: "EMAIL",
+          eventType: "CUSTOM_ORDER_ASSIGNED",
+          recipientRole: "TAILOR",
+          recipientUserId: assignedTailor.id,
+          recipientName: assignedTailor.name,
+          recipientEmail: assignedTailor.email,
+          subject: tailorReceipt.subject,
+          bodyText: tailorReceipt.bodyText,
+          bodyHtml: tailorReceipt.bodyHtml,
+          mediaUrls: tailorReceipt.mediaUrls,
+        })
       }
     }
+
+    if (queueBatch.length > 0) {
+      await enqueueOutboundMessages(queueBatch, { flushNow: true }).catch((err) =>
+        console.error("[admin/custom-orders/assign/queue]", err),
+      )
+    }
+
+    await notifyOrderLifecycle({
+      type: assignedCutter ? "CUSTOM_ORDER_CUTTER_ASSIGNED" : "CUSTOM_ORDER_ASSIGNED",
+      title: `Order ${orderCode} workshop updated`,
+      message: `${order.stitchingService} (${orderCode}) updated for ${order.customer.name}.`,
+      targetUserIds: [order.customerId],
+      includeStaff: true,
+      link: "/customer/orders",
+      siteUrl,
+      mediaUrls: updated.updatedOrder.fabricImage ? [updated.updatedOrder.fabricImage] : undefined,
+    })
 
     return NextResponse.json({
       ...updated,

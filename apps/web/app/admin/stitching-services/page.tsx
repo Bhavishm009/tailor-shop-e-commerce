@@ -1,6 +1,6 @@
 "use client"
 
-import { FormEvent, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useRef, useState, FormEvent } from "react"
 import { Card } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -45,6 +45,9 @@ type StitchingService = {
   category: string
   name: string
   image?: string | null
+  fabricStitchingImage?: string | null
+  fabricOnlyImage?: string | null
+  fabricMetersPerUnit?: number
   measurementType?: string | null
   measurementGuideImage?: string | null
   measurementFields?: MeasurementField[] | null
@@ -55,11 +58,23 @@ type StitchingService = {
   createdAt: string
 }
 
+type SpecialRequirement = {
+  id: string
+  name: string
+  description?: string | null
+  category?: string | null
+  extraPrice: number
+  isActive: boolean
+}
+
 type ServiceFormState = {
   id: string
   category: string
   name: string
   image: string
+  fabricStitchingImage: string
+  fabricOnlyImage: string
+  fabricMetersPerUnit: string
   measurementType: string
   measurementGuideImage: string
   measurementFields: Array<{ clientId: string; key: string; label: string; unit?: string; image?: string | null }>
@@ -81,6 +96,9 @@ const initialForm: ServiceFormState = {
   category: "",
   name: "",
   image: "",
+  fabricStitchingImage: "",
+  fabricOnlyImage: "",
+  fabricMetersPerUnit: "1.5",
   measurementType: "CUSTOM",
   measurementGuideImage: "",
   measurementFields: [{ clientId: createClientId(), key: "measurement_1", label: "", unit: "in", image: null }],
@@ -107,6 +125,16 @@ export default function AdminStitchingServicesPage() {
   const [services, setServices] = useState<StitchingService[]>([])
   const [loading, setLoading] = useState(true)
   const [actingId, setActingId] = useState<string | null>(null)
+  const [pageTab, setPageTab] = useState<"SERVICES" | "REQUIREMENTS">("SERVICES")
+  const [requirements, setRequirements] = useState<SpecialRequirement[]>([])
+  const [srName, setSrName] = useState("")
+  const [srCategory, setSrCategory] = useState("")
+  const [srExtraPrice, setSrExtraPrice] = useState("0")
+  const [srDesc, setSrDesc] = useState("")
+  const [srActive, setSrActive] = useState(true)
+  const [srEditingId, setSrEditingId] = useState("")
+  const [srSaving, setSrSaving] = useState(false)
+  const [srActingId, setSrActingId] = useState<string | null>(null)
 
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState<"ALL" | "ACTIVE" | "INACTIVE">("ALL")
@@ -138,8 +166,21 @@ export default function AdminStitchingServicesPage() {
     }
   }
 
+  const loadRequirements = async () => {
+    try {
+      const res = await fetch("/api/admin/special-requirements", { cache: "no-store" })
+      if (res.ok) {
+        const list = (await res.json()) as SpecialRequirement[]
+        if (Array.isArray(list)) setRequirements(list)
+      }
+    } catch {
+      // ignore load failure
+    }
+  }
+
   useEffect(() => {
     void loadServices()
+    void loadRequirements()
   }, [])
 
   const filtered = useMemo(() => {
@@ -175,6 +216,9 @@ export default function AdminStitchingServicesPage() {
       category: service.category,
       name: service.name,
       image: service.image || "",
+      fabricStitchingImage: service.fabricStitchingImage || "",
+      fabricOnlyImage: service.fabricOnlyImage || "",
+      fabricMetersPerUnit: String(service.fabricMetersPerUnit ?? 1.5),
       measurementType: service.measurementType || "CUSTOM",
       measurementGuideImage: service.measurementGuideImage || "",
       measurementFields: fields,
@@ -310,6 +354,12 @@ export default function AdminStitchingServicesPage() {
         category: form.category,
         name: form.name,
         image: form.image.trim() || null,
+        fabricStitchingImage: form.fabricStitchingImage.trim() || null,
+        fabricOnlyImage: form.fabricOnlyImage.trim() || null,
+        fabricMetersPerUnit:
+          form.fabricMetersPerUnit.trim() && Number(form.fabricMetersPerUnit) > 0
+            ? Number(form.fabricMetersPerUnit)
+            : 1.5,
         measurementType: form.measurementType,
         measurementGuideImage: form.measurementGuideImage || null,
         measurementFields,
@@ -357,13 +407,222 @@ export default function AdminStitchingServicesPage() {
     }
   }
 
+  const onSaveRequirement = async (e: FormEvent) => {
+    e.preventDefault()
+    if (!srName.trim()) {
+      toast.error("Special requirement name is required.")
+      return
+    }
+    setSrSaving(true)
+    try {
+      const res = await fetch(
+        srEditingId ? `/api/admin/special-requirements/${srEditingId}` : "/api/admin/special-requirements",
+        {
+          method: srEditingId ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            name: srName.trim(),
+            category: srCategory.trim() || null,
+            extraPrice: Number(srExtraPrice) || 0,
+            description: srDesc.trim() || null,
+            isActive: srActive,
+          }),
+        },
+      )
+      if (!res.ok) {
+        const d = (await res.json().catch(() => ({}))) as { error?: string }
+        toast.error(d.error || "Failed to save special requirement.")
+        return
+      }
+      toast.success(srEditingId ? "Special requirement updated." : "Special requirement added.")
+      setSrEditingId("")
+      setSrName("")
+      setSrCategory("")
+      setSrExtraPrice("0")
+      setSrDesc("")
+      setSrActive(true)
+      await loadRequirements()
+    } finally {
+      setSrSaving(false)
+    }
+  }
+
+  const onToggleRequirement = async (reqItem: SpecialRequirement) => {
+    setSrActingId(reqItem.id)
+    try {
+      const res = await fetch(`/api/admin/special-requirements/${reqItem.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: !reqItem.isActive }),
+      })
+      if (res.ok) {
+        toast.success(reqItem.isActive ? "Special requirement disabled." : "Special requirement enabled.")
+        await loadRequirements()
+      }
+    } finally {
+      setSrActingId(null)
+    }
+  }
+
+  const onDeleteRequirement = async (id: string) => {
+    setSrActingId(id)
+    try {
+      const res = await fetch(`/api/admin/special-requirements/${id}`, { method: "DELETE" })
+      if (res.ok) {
+        toast.success("Special requirement deleted.")
+        await loadRequirements()
+      }
+    } finally {
+      setSrActingId(null)
+    }
+  }
+
   return (
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
-      <div className="flex items-center justify-between gap-3">
-        <h1 className="text-2xl md:text-3xl font-bold">Stitching Services</h1>
-        {canAdd ? <Button type="button" onClick={openCreate}>Add Service</Button> : null}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-2xl md:text-3xl font-bold">Stitching Services &amp; Requirements</h1>
+          <div className="flex rounded-lg border bg-muted/40 p-1">
+            <Button
+              type="button"
+              size="sm"
+              variant={pageTab === "SERVICES" ? "default" : "ghost"}
+              onClick={() => setPageTab("SERVICES")}
+            >
+              Services ({services.length})
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant={pageTab === "REQUIREMENTS" ? "default" : "ghost"}
+              onClick={() => setPageTab("REQUIREMENTS")}
+            >
+              Special Requirements ({requirements.length})
+            </Button>
+          </div>
+        </div>
+        {canAdd && pageTab === "SERVICES" ? <Button type="button" onClick={openCreate}>Add Service</Button> : null}
       </div>
 
+      {pageTab === "REQUIREMENTS" ? (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[360px_minmax(0,1fr)]">
+          <Card className="h-fit p-5 space-y-4">
+            <h2 className="text-lg font-semibold">
+              {srEditingId ? "Edit Special Requirement" : "Add Special Requirement"}
+            </h2>
+            <form onSubmit={(e) => void onSaveRequirement(e)} className="space-y-3">
+              <div className="space-y-1">
+                <label className="text-xs font-medium">Requirement Name *</label>
+                <Input value={srName} onChange={(e) => setSrName(e.target.value)} placeholder="e.g. Collar Piping, Double Stitch" required />
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">Category (Optional)</label>
+                  <Input value={srCategory} onChange={(e) => setSrCategory(e.target.value)} placeholder="All or Shirt/Kurta" />
+                </div>
+                <div className="space-y-1">
+                  <label className="text-xs font-medium">Extra Charge (Rs.)</label>
+                  <Input type="number" min="0" step="1" value={srExtraPrice} onChange={(e) => setSrExtraPrice(e.target.value)} />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <label className="text-xs font-medium">Description (Optional)</label>
+                <Input value={srDesc} onChange={(e) => setSrDesc(e.target.value)} placeholder="Tailoring instructions shown in studio" />
+              </div>
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={srActive} onChange={(e) => setSrActive(e.target.checked)} />
+                <span>Active for customers &amp; staff</span>
+              </label>
+              <div className="flex flex-wrap gap-2 pt-1">
+                {srEditingId ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setSrEditingId("")
+                      setSrName("")
+                      setSrCategory("")
+                      setSrExtraPrice("0")
+                      setSrDesc("")
+                      setSrActive(true)
+                    }}
+                  >
+                    Cancel Edit
+                  </Button>
+                ) : null}
+                <Button type="submit" size="sm" disabled={srSaving}>
+                  {srSaving ? <><Spinner className="mr-1.5 h-3.5 w-3.5" />Saving...</> : srEditingId ? "Update Requirement" : "Add Requirement"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <h2 className="text-lg font-semibold">Saved Special Requirements ({requirements.length})</h2>
+            {requirements.length === 0 ? (
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                No special requirements added yet. Add reusable add-ons like piping, hidden zip, or urgent delivery on the left.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {requirements.map((reqItem) => (
+                  <div key={reqItem.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+                    <div className="space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="font-semibold text-sm">{reqItem.name}</p>
+                        {reqItem.category ? <Badge variant="outline">{reqItem.category}</Badge> : null}
+                        <Badge variant="secondary">
+                          {reqItem.extraPrice > 0 ? `+Rs. ${reqItem.extraPrice}` : "Included"}
+                        </Badge>
+                        <Badge variant={reqItem.isActive ? "default" : "secondary"}>
+                          {reqItem.isActive ? "ACTIVE" : "INACTIVE"}
+                        </Badge>
+                      </div>
+                      {reqItem.description ? <p className="text-xs text-muted-foreground">{reqItem.description}</p> : null}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setSrEditingId(reqItem.id)
+                          setSrName(reqItem.name)
+                          setSrCategory(reqItem.category || "")
+                          setSrExtraPrice(String(reqItem.extraPrice || 0))
+                          setSrDesc(reqItem.description || "")
+                          setSrActive(reqItem.isActive)
+                        }}
+                      >
+                        Edit
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        disabled={srActingId === reqItem.id}
+                        onClick={() => void onToggleRequirement(reqItem)}
+                      >
+                        {srActingId === reqItem.id ? <Spinner className="h-3.5 w-3.5" /> : reqItem.isActive ? "Disable" : "Enable"}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="destructive"
+                        disabled={srActingId === reqItem.id}
+                        onClick={() => void onDeleteRequirement(reqItem.id)}
+                      >
+                        Delete
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
+      ) : (
       <Card className="p-4 md:p-6 space-y-4">
         <div className="flex flex-wrap items-center gap-3">
           <div className="w-full max-w-2xl space-y-1">
@@ -462,6 +721,7 @@ export default function AdminStitchingServicesPage() {
           </div>
         )}
       </Card>
+      )}
 
       <Sheet open={panelOpen} onOpenChange={setPanelOpen}>
         <SheetContent side="right" className="w-full sm:max-w-2xl overflow-y-auto p-0">
@@ -506,6 +766,10 @@ export default function AdminStitchingServicesPage() {
                 <label htmlFor="service-cutter-rate" className="text-sm font-medium">Cutter Rate</label>
                 <Input id="service-cutter-rate" value={form.cutterRate} onChange={(e) => setForm((prev) => ({ ...prev, cutterRate: e.target.value }))} type="number" min="0" step="0.01" placeholder="Cutter rate (optional)" />
               </div>
+              <div className="space-y-1">
+                <label htmlFor="service-fabric-meters" className="text-sm font-medium">Default Fabric Meters / Piece</label>
+                <Input id="service-fabric-meters" value={form.fabricMetersPerUnit} onChange={(e) => setForm((prev) => ({ ...prev, fabricMetersPerUnit: e.target.value }))} type="number" min="0.1" step="0.1" placeholder="1.5" />
+              </div>
             </div>
 
             <div className="rounded-md border bg-muted/10 p-3 space-y-2.5">
@@ -541,6 +805,32 @@ export default function AdminStitchingServicesPage() {
                   onChange={(e) => setForm((prev) => ({ ...prev, image: e.target.value }))}
                   placeholder="https://ik.imagekit.io/..."
                 />
+              </div>
+              <div className="grid grid-cols-1 gap-2 pt-1 md:grid-cols-2">
+                <div className="space-y-1">
+                  <label htmlFor="service-fabric-stitching-image" className="text-xs font-medium text-muted-foreground">
+                    Fabric + Stitching Image URL (Optional)
+                  </label>
+                  <Input
+                    id="service-fabric-stitching-image"
+                    className="bg-background"
+                    value={form.fabricStitchingImage}
+                    onChange={(e) => setForm((prev) => ({ ...prev, fabricStitchingImage: e.target.value }))}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label htmlFor="service-fabric-only-image" className="text-xs font-medium text-muted-foreground">
+                    Fabric Only Image URL (Optional)
+                  </label>
+                  <Input
+                    id="service-fabric-only-image"
+                    className="bg-background"
+                    value={form.fabricOnlyImage}
+                    onChange={(e) => setForm((prev) => ({ ...prev, fabricOnlyImage: e.target.value }))}
+                    placeholder="https://..."
+                  />
+                </div>
               </div>
             </div>
 

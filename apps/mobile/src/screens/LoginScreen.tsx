@@ -54,14 +54,20 @@ export function LoginScreen({
   const [error, setError] = useState("")
   const [info, setInfo] = useState("")
 
-  const isEmailValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
+  const isEmailValid = (() => {
+    const trimmed = email.trim()
+    if (!trimmed) return false
+    if (trimmed.includes("@")) return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)
+    const digits = trimmed.replace(/\D/g, "")
+    return /^(?:91|0)?[6-9]\d{9}$/.test(digits)
+  })()
 
   const submitPassword = async () => {
     setSubmitted(true)
     setError("")
     setInfo("")
     if (!isEmailValid || !password) {
-      setError("Enter a valid email and password.")
+      setError("Enter a valid mobile number or email and password.")
       return
     }
     setBusy(true)
@@ -80,7 +86,7 @@ export function LoginScreen({
     setError("")
     setInfo("")
     if (!isEmailValid) {
-      setError("Enter a valid registered email first.")
+      setError("Enter a valid registered mobile number or email first.")
       return
     }
     setBusy(true)
@@ -100,7 +106,7 @@ export function LoginScreen({
     setError("")
     setInfo("")
     if (!isEmailValid || otp.trim().length < 4) {
-      setError("Enter a valid email and the OTP code.")
+      setError("Enter a valid mobile number or email and OTP code.")
       return
     }
     setBusy(true)
@@ -133,7 +139,7 @@ export function LoginScreen({
     setError("")
     setInfo("")
     if (!isEmailValid) {
-      setError("Enter a valid registered email address.")
+      setError("Enter a valid registered mobile number or email.")
       return
     }
     setBusy(true)
@@ -153,7 +159,7 @@ export function LoginScreen({
     setError("")
     setInfo("")
     if (!isEmailValid) {
-      setError("Enter a valid registered email address.")
+      setError("Enter a valid registered mobile number or email.")
       return
     }
     if (!/^\d{6}$/.test(resetOtp.trim())) {
@@ -202,7 +208,7 @@ export function LoginScreen({
           <Text style={[styles.title, { color: tokens.foreground }]}>Sign In to {tokens.brandName}</Text>
         </View>
         <Text style={[styles.subtitle, { color: tokens.mutedForeground }]}>
-          Use your email password, OTP, or device biometrics to continue.
+          Sign in with your mobile number or email (password, OTP, or device biometrics).
         </Text>
 
         {/* Biometric Quick Sign-In */}
@@ -270,7 +276,7 @@ export function LoginScreen({
           >
             <Mail size={14} color={mode === "otp" ? tokens.foreground : tokens.mutedForeground} />
             <Text style={{ fontSize: 13, fontWeight: "600", color: mode === "otp" ? tokens.foreground : tokens.mutedForeground }}>
-              Email OTP
+              OTP Login
             </Text>
           </Pressable>
         </View>
@@ -288,14 +294,14 @@ export function LoginScreen({
         ) : null}
 
         <UnderlineInput
-          label="Email"
+          label="Mobile Number or Email"
           required
           value={email}
           onChangeText={setEmail}
-          placeholder="you@example.com"
+          placeholder="9876543210 or you@example.com"
           autoCapitalize="none"
-          keyboardType="email-address"
-          errorText={submitted && !isEmailValid ? "Enter a valid email address." : ""}
+          keyboardType="default"
+          errorText={submitted && !isEmailValid ? "Enter a valid 10-digit mobile number or email." : ""}
         />
 
         {mode === "password" ? (

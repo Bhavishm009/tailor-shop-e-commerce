@@ -27,7 +27,7 @@ type AdminOrderDetail = {
     email: string
     phone?: string | null
   }
-  measurement: {
+  measurement?: {
     name?: string | null
     chest?: number | null
     waist?: number | null
@@ -37,7 +37,7 @@ type AdminOrderDetail = {
     garmentLength?: number | null
     notes?: string | null
     measurementData?: Record<string, string | number | null> | null
-  }
+  } | null
   assignment?: {
     id?: string
     payoutAmount?: number
@@ -56,12 +56,19 @@ type AdminOrderDetail = {
     createdAt: string
   } | null
   stitchingService: string
+  orderType?: "STITCHING_ONLY" | "FABRIC_AND_STITCHING" | "FABRIC_ONLY"
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   serviceKey?: string | null
   clothType: string
   clothSource?: "OWN" | "FROM_US"
+  fabricMeters?: number
   clothName?: string | null
   clothPrice?: number
   stitchingPrice?: number
+  discount?: number
+  additionalCharges?: number
+  deliveryDate?: string | null
+  batchKey?: string | null
   status: "PENDING" | "ASSIGNED" | "STITCHING" | "QC" | "COMPLETED" | "DELIVERED" | "CANCELLED"
   price: number
   cutterId?: string | null
@@ -577,16 +584,45 @@ export default function AdminCustomOrderDetailPage() {
           <Card className="p-4">
             <p className="text-xs text-muted-foreground">Service</p>
             <p className="font-semibold mt-1">{order.stitchingService}</p>
-            <p className="text-xs text-muted-foreground">Cloth: {order.clothType}</p>
+            <p className="text-xs text-muted-foreground">
+              Type:{" "}
+              {order.orderType === "FABRIC_ONLY"
+                ? "Fabric Only"
+                : order.orderType === "FABRIC_AND_STITCHING"
+                  ? "Fabric + Stitching"
+                  : "Stitching Only"}
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Cloth: {order.clothType}
+              {order.fabricMeters && order.fabricMeters > 0 ? ` (${order.fabricMeters}m)` : ""}
+            </p>
             <p className="text-xs text-muted-foreground">
               Source: {order.clothSource === "FROM_US" ? `From TailorHub${order.clothName ? ` (${order.clothName})` : ""}` : "Own Cloth"}
             </p>
+            {order.deliveryDate ? (
+              <p className="text-xs text-muted-foreground">
+                Delivery: {formatDisplayDate(order.deliveryDate)}
+              </p>
+            ) : null}
           </Card>
           <Card className="p-4">
             <p className="text-xs text-muted-foreground">Amount</p>
             <p className="font-semibold mt-1">Rs. {order.price.toFixed(2)}</p>
-            <p className="text-xs text-muted-foreground">Stitching: Rs. {stitchedAmount.toFixed(2)}</p>
+            {order.orderType !== "FABRIC_ONLY" ? (
+              <p className="text-xs text-muted-foreground">Stitching: Rs. {stitchedAmount.toFixed(2)}</p>
+            ) : null}
             <p className="text-xs text-muted-foreground">Cloth: Rs. {clothAmount.toFixed(2)}</p>
+            {order.additionalCharges && order.additionalCharges > 0 ? (
+              <p className="text-xs text-muted-foreground">Additional: +Rs. {order.additionalCharges.toFixed(2)}</p>
+            ) : null}
+            {order.discount && order.discount > 0 ? (
+              <p className="text-xs text-muted-foreground">Discount: -Rs. {order.discount.toFixed(2)}</p>
+            ) : null}
+            {order.payment?.amount && order.payment.amount > 0 ? (
+              <p className="text-xs text-emerald-700 font-medium">
+                Advance Paid: Rs. {order.payment.amount.toFixed(2)} ({order.payment.status})
+              </p>
+            ) : null}
           </Card>
         </div>
       </Card>
@@ -761,6 +797,19 @@ export default function AdminCustomOrderDetailPage() {
             whatsappMessage={`Hello ${order.contactName || order.customer.name}, regarding order ${code}.`}
           />
           <p className="text-sm"><span className="text-muted-foreground">Address:</span> {formatAddress(order) || "-"}</p>
+          {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+            <div className="space-y-1">
+              <p className="text-xs font-medium text-muted-foreground">Special Requirements:</p>
+              <div className="flex flex-wrap gap-1.5">
+                {order.specialRequirements.map((sr, idx) => (
+                  <Badge key={`${sr.name}-${idx}`} variant="secondary">
+                    {sr.name}
+                    {sr.extraPrice && sr.extraPrice > 0 ? ` (+Rs. ${sr.extraPrice})` : ""}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+          ) : null}
           {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
         </Card>
 

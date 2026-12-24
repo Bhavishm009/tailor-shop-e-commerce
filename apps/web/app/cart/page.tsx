@@ -136,24 +136,29 @@ export default function CartPage() {
               </div>
 
               {session?.user ? (
-                <Button className="w-full" asChild>
-                  <Link href={checkoutHref}>
-                    {session.user.role === "CUSTOMER" ? "Proceed to Checkout" : "Go to Dashboard"}
-                  </Link>
-                </Button>
-              ) : (
-                <div className="space-y-2">
-                  <Button className="w-full" asChild>
-                    <Link href="/login?callbackUrl=%2Fcustomer%2Fproducts">Sign In &amp; Checkout</Link>
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/products">Continue Shopping</Link>
                   </Button>
-                  <Button variant="secondary" className="w-full" asChild>
+                  <Button size="sm" asChild>
+                    <Link href={checkoutHref}>
+                      {session.user.role === "CUSTOMER" ? "Proceed to Checkout" : "Go to Dashboard"}
+                    </Link>
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                  <Button variant="outline" size="sm" asChild>
+                    <Link href="/products">Continue Shopping</Link>
+                  </Button>
+                  <Button variant="secondary" size="sm" asChild>
                     <Link href="/signup?callbackUrl=%2Fcustomer%2Fproducts">Create Account &amp; Checkout</Link>
+                  </Button>
+                  <Button size="sm" asChild>
+                    <Link href="/login?callbackUrl=%2Fcustomer%2Fproducts">Sign In &amp; Checkout</Link>
                   </Button>
                 </div>
               )}
-              <Button variant="outline" className="w-full" asChild>
-                <Link href="/products">Continue Shopping</Link>
-              </Button>
             </Card>
           </div>
         )}

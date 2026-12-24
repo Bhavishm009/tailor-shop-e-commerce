@@ -7,31 +7,35 @@ import { getAuthSecret } from "@/lib/auth-secret"
 import { signMobileToken } from "@/lib/mobile-auth"
 import { getEffectivePermissionsForUser } from "@/lib/permissions"
 import { getDashboardByRole, ROLE_LABELS } from "@/lib/role-routes"
+import { findExistingUserConflict } from "@/lib/user-lookup"
 
 export async function POST(request: NextRequest) {
   try {
     const { email, name, phone, dateOfBirth } = await request.json()
     const normalizedEmail = String(email || "").trim().toLowerCase()
     const trimmedName = String(name || "").trim()
+    const rawPhone = String(phone || "").trim()
 
-    if (!normalizedEmail || !trimmedName || !phone) {
-      return NextResponse.json({ error: "Full name, email, and mobile number are required." }, { status: 400 })
+    if (!trimmedName || !rawPhone) {
+      return NextResponse.json({ error: "Full name and 10-digit mobile number are required." }, { status: 400 })
     }
 
-    if (!validateEmail(normalizedEmail)) {
-      return NextResponse.json({ error: "Enter a valid email address." }, { status: 400 })
+    if (normalizedEmail && !validateEmail(normalizedEmail)) {
+      return NextResponse.json({ error: "Enter a valid email address or leave email blank." }, { status: 400 })
     }
 
-    if (!validateIndianMobile(String(phone))) {
+    if (!validateIndianMobile(rawPhone)) {
       return NextResponse.json({ error: "Valid 10-digit Indian mobile number is required." }, { status: 400 })
     }
 
-    const existingUser = await db.user.findUnique({
-      where: { email: normalizedEmail },
+    const normalizedPhone = normalizeIndianPhone(rawPhone)
+    const conflict = await findExistingUserConflict({
+      email: normalizedEmail || null,
+      phone: normalizedPhone,
     })
 
-    if (existingUser) {
-      return NextResponse.json({ error: "Email already registered" }, { status: 400 })
+    if (conflict) {
+      return NextResponse.json({ error: conflict }, { status: 400 })
     }
 
     let parsedDob: Date | null = null
@@ -47,10 +51,10 @@ export async function POST(request: NextRequest) {
 
     const user = await db.user.create({
       data: {
-        email: normalizedEmail,
+        email: normalizedEmail || null,
         name: trimmedName,
         password: hashedPassword,
-        phone: normalizeIndianPhone(String(phone)),
+        phone: normalizedPhone,
         role: "CUSTOMER",
         dateOfBirth: parsedDob,
       },
@@ -63,7 +67,8 @@ export async function POST(request: NextRequest) {
         ? signMobileToken(
             {
               id: user.id,
-              email: user.email,
+              email: user.email || null,
+              phone: user.phone || null,
               name: user.name,
               role: "CUSTOMER",
               tenantId: user.tenantId || null,
@@ -83,7 +88,7 @@ export async function POST(request: NextRequest) {
         permissions,
         user: {
           id: user.id,
-          email: user.email,
+          email: user.email || "",
           name: user.name,
           role: user.role,
           roleLabel: ROLE_LABELS.CUSTOMER,

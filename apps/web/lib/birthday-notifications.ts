@@ -75,7 +75,7 @@ export async function runBirthdayNotificationsIfDue() {
       })
     }
 
-    if (user.notifyEmail) {
+    if (user.notifyEmail && user.email) {
       await sendBirthdayWishEmail(user.email, user.name)
     }
     notified += 1

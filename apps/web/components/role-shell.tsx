@@ -23,6 +23,7 @@ import { NotificationsDropdown } from "@/components/notifications-dropdown"
 import { ThemeToggle } from "@/components/theme-toggle"
 import { FirstLoginPasswordPrompt } from "@/components/first-login-password-prompt"
 import { GlobalQrScannerButton } from "@/components/global-qr-scanner"
+import { MessageQueueBadge } from "@/components/admin/message-queue-badge"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useAuth } from "@/hooks/use-auth"
 import { useIsMobile } from "@/hooks/use-mobile"
@@ -300,6 +301,7 @@ export function RoleShell({
             </div>
 
             <div className="flex items-center gap-2">
+              <MessageQueueBadge userRole={userRole} />
               <GlobalQrScannerButton userRole={userRole} />
               <ThemeToggle />
               <NotificationsDropdown />

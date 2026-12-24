@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto"
 
 type LoginTokenRecord = {
   userId: string
-  email: string
+  email?: string | null
   expiresAt: number
 }
 
@@ -27,10 +27,10 @@ function sign(data: string) {
   return toBase64Url(createHmac("sha256", getSigningSecret()).update(data).digest())
 }
 
-export function issuePasskeyLoginToken(input: { userId: string; email: string }) {
+export function issuePasskeyLoginToken(input: { userId: string; email?: string | null }) {
   const payload = {
     userId: input.userId,
-    email: input.email,
+    email: input.email || null,
     exp: Date.now() + TOKEN_TTL_MS,
   }
   const encodedPayload = toBase64Url(JSON.stringify(payload))
@@ -57,12 +57,12 @@ export function consumePasskeyLoginToken(token: string): LoginTokenRecord | null
       exp?: number
     }
 
-    if (!decoded.userId || !decoded.email || !decoded.exp) return null
+    if (!decoded.userId || !decoded.exp) return null
     if (decoded.exp <= Date.now()) return null
 
     return {
       userId: decoded.userId,
-      email: decoded.email,
+      email: decoded.email || null,
       expiresAt: decoded.exp,
     }
   } catch {

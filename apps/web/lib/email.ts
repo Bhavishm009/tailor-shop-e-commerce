@@ -25,7 +25,7 @@ function getSmtpConfig() {
   }
 }
 
-async function sendEmail(params: {
+export async function sendRawEmail(params: {
   to: string
   subject: string
   text: string
@@ -34,7 +34,7 @@ async function sendEmail(params: {
   const smtpConfig = getSmtpConfig()
 
   if (!smtpConfig) {
-    return process.env.NODE_ENV !== "production"
+    return false
   }
 
   const transporter = nodemailer.createTransport({
@@ -53,6 +53,25 @@ async function sendEmail(params: {
   })
 
   return true
+}
+
+export function isSmtpConfigured() {
+  return Boolean(getSmtpConfig())
+}
+
+async function sendEmail(params: {
+  to: string
+  subject: string
+  text: string
+  html: string
+}) {
+  const smtpConfig = getSmtpConfig()
+
+  if (!smtpConfig) {
+    return process.env.NODE_ENV !== "production"
+  }
+
+  return sendRawEmail(params)
 }
 
 export async function sendLoginOtpEmail(email: string, otp: string) {

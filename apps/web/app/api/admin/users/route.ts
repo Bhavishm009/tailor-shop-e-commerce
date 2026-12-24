@@ -3,10 +3,12 @@ import { db } from "@/lib/db"
 import { requirePermission } from "@/lib/api-auth"
 import { generateDefaultUserPassword, hashPassword } from "@/lib/auth-utils"
 import { sendUserCredentialsEmail } from "@/lib/email"
-import { sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
-import { normalizeIndianPhone, validateIndianMobile } from "@/lib/validation"
+import { buildUserCredentialsMessage, sendWhatsAppCredentialsMessage } from "@/lib/whatsapp"
+import { enqueueOutboundMessages } from "@/lib/message-queue"
+import { normalizeIndianPhone, validateEmail, validateIndianMobile } from "@/lib/validation"
 import { ALL_ROLES, normalizeUserRoles, pickPrimaryRole, type AppRole } from "@/lib/role-routes"
 import { roleWhere } from "@/lib/role-queries"
+import { findExistingUserConflict } from "@/lib/user-lookup"
 
 export async function GET(request: Request) {
   try {
@@ -123,8 +125,12 @@ export async function POST(request: Request) {
     const roles = normalizeUserRoles(requestedSingleRole || rawRoles[0] || "CUSTOMER", rawRoles)
     const role = pickPrimaryRole(roles, requestedSingleRole)
 
-    if (!name || !email || !phone) {
-      return NextResponse.json({ error: "Name, email and phone are required" }, { status: 400 })
+    if (!name || !phone) {
+      return NextResponse.json({ error: "Name and 10-digit mobile number are required" }, { status: 400 })
+    }
+
+    if (email && !validateEmail(email)) {
+      return NextResponse.json({ error: "Enter a valid email address or leave email blank" }, { status: 400 })
     }
 
     if (!validateIndianMobile(phone)) {
@@ -194,9 +200,13 @@ export async function POST(request: Request) {
       validAddresses[0].isDefault = true
     }
 
-    const existing = await db.user.findUnique({ where: { email } })
-    if (existing) {
-      return NextResponse.json({ error: "Email already registered" }, { status: 400 })
+    const normalizedPhone = normalizeIndianPhone(phone)
+    const conflict = await findExistingUserConflict({
+      email: email || null,
+      phone: normalizedPhone,
+    })
+    if (conflict) {
+      return NextResponse.json({ error: conflict }, { status: 400 })
     }
 
     const defaultPassword = generateDefaultUserPassword()
@@ -212,9 +222,9 @@ export async function POST(request: Request) {
       const createdUser = await tx.user.create({
         data: {
           name,
-          email,
+          email: email || null,
           password: hashedPassword,
-          phone: normalizeIndianPhone(phone),
+          phone: normalizedPhone,
           role,
           roles,
           dateOfBirth: parsedDob,
@@ -318,35 +328,70 @@ export async function POST(request: Request) {
     ).replace(/\/+$/, "")
     const loginUrl = `${siteUrl}/login`
     const encodedCreds = Buffer.from(
-      JSON.stringify({ e: user.email, p: defaultPassword }),
+      JSON.stringify({ e: user.email || user.phone || normalizedPhone, p: defaultPassword }),
       "utf8",
     ).toString("base64url")
     const embeddedLoginUrl = `${loginUrl}?c=${encodedCreds}`
 
     const appDownloadUrl = `${siteUrl}/api/app-release/download`
+    const targetPhone = user.phone || normalizedPhone
+    const waText = buildUserCredentialsMessage({
+      name: user.name,
+      email: user.email,
+      phone: targetPhone,
+      defaultPassword,
+      loginUrl,
+      embeddedLoginUrl,
+      roles: user.roles,
+      appDownloadUrl,
+    })
 
     const [whatsappResult, emailSent] = await Promise.all([
       sendWhatsAppCredentialsMessage({
-        toPhone: user.phone || phone,
+        toPhone: targetPhone,
         name: user.name,
         email: user.email,
+        phone: targetPhone,
         defaultPassword,
         loginUrl,
         embeddedLoginUrl,
         roles: user.roles,
         appDownloadUrl,
       }),
-      sendUserCredentialsEmail({
-        to: user.email,
-        name: user.name,
-        defaultPassword,
-        loginUrl,
-        embeddedLoginUrl,
-      }).catch((err) => {
-        console.error("[admin/users/email]", err)
-        return false
-      }),
+      user.email
+        ? sendUserCredentialsEmail({
+            to: user.email,
+            name: user.name,
+            defaultPassword,
+            loginUrl,
+            embeddedLoginUrl,
+          }).catch((err) => {
+            console.error("[admin/users/email]", err)
+            return false
+          })
+        : Promise.resolve(false),
     ])
+
+    // Enqueue WhatsApp fallback/retry if not immediately sent via webhook/API
+    if (!whatsappResult.sent && targetPhone) {
+      await enqueueOutboundMessages(
+        [
+          {
+            channel: "WHATSAPP",
+            eventType: "USER_CREATED",
+            recipientRole: user.role,
+            recipientUserId: user.id,
+            recipientName: user.name,
+            recipientPhone: targetPhone,
+            subject: "TailorHub Account Ready",
+            bodyText: waText,
+            whatsappUrl: whatsappResult.whatsappUrl,
+            whatsappMobileUrl: whatsappResult.whatsappMobileUrl,
+          },
+        ],
+        { flushNow: false },
+      ).catch(() => undefined)
+    }
 
     return NextResponse.json(
       {

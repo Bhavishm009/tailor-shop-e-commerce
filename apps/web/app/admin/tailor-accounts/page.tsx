@@ -714,7 +714,11 @@ export default function AdminTailorAccountsPage() {
                                   onClick={() => void payAdvance(tailor)}
                                   disabled={actionLoadingId === `advance-${tailor.id}`}
                                 >
-                                  {actionLoadingId === `advance-${tailor.id}` ? "..." : "Pay"}
+                                  {actionLoadingId === `advance-${tailor.id}` ? (
+                                    <Spinner className="h-3.5 w-3.5" />
+                                  ) : (
+                                    "Pay"
+                                  )}
                                 </Button>
                                 <Button
                                   size="sm"
@@ -821,7 +825,7 @@ export default function AdminTailorAccountsPage() {
                                       disabled={row.pendingAmount <= 0 || actionLoadingId === row.id}
                                       onClick={() => void payAmount(row)}
                                     >
-                                      {actionLoadingId === row.id ? "..." : "Pay"}
+                                      {actionLoadingId === row.id ? <Spinner className="h-3.5 w-3.5" /> : "Pay"}
                                     </Button>
                                     <Button
                                       size="sm"

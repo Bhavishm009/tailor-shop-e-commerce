@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input"
 import { FeedbackToasts } from "@/components/feedback-toasts"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import { uploadFile, isValidImageFile } from "@/lib/file-upload"
 import { usePermissions } from "@/hooks/use-permissions"
 import { CheckCircle2, Clock, MessageSquare, QrCode, Ruler, Scissors, Search, Sparkles, Upload } from "lucide-react"
@@ -25,6 +26,7 @@ type TailorOrder = {
   customerName: string
   customerEmail: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
@@ -220,6 +222,16 @@ export default function TailorOrdersPage() {
               </p>
             </div>
 
+            {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Special Req:</span>
+                {order.specialRequirements.map((sr, idx) => (
+                  <Badge key={`${sr.name}-${idx}`} variant="secondary" className="text-[11px]">
+                    {sr.name}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
             {order.fabricImage ? (
               <div className="flex items-center gap-3 pt-1" onClick={(e) => e.stopPropagation()}>
                 <a href={order.fabricImage} target="_blank" rel="noreferrer" className="shrink-0">
@@ -262,7 +274,17 @@ export default function TailorOrdersPage() {
             ) : null}
 
             <div className="flex flex-wrap gap-4 pt-1 text-xs">
-              {order.fabricImage ? (
+              {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs font-medium text-muted-foreground">Special Req:</span>
+                {order.specialRequirements.map((sr, idx) => (
+                  <Badge key={`${sr.name}-${idx}`} variant="secondary" className="text-[11px]">
+                    {sr.name}
+                  </Badge>
+                ))}
+              </div>
+            ) : null}
+            {order.fabricImage ? (
                 <a
                   href={order.fabricImage}
                   target="_blank"
@@ -287,7 +309,7 @@ export default function TailorOrdersPage() {
             </div>
           </div>
 
-          <div className="flex w-full shrink-0 flex-col gap-2 lg:w-56">
+          <div className="flex w-auto shrink-0 flex-row flex-wrap items-start gap-2 lg:flex-col lg:items-end">
             <Button
               type="button"
               size="sm"
@@ -310,7 +332,11 @@ export default function TailorOrdersPage() {
                 }}
                 disabled={updatingId === order.id}
               >
-                <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                {updatingId === order.id ? (
+                  <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <CheckCircle2 className="mr-1.5 h-3.5 w-3.5" />
+                )}
                 {updatingId === order.id ? "Updating..." : "Mark Cutting Done"}
               </Button>
             ) : null}
@@ -324,7 +350,11 @@ export default function TailorOrdersPage() {
                 }}
                 disabled={updatingId === order.id}
               >
-                <Scissors className="mr-1.5 h-3.5 w-3.5" />
+                {updatingId === order.id ? (
+                  <Spinner className="mr-1.5 h-3.5 w-3.5" />
+                ) : (
+                  <Scissors className="mr-1.5 h-3.5 w-3.5" />
+                )}
                 {updatingId === order.id ? "Updating..." : "Start Stitching"}
               </Button>
             ) : null}
@@ -335,7 +365,11 @@ export default function TailorOrdersPage() {
                 onClick={(e) => e.stopPropagation()}
               >
                 <label className="flex cursor-pointer items-center justify-center gap-1.5 text-xs font-medium text-primary">
-                  <Upload className="h-3.5 w-3.5" />
+                  {uploadingCompletedId === order.id ? (
+                    <Spinner className="h-3.5 w-3.5" />
+                  ) : (
+                    <Upload className="h-3.5 w-3.5" />
+                  )}
                   {uploadingCompletedId === order.id ? "Uploading..." : "Upload Finished Photo"}
                   <Input
                     type="file"

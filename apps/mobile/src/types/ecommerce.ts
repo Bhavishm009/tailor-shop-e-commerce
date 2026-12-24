@@ -16,6 +16,15 @@ export type ProductItem = {
   colorImages?: Record<string, string[]> | null
 }
 
+export type SpecialRequirementItem = {
+  id: string
+  name: string
+  description?: string | null
+  category?: string | null
+  extraPrice: number
+  isActive?: boolean
+}
+
 export type StitchingServiceItem = {
   id: string
   key: string
@@ -24,7 +33,8 @@ export type StitchingServiceItem = {
   image?: string | null
   customerPrice: number
   measurementType?: string | null
-  measurementFields?: Array<{ key: string; label: string; unit?: string }>
+  measurementGuideImage?: string | null
+  measurementFields?: Array<{ key: string; label: string; unit?: string; image?: string | null }>
 }
 
 export type FabricOptionItem = {
@@ -76,6 +86,7 @@ export type ReadyOrderItem = {
 export type CustomOrderItem = {
   id: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource: string
   clothName?: string | null

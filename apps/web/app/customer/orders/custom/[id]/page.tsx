@@ -15,6 +15,7 @@ import { formatDisplayDate, formatDisplayDateTime } from "@/lib/date-format"
 type CustomOrderDetail = {
   id: string
   stitchingService: string
+  specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType: string
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
@@ -339,7 +340,14 @@ export default function CustomerCustomOrderDetailPage() {
               </thead>
               <tbody>
                 <tr className="border-t">
-                  <td className="px-3 py-2">Stitching - {order.stitchingService}</td>
+                  <td className="px-3 py-2">
+                    Stitching - {order.stitchingService}
+                    {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Special Requirements: {order.specialRequirements.map((r) => (r.extraPrice && r.extraPrice > 0 ? `${r.name} (+Rs. ${r.extraPrice})` : r.name)).join(", ")}
+                      </p>
+                    ) : null}
+                  </td>
                   <td className="px-3 py-2 text-right">Rs. {(order.stitchingPrice ?? order.price).toFixed(2)}</td>
                 </tr>
                 <tr className="border-t">
