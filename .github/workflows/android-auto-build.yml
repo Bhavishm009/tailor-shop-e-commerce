@@ -6,14 +6,26 @@ on:
     paths:
       - "apps/mobile/**"
       - "scripts/release-android.mjs"
+      - ".github/workflows/android-auto-build.yml"
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-auto-release
+  cancel-in-progress: false
 
 jobs:
   build-android:
+    # Release commits created by this workflow carry [skip android-ci] so Vercel & Forkrail still deploy them.
+    if: ${{ github.event_name == 'workflow_dispatch' || (!contains(github.event.head_commit.message || '', '[skip android-ci]') && !contains(github.event.head_commit.message || '', '[skip ci]') && !startsWith(github.event.head_commit.message || '', 'chore(mobile): release Android ')) }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -27,16 +39,41 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Ensure Android SDK packages
+        run: |
+          SDKMANAGER=""
+          for cand in "${ANDROID_HOME:-}/cmdline-tools/latest/bin/sdkmanager" "${ANDROID_SDK_ROOT:-}/cmdline-tools/latest/bin/sdkmanager" "$(command -v sdkmanager || true)"; do
+            if [ -n "$cand" ] && [ -x "$cand" ]; then
+              SDKMANAGER="$cand"
+              break
+            fi
+          done
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+            "$SDKMANAGER" "build-tools;37.0.0" "ndk;27.1.12297006" "cmake;3.22.1" >/dev/null || true
+            "$SDKMANAGER" "platforms;android-37.0" >/dev/null 2>&1 || "$SDKMANAGER" "platforms;android-37" >/dev/null 2>&1 || "$SDKMANAGER" "platforms;android-36" >/dev/null 2>&1 || true
+          fi
+
       - name: Install dependencies
         run: yarn install --frozen-lockfile
 
-      - name: Build Android Release APK
-        run: node scripts/release-android.mjs
+      - name: Configure git author
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Generate Android project, bump version, build both APKs and push release
+        env:
+          EXPO_NO_TELEMETRY: "1"
+        run: node scripts/release-android.mjs --bump --push
 
       - name: Upload TailorHub Release APKs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: TailorHub-release-apks
           path: |
             TailorHub-release.apk
+            apps/web/public/downloads/TailorHub-latest.apk
             apps/web/public/downloads/TailorHub-vercel-latest.apk
+          if-no-files-found: error

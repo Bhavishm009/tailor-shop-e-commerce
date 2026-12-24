@@ -2,6 +2,7 @@ import fs from "fs"
 import path from "path"
 import { db } from "@/lib/db"
 import { broadcastSystemNotification } from "@/lib/broadcast-notification"
+import androidReleaseManifest from "../public/downloads/android-release.json"
 
 export type AppReleaseInfo = {
   platform: string
@@ -25,7 +26,7 @@ const DEFAULT_ANDROID_RELEASE: AppReleaseInfo = {
 
 let bootSyncPromise: Promise<void> | null = null
 
-export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
+function readJsonReleaseFile(): Partial<AppReleaseInfo> | null {
   try {
     const candidates = [
       path.join(process.cwd(), "public", "downloads", "android-release.json"),
@@ -40,6 +41,19 @@ export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
     // ignore invalid release json
   }
   return null
+}
+
+export function readJsonReleaseFallback(): Partial<AppReleaseInfo> | null {
+  // The JSON file is imported statically so the release manifest is always
+  // available inside serverless functions (Vercel does not bundle public/ files
+  // into the function). Keep reading it from disk too for self-hosted runs
+  // where the file can be replaced without rebuilding the server.
+  const bundled = androidReleaseManifest as Partial<AppReleaseInfo>
+  const fromDisk = readJsonReleaseFile()
+  if (fromDisk && Number(fromDisk.versionCode || 0) > Number(bundled.versionCode || 0)) {
+    return fromDisk
+  }
+  return bundled
 }
 
 export async function dispatchAppUpdateNotifications(release: {
@@ -135,16 +149,32 @@ export async function getLatestAppRelease(platform = "android"): Promise<AppRele
   const fileFallback = readJsonReleaseFallback()
   const fileCode = Number(fileFallback?.versionCode || 0)
 
-  if (platform === "android") {
-    void syncReleaseManifestAndNotify()
-  }
-
   try {
     const row = await db.appRelease.findFirst({
       where: { platform, isActive: true },
       orderBy: [{ versionCode: "desc" }, { createdAt: "desc" }],
     })
-    if (row && (!fileFallback || platform !== "android" || row.versionCode >= fileCode)) {
+    if (platform === "android" && fileCode > 0 && (!row || row.versionCode < fileCode)) {
+      await syncReleaseManifestAndNotify()
+      const refreshed = await db.appRelease.findFirst({
+        where: { platform, isActive: true },
+        orderBy: [{ versionCode: "desc" }, { createdAt: "desc" }],
+      })
+      if (refreshed) {
+        return {
+          platform: refreshed.platform,
+          versionName: refreshed.versionName,
+          versionCode: refreshed.versionCode,
+          apkUrl: refreshed.apkUrl,
+          releaseNotes: refreshed.releaseNotes,
+          isMandatory: refreshed.isMandatory,
+          updatedAt: refreshed.updatedAt.toISOString(),
+        }
+      }
+    } else if (row && (!fileFallback || platform !== "android" || row.versionCode >= fileCode)) {
+      if (platform === "android") {
+        void syncReleaseManifestAndNotify()
+      }
       return {
         platform: row.platform,
         versionName: row.versionName,

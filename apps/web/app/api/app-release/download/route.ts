@@ -63,7 +63,11 @@ export async function GET(request: Request) {
 
     // On Vercel serverless, public/ static assets are served by Edge CDN rather than bundled into the function.
     if (process.env.VERCEL === "1" || Boolean(process.env.VERCEL_URL)) {
-      return NextResponse.redirect(`${origin}/downloads/${apkFilename}`, 302)
+      const cdnUrl = `${origin}/downloads/${apkFilename}?v=${release.versionCode}`
+      return NextResponse.redirect(cdnUrl, {
+        status: 302,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      })
     }
 
     return NextResponse.json(

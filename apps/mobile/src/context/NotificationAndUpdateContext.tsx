@@ -235,7 +235,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     async (manual = false) => {
       if (updateCheckInFlightRef.current) return
       const now = Date.now()
-      if (!manual && now - lastUpdateCheckAtRef.current < 3 * 60_000) {
+      if (!manual && now - lastUpdateCheckAtRef.current < 45_000) {
         return
       }
       updateCheckInFlightRef.current = true
@@ -287,9 +287,12 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
 
   const downloadAndInstallUpdate = useCallback(async () => {
     if (!availableUpdate) return
-    const targetUrl = availableUpdate.apkUrl.startsWith("http")
+    const rawTargetUrl = availableUpdate.apkUrl.startsWith("http")
       ? availableUpdate.apkUrl
       : `${apiBaseUrl}${availableUpdate.apkUrl.startsWith("/") ? "" : "/"}${availableUpdate.apkUrl}`
+    const targetUrl = rawTargetUrl.includes("v=")
+      ? rawTargetUrl
+      : `${rawTargetUrl}${rawTargetUrl.includes("?") ? "&" : "?"}v=${availableUpdate.versionCode}`
 
     if (Platform.OS !== "android") {
       await Linking.openURL(targetUrl)
@@ -300,7 +303,8 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     setDownloadProgress(0)
     setUpdateError("")
     try {
-      const destUri = `${FileSystem.cacheDirectory}TailorHub-v${availableUpdate.versionName}.apk`
+      const destUri = `${FileSystem.cacheDirectory}TailorHub-v${availableUpdate.versionName}-${availableUpdate.versionCode}.apk`
+      await FileSystem.deleteAsync(destUri, { idempotent: true }).catch(() => undefined)
       const resumable = FileSystem.createDownloadResumable(targetUrl, destUri, {}, (progress) => {
         if (progress.totalBytesExpectedToWrite > 0) {
           setDownloadProgress(
@@ -309,8 +313,12 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         }
       })
       const result = await resumable.downloadAsync()
-      if (!result?.uri) {
-        throw new Error("Download failed.")
+      if (!result?.uri || (typeof result.status === "number" && (result.status < 200 || result.status >= 300))) {
+        throw new Error(`Download failed (status ${result?.status ?? "unknown"}).`)
+      }
+      const info = await FileSystem.getInfoAsync(result.uri)
+      if (!info.exists || ("size" in info && typeof info.size === "number" && info.size < 500_000)) {
+        throw new Error("Downloaded APK file appears incomplete.")
       }
       const contentUri = await FileSystem.getContentUriAsync(result.uri)
       await IntentLauncher.startActivityAsync("android.intent.action.VIEW", {

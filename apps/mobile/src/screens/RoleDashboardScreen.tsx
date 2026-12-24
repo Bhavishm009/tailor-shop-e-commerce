@@ -23,6 +23,7 @@ import {
   Check,
   ChevronRight,
   DollarSign,
+  Download,
   FileText,
   Fingerprint,
   KeyRound,
@@ -57,6 +58,7 @@ import {
 } from "../config/roles"
 import { useMobileTheme } from "../context/ThemeContext"
 import { useAuth } from "../context/AuthContext"
+import { useNotificationsAndUpdate } from "../context/NotificationAndUpdateContext"
 import { BrandLogoMark } from "../components/BrandLogoMark"
 import { AnimatedPressable, FadeSlideView, PulseDot } from "../components/Motion"
 import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
@@ -155,6 +157,14 @@ export function RoleDashboardScreen({
   const insets = useSafeAreaInsets()
   const { tokens, isDark, toggleTheme, refreshAppearance, apiBaseUrl } = useMobileTheme()
   const { user, permissions, can, refreshPermissions, logout, authFetch, biometricSupported, biometricEnabled, toggleBiometrics } = useAuth()
+  const {
+    availableUpdate,
+    showUpdateModal,
+    checkForUpdates,
+    checkingUpdate,
+    currentVersionName,
+    updateError,
+  } = useNotificationsAndUpdate()
 
   const [drawerMounted, setDrawerMounted] = useState(false)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false)
@@ -654,7 +664,9 @@ export function RoleDashboardScreen({
             <Text style={[styles.workspaceTitle, { color: tokens.foreground }]}>{user.name}</Text>
             <Text style={{ fontSize: 13, color: tokens.mutedForeground }}>{user.email}</Text>
             {user.phone ? <Text style={{ fontSize: 13, color: tokens.mutedForeground }}>{user.phone}</Text> : null}
-            <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>Server: {apiBaseUrl}</Text>
+            <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>
+              Server: {apiBaseUrl} • v{currentVersionName}
+            </Text>
 
             <View style={styles.actionRow}>
               <AnimatedPressable
@@ -671,6 +683,46 @@ export function RoleDashboardScreen({
               >
                 <LogOut size={14} color={tokens.destructive} />
                 <Text style={{ fontSize: 13, fontWeight: "600", color: tokens.destructive }}>Logout</Text>
+              </AnimatedPressable>
+            </View>
+          </View>
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
+                <Download size={18} color={tokens.accent} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>
+                    {availableUpdate ? `Update Ready: v${availableUpdate.versionName}` : "Android App Updates"}
+                  </Text>
+                  <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                    {availableUpdate
+                      ? "Tap Install Update to download & install the latest TailorHub release."
+                      : updateError || `Installed version v${currentVersionName}`}
+                  </Text>
+                </View>
+              </View>
+              <AnimatedPressable
+                disabled={checkingUpdate}
+                onPress={() => (availableUpdate ? showUpdateModal() : void checkForUpdates(true))}
+                style={[
+                  styles.actionBtn,
+                  {
+                    backgroundColor: availableUpdate ? tokens.accent : tokens.secondary,
+                    borderColor: availableUpdate ? tokens.accent : tokens.border,
+                    borderRadius: tokens.radius,
+                    opacity: checkingUpdate ? 0.65 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={{
+                    fontSize: 12,
+                    fontWeight: "700",
+                    color: availableUpdate ? tokens.accentForeground : tokens.foreground,
+                  }}
+                >
+                  {availableUpdate ? "Install" : checkingUpdate ? "Checking..." : "Check Update"}
+                </Text>
               </AnimatedPressable>
             </View>
           </View>
@@ -703,6 +755,33 @@ export function RoleDashboardScreen({
     // Dashboard overview with KPI cards & Quick Launch workspace grid
     return (
       <View style={{ gap: 16 }}>
+        {availableUpdate ? (
+          <AnimatedPressable
+            onPress={showUpdateModal}
+            style={[
+              styles.card,
+              {
+                backgroundColor: tokens.sidebarAccent,
+                borderColor: tokens.accent,
+                borderRadius: tokens.radius + 2,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+              },
+            ]}
+          >
+            <Download size={18} color={tokens.sidebarAccentForeground} />
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.sidebarAccentForeground }}>
+                App Update Ready: v{availableUpdate.versionName}
+              </Text>
+              <Text style={{ fontSize: 11, color: tokens.foreground }}>
+                Tap to download and install the latest TailorHub release.
+              </Text>
+            </View>
+            <ChevronRight size={16} color={tokens.sidebarAccentForeground} />
+          </AnimatedPressable>
+        ) : null}
         <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
           <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
             <View style={[styles.roleBadge, { backgroundColor: tokens.sidebarAccent, borderColor: tokens.border }]}>

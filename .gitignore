@@ -36,14 +36,12 @@ apps/mobile/.env*
 LOCAL_CREDENTIALS.md
 LOCAL_*.md
 
-# vercel & cloudflare
+# local Windows ACL recovery backups (never commit or push)
+.dsh-acl-recovery/
+
+# vercel
 .vercel
 apps/web/.vercel
-.open-next/
-apps/web/.open-next/
-.wrangler/
-apps/web/.wrangler/
-cloudflare-env.d.ts
 
 # typescript
 *.tsbuildinfo

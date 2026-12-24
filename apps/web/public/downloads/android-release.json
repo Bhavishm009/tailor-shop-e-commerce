@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.13",
-  "versionCode": 15,
+  "versionName": "1.1.14",
+  "versionCode": 16,
   "apkUrl": "/api/app-release/download",
-  "releaseNotes": "WhatsApp share prompts for customers, tailors, cutters, orders & payouts + deploy auto-update notifications",
+  "releaseNotes": "Auto-update modal & banner across all roles, deployment-isolated Vercel & Forkrail APKs, strict craft filters, QR order picker & cross-platform uploads.",
   "isMandatory": false,
-  "updatedAt": "2026-12-22T18:15:25.813Z"
+  "updatedAt": "2026-12-24T16:28:14.533Z"
 }
