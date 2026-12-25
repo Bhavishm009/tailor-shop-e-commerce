@@ -33,6 +33,7 @@ export type RoleNavKey =
   | "stitching_services"
   | "fabrics"
   | "reviews"
+  | "message_outbox"
   | "notifications"
   | "settings"
   | "measurements"
@@ -77,20 +78,24 @@ export const ROLE_WORKSPACE_TITLES: Record<AppRole, string> = {
 }
 
 const ADMIN_AND_MANAGER_ITEMS: MobileRoleNavItem[] = [
+  // 1. Core Business Operations
   { key: "dashboard", label: "Dashboard", permissionModule: "dashboard" },
-  { key: "users", label: "Customers", permissionModule: "users" },
-  { key: "roles", label: "Business Users & Tailors", permissionModule: "roles_permissions" },
-  { key: "permissions", label: "Permissions Matrix", permissionModule: "roles_permissions" },
-  { key: "products", label: "Products", permissionModule: "products" },
-  { key: "product_masters", label: "Product Masters", permissionModule: "products" },
-  { key: "blogs", label: "Blogs", permissionModule: "blogs" },
-  { key: "orders", label: "Ready-Made Orders", permissionModule: "ready_made_orders" },
   { key: "custom_orders", label: "Custom Orders", permissionModule: "custom_orders" },
+  { key: "orders", label: "Ready-Made Orders", permissionModule: "ready_made_orders" },
   { key: "chats", label: "Order Chats", permissionModule: "chats" },
+  { key: "users", label: "Customers", permissionModule: "users" },
   { key: "tailor_accounts", label: "Tailor Accounts", permissionModule: "tailor_payouts" },
+  // 2. Studio & Product Catalog
   { key: "stitching_services", label: "Stitching Services", permissionModule: "stitching_services" },
   { key: "fabrics", label: "Fabrics", permissionModule: "fabrics" },
+  { key: "products", label: "Products", permissionModule: "products" },
+  { key: "product_masters", label: "Product Masters", permissionModule: "products" },
+  // 3. Team, Outbox & Content
+  { key: "roles", label: "Business Users & Tailors", permissionModule: "roles_permissions" },
+  { key: "permissions", label: "Permissions Matrix", permissionModule: "roles_permissions" },
+  { key: "message_outbox", label: "Auto-Message Outbox", permissionModule: "settings" },
   { key: "reviews", label: "Reviews", permissionModule: "reviews" },
+  { key: "blogs", label: "Blogs", permissionModule: "blogs" },
   { key: "notifications", label: "Notifications", permissionModule: "settings" },
   { key: "settings", label: "Settings", permissionModule: "settings" },
 ]

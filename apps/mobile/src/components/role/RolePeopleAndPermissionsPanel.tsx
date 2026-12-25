@@ -7,6 +7,15 @@ import { openWhatsAppUrl, promptWhatsAppShare } from "../../utils/whatsapp"
 import { AddressMapPickerModal } from "../AddressMapPickerModal"
 import { MobileImageUploader } from "../MobileImageUploader"
 import { MobileSearchableSelect } from "../MobileSearchableSelect"
+import { MobileServiceSelector } from "../MobileServiceSelector"
+import {
+  FilterChipGroup,
+  FilterDatePresetSection,
+  FilterMultiChipGroup,
+  getPresetDateBounds,
+  MobileFilterSheet,
+  MobileFilterTriggerButton,
+} from "../MobileFilterSheet"
 import { AnimatedPressable } from "../Motion"
 import { ContactPickerButton } from "../ContactPickerButton"
 import { UnderlineInput } from "../UnderlineInput"
@@ -199,6 +208,13 @@ export function RolePeopleAndPermissionsPanel({
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [roleFilter, setRoleFilter] = useState("ALL")
+  const [selectedRolesFilter, setSelectedRolesFilter] = useState<string[]>([])
+  const [statusFilter, setStatusFilter] = useState("ALL")
+  const [sortBy, setSortBy] = useState("newest")
+  const [datePreset, setDatePreset] = useState("ALL")
+  const [customFrom, setCustomFrom] = useState("")
+  const [customTo, setCustomTo] = useState("")
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
 
   const [subView, setSubView] = useState<SubView>("list")
   const [selected, setSelected] = useState<UserDetailPayload | null>(null)
@@ -341,6 +357,12 @@ export function RolePeopleAndPermissionsPanel({
   useEffect(() => {
     setSearch("")
     setRoleFilter("ALL")
+    setSelectedRolesFilter([])
+    setStatusFilter("ALL")
+    setSortBy("newest")
+    setDatePreset("ALL")
+    setCustomFrom("")
+    setCustomTo("")
     setSelected(null)
     setSelectedIds([])
     setEditingId(null)
@@ -1131,15 +1153,43 @@ export function RolePeopleAndPermissionsPanel({
     }
   }
 
+  const activePeopleFilterCount = useMemo(() => {
+    let count = 0
+    if (selectedRolesFilter.length > 0) count += 1
+    if (statusFilter !== "ALL") count += 1
+    if (sortBy !== "newest") count += 1
+    if (datePreset !== "ALL") count += 1
+    return count
+  }, [datePreset, selectedRolesFilter.length, sortBy, statusFilter])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return rows.filter((r) => {
+    const { from, to } = getPresetDateBounds(datePreset, customFrom, customTo)
+    const list = rows.filter((r) => {
       const rRoles = normalizeMobileRoles(r.role, r.roles)
       if (section === "roles" && roleFilter !== "ALL" && !rRoles.includes(roleFilter as AppRole)) return false
+      if (selectedRolesFilter.length > 0 && !selectedRolesFilter.some((sr) => rRoles.includes(sr as AppRole))) return false
+      if (statusFilter === "ACTIVE" && (r.status || "ACTIVE").toUpperCase() !== "ACTIVE") return false
+      if (statusFilter === "INACTIVE" && (r.status || "ACTIVE").toUpperCase() === "ACTIVE") return false
+      if (from || to) {
+        const dt = r.createdAt ? new Date(r.createdAt) : null
+        if (!dt || Number.isNaN(dt.getTime())) return false
+        if (from && dt < from) return false
+        if (to && dt > to) return false
+      }
       if (!q) return true
       return `${r.name} ${r.email} ${r.phone || ""} ${rRoles.join(" ")}`.toLowerCase().includes(q)
     })
-  }, [roleFilter, rows, search, section])
+
+    const sorted = [...list]
+    sorted.sort((a, b) => {
+      if (sortBy === "oldest") return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+      if (sortBy === "name_asc") return a.name.localeCompare(b.name)
+      if (sortBy === "name_desc") return b.name.localeCompare(a.name)
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    })
+    return sorted
+  }, [customFrom, customTo, datePreset, roleFilter, rows, search, section, selectedRolesFilter, sortBy, statusFilter])
 
   if (section === "permissions") {
     const currentRoleMap = permMatrix?.[activePermRole] || {}
@@ -1626,83 +1676,14 @@ export function RolePeopleAndPermissionsPanel({
                   No active tailoring services found.
                 </Text>
               ) : (
-                <View style={{ gap: 8 }}>
-                  {services.map((svc) => {
-                    const count = optItems.filter((it) => it.serviceKey === svc.key).length
-                    const picked = count > 0
-                    return (
-                      <View
-                        key={svc.id}
-                        style={{
-                          flexDirection: "row",
-                          alignItems: "center",
-                          gap: 10,
-                          borderWidth: 1,
-                          borderColor: picked ? tokens.primary : tokens.border,
-                          backgroundColor: picked ? tokens.secondary : tokens.background,
-                          borderRadius: tokens.radius,
-                          padding: 8,
-                        }}
-                      >
-                        {svc.image ? (
-                          <Image
-                            source={{ uri: svc.image }}
-                            style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: tokens.card }}
-                          />
-                        ) : (
-                          <View
-                            style={{
-                              width: 44,
-                              height: 44,
-                              borderRadius: 8,
-                              backgroundColor: tokens.card,
-                              alignItems: "center",
-                              justifyContent: "center",
-                            }}
-                          >
-                            <Scissors size={18} color={tokens.mutedForeground} />
-                          </View>
-                        )}
-                        <View style={{ flex: 1 }}>
-                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                            {svc.name}
-                          </Text>
-                          <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                            {svc.category} • Rs. {svc.customerPrice.toLocaleString("en-IN")}
-                          </Text>
-                        </View>
-                        {picked ? (
-                          <Pressable
-                            onPress={() => setOptItems((prev) => [...prev, makeMobileOrderItem(svc)])}
-                            style={[styles.chip, { borderColor: tokens.border, backgroundColor: tokens.card }]}
-                          >
-                            <Plus size={14} color={tokens.foreground} />
-                          </Pressable>
-                        ) : null}
-                        <Pressable
-                          onPress={() => {
-                            if (picked) {
-                              setOptItems((prev) => prev.filter((it) => it.serviceKey !== svc.key))
-                            } else {
-                              setOptItems((prev) => [...prev, makeMobileOrderItem(svc)])
-                            }
-                          }}
-                          style={[
-                            styles.chip,
-                            {
-                              backgroundColor: picked ? tokens.primary : tokens.card,
-                              borderColor: picked ? tokens.primary : tokens.border,
-                            },
-                          ]}
-                        >
-                          <Text style={{ fontSize: 11, fontWeight: "700", color: picked ? tokens.primaryForeground : tokens.foreground }}>
-                            {picked ? (count > 1 ? `Added (${count})` : "Added") : "Select"}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    )
-                  })}
-                </View>
+                <MobileServiceSelector
+                  services={services}
+                  selectedKeys={optItems.map((it) => it.serviceKey)}
+                  onAddService={(svc) => {
+                    const fullSvc = services.find((s) => s.key === svc.key)
+                    if (fullSvc) setOptItems((prev) => [...prev, makeMobileOrderItem(fullSvc)])
+                  }}
+                />
               )}
 
               {optItems.map((it, idx) => {
@@ -2573,6 +2554,12 @@ export function RolePeopleAndPermissionsPanel({
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search by name, email, phone..."
+        rightActions={
+          <MobileFilterTriggerButton
+            activeCount={activePeopleFilterCount}
+            onPress={() => setFilterSheetOpen(true)}
+          />
+        }
         canAdd={canAddPerson}
         addLabel={section === "users" ? "Add Customer" : "Add Staff"}
         onAdd={openCreatePage}
@@ -2580,6 +2567,59 @@ export function RolePeopleAndPermissionsPanel({
         activeFilter={roleFilter}
         onSelectFilter={setRoleFilter}
       />
+
+      <MobileFilterSheet
+        visible={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title={section === "users" ? "Filter Customers" : "Filter Staff & Tailors"}
+        onReset={() => {
+          setRoleFilter("ALL")
+          setSelectedRolesFilter([])
+          setStatusFilter("ALL")
+          setSortBy("newest")
+          setDatePreset("ALL")
+          setCustomFrom("")
+          setCustomTo("")
+        }}
+      >
+        <FilterMultiChipGroup
+          label="Roles"
+          selected={selectedRolesFilter}
+          options={ALL_ROLES_LIST.map((r) => ({ value: r, label: ROLE_LABELS[r] || r }))}
+          onToggle={(r) =>
+            setSelectedRolesFilter((prev) => (prev.includes(r) ? prev.filter((x) => x !== r) : [...prev, r]))
+          }
+        />
+        <FilterChipGroup
+          label="Account Status"
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "ALL", label: "All Status" },
+            { value: "ACTIVE", label: "Active" },
+            { value: "INACTIVE", label: "Inactive" },
+          ]}
+        />
+        <FilterChipGroup
+          label="Sort Users"
+          value={sortBy}
+          onChange={setSortBy}
+          options={[
+            { value: "newest", label: "Newest" },
+            { value: "oldest", label: "Oldest" },
+            { value: "name_asc", label: "Name A-Z" },
+            { value: "name_desc", label: "Name Z-A" },
+          ]}
+        />
+        <FilterDatePresetSection
+          datePreset={datePreset}
+          onDatePresetChange={setDatePreset}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFromChange={setCustomFrom}
+          onCustomToChange={setCustomTo}
+        />
+      </MobileFilterSheet>
 
       {selectedIds.length > 0 ? (
         <View style={[styles.multiBar, { backgroundColor: tokens.card, borderColor: tokens.accent, borderRadius: tokens.radius }]}>

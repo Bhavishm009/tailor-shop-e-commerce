@@ -7,6 +7,14 @@ import { type MobileWhatsAppLink, promptWhatsAppShare } from "../../utils/whatsa
 import { AddressMapPickerModal } from "../AddressMapPickerModal"
 import { MobileImageUploader } from "../MobileImageUploader"
 import { MobileSearchableSelect } from "../MobileSearchableSelect"
+import { MobileServiceSelector } from "../MobileServiceSelector"
+import {
+  FilterChipGroup,
+  FilterDatePresetSection,
+  getPresetDateBounds,
+  MobileFilterSheet,
+  MobileFilterTriggerButton,
+} from "../MobileFilterSheet"
 import { ContactPickerButton } from "../ContactPickerButton"
 import { AnimatedPressable } from "../Motion"
 import { UnderlineInput } from "../UnderlineInput"
@@ -29,6 +37,9 @@ type OrderRecord = {
   price?: number
   stitchingPrice?: number
   clothPrice?: number
+  orderType?: "STITCHING_ONLY" | "FABRIC_AND_STITCHING" | "FABRIC_ONLY"
+  advancePaid?: number
+  payment?: { amount: number; status: string } | null
   stitchingService?: string
   specialRequirements?: Array<{ id?: string; name: string; extraPrice?: number }> | null
   clothType?: string
@@ -287,11 +298,19 @@ export function RoleOrdersPanel({
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [statusFilter, setStatusFilter] = useState("ALL")
+  const [orderTypeFilter, setOrderTypeFilter] = useState("ALL")
+  const [sortBy, setSortBy] = useState("newest")
+  const [datePreset, setDatePreset] = useState("ALL")
+  const [customFrom, setCustomFrom] = useState("")
+  const [customTo, setCustomTo] = useState("")
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
   const [scanCode, setScanCode] = useState("")
   const [scanning, setScanning] = useState(false)
 
   const [subView, setSubView] = useState<"list" | "create">("list")
   const [selected, setSelected] = useState<OrderRecord | null>(null)
+  const [orderDetailTab, setOrderDetailTab] = useState<"overview" | "assign">("overview")
+  const [collectingPayment, setCollectingPayment] = useState(false)
   const [detailLoading, setDetailLoading] = useState(false)
   const [tailors, setTailors] = useState<EligibleTailor[]>([])
   const [cutters, setCutters] = useState<EligibleTailor[]>([])
@@ -557,6 +576,7 @@ export function RoleOrdersPanel({
 
   const openOrderDetail = async (row: OrderRecord) => {
     setSelected(row)
+    setOrderDetailTab("overview")
     setTailors([])
     setCutters([])
     setDetailLoading(true)
@@ -567,11 +587,20 @@ export function RoleOrdersPanel({
           : `/api/admin/custom-orders/${row.id}`
         : `/api/admin/ready-made-orders/${row.id}`
       const res = await ctx.authFetch(detailUrl)
+      let latestOrder: OrderRecord = row
       if (res.ok) {
         const detailed = (await res.json()) as OrderRecord
+        latestOrder = detailed
         setSelected(detailed)
       }
-      if (isCustom && canEditOrder && !isTailor && row.status !== "DELIVERED" && row.status !== "CANCELLED") {
+      if (
+        isCustom &&
+        canEditOrder &&
+        !isTailor &&
+        latestOrder.orderType !== "FABRIC_ONLY" &&
+        row.status !== "DELIVERED" &&
+        row.status !== "CANCELLED"
+      ) {
         const [tRes, cRes] = await Promise.all([
           ctx.authFetch(`/api/admin/custom-orders/${row.id}/tailors?craftRole=TAILOR`),
           ctx.authFetch(`/api/admin/custom-orders/${row.id}/tailors?craftRole=CUTTER`),
@@ -683,14 +712,14 @@ export function RoleOrdersPanel({
 
   const handleAssignTailor = async (
     orderId: string,
-    opts?: { tailorId?: string; cutterId?: string; assignMode?: string },
+    opts?: { tailorId?: string; cutterId?: string; assignMode?: "TAILOR" | "CUTTER" },
   ) => {
     if (!canEditOrder) return
-    const key = opts?.cutterId
-      ? `cutter:${opts.cutterId}`
-      : opts?.tailorId
-        ? `tailor:${opts.tailorId}`
-        : `tailor:${opts?.assignMode || "AUTO"}`
+    if (!opts?.cutterId && !opts?.tailorId) {
+      Alert.alert("Select Staff", "Please choose a cutter or tailor first.")
+      return
+    }
+    const key = opts?.cutterId ? `cutter:${opts.cutterId}` : `tailor:${opts.tailorId}`
     setActingKey(key)
     try {
       const res = await ctx.authFetch(`/api/admin/custom-orders/${orderId}/assign`, {
@@ -728,6 +757,36 @@ export function RoleOrdersPanel({
       await loadList()
     } finally {
       setActingKey(null)
+    }
+  }
+
+  const handleCollectOrderPayment = async (orderId: string, amount: number) => {
+    if (!canEditOrder || amount <= 0) return
+    setCollectingPayment(true)
+    try {
+      const res = await ctx.authFetch(`/api/admin/custom-orders/${orderId}/payment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount }),
+      })
+      const json = (await res.json().catch(() => ({}))) as { error?: string; autoCompleted?: boolean }
+      if (!res.ok) {
+        const msg = json.error || "Failed to record payment."
+        ctx.showToast?.(msg, "error")
+        Alert.alert("Payment Failed", msg)
+        return
+      }
+      ctx.showToast?.(
+        json.autoCompleted ? "Paid! Fabric-Only order marked COMPLETED." : "Balance payment recorded.",
+        "success",
+      )
+      const dRes = await ctx.authFetch(`/api/admin/custom-orders/${orderId}`)
+      if (dRes.ok) {
+        setSelected((await dRes.json()) as OrderRecord)
+      }
+      await loadList()
+    } finally {
+      setCollectingPayment(false)
     }
   }
 
@@ -1192,10 +1251,28 @@ export function RoleOrdersPanel({
     }
   }
 
+  const activeOrderFilterCount = useMemo(() => {
+    let count = 0
+    if (orderTypeFilter !== "ALL") count += 1
+    if (sortBy !== "newest") count += 1
+    if (datePreset !== "ALL") count += 1
+    return count
+  }, [datePreset, orderTypeFilter, sortBy])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return rows.filter((r) => {
+    const { from, to } = getPresetDateBounds(datePreset, customFrom, customTo)
+    const list = rows.filter((r) => {
       if (statusFilter !== "ALL" && (r.status || "").toUpperCase() !== statusFilter) return false
+      if (isCustom && orderTypeFilter !== "ALL" && (r.orderType || "STITCHING_ONLY") !== orderTypeFilter) {
+        return false
+      }
+      if (from || to) {
+        const dt = r.createdAt ? new Date(r.createdAt) : null
+        if (!dt || Number.isNaN(dt.getTime())) return false
+        if (from && dt < from) return false
+        if (to && dt > to) return false
+      }
       if (!q) return true
       const hay = [
         r.id,
@@ -1212,7 +1289,22 @@ export function RoleOrdersPanel({
         .toLowerCase()
       return hay.includes(q)
     })
-  }, [rows, search, statusFilter])
+
+    const sorted = [...list]
+    sorted.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime()
+      }
+      if (sortBy === "amount_desc") {
+        return Number(b.totalAmount ?? b.price ?? 0) - Number(a.totalAmount ?? a.price ?? 0)
+      }
+      if (sortBy === "amount_asc") {
+        return Number(a.totalAmount ?? a.price ?? 0) - Number(b.totalAmount ?? b.price ?? 0)
+      }
+      return new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
+    })
+    return sorted
+  }, [customFrom, customTo, datePreset, isCustom, orderTypeFilter, rows, search, sortBy, statusFilter])
 
   const filterList = ["ALL", ...(isCustom ? CUSTOM_STATUSES : READY_STATUSES)]
 
@@ -1222,6 +1314,18 @@ export function RoleOrdersPanel({
       selected.orderCode ||
       selected.orderNumber ||
       (isCustom ? `ST-${selected.id.slice(-6).toUpperCase()}` : `Order #${selected.id.slice(-6).toUpperCase()}`)
+    const isFabricOnlyOrder = isCustom && selected.orderType === "FABRIC_ONLY"
+    const showWorkshopAssignTab =
+      isCustom &&
+      !isTailor &&
+      canEditOrder &&
+      !isFabricOnlyOrder &&
+      selected.status !== "DELIVERED" &&
+      selected.status !== "CANCELLED"
+    const activeDetailTab = showWorkshopAssignTab ? orderDetailTab : "overview"
+    const totalAmt = Number(selected.totalAmount ?? selected.price ?? 0)
+    const paidAmt = selected.payment?.status === "COMPLETED" ? Number(selected.payment.amount || 0) : Number(selected.advancePaid || 0)
+    const balanceDue = Math.max(0, Math.round((totalAmt - paidAmt) * 100) / 100)
 
     return (
       <View style={{ gap: 14 }}>
@@ -1234,6 +1338,77 @@ export function RoleOrdersPanel({
 
         {detailLoading ? <ActivityIndicator color={tokens.accent} /> : null}
 
+        {isFabricOnlyOrder ? (
+          <View
+            style={{
+              borderWidth: 1,
+              borderColor: "#16A34A",
+              backgroundColor: "rgba(22,163,74,0.08)",
+              borderRadius: tokens.radius,
+              padding: 12,
+              gap: 8,
+            }}
+          >
+            <Text style={{ fontSize: 12, fontWeight: "700", color: "#15803D" }}>
+              Fabric-Only Sale — No Cutter or Tailor Needed
+            </Text>
+            <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+              Workshop assignment is disabled for fabric-only orders. Full payment marks the order Completed automatically.
+            </Text>
+            {canEditOrder && balanceDue > 0 && selected.status !== "CANCELLED" ? (
+              <AnimatedPressable
+                disabled={collectingPayment}
+                onPress={() => void handleCollectOrderPayment(selected.id, balanceDue)}
+                style={[styles.fullBtn, { backgroundColor: "#16A34A", borderRadius: tokens.radius - 2 }]}
+              >
+                {collectingPayment ? <ActivityIndicator size="small" color="#FFFFFF" /> : null}
+                <Text style={{ fontSize: 12, fontWeight: "700", color: "#FFFFFF" }}>
+                  {collectingPayment ? "Recording Payment..." : `Collect Balance (Rs. ${balanceDue.toLocaleString("en-IN")})`}
+                </Text>
+              </AnimatedPressable>
+            ) : null}
+          </View>
+        ) : null}
+
+        {showWorkshopAssignTab ? (
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            <Pressable
+              onPress={() => setOrderDetailTab("overview")}
+              style={[
+                styles.actionChip,
+                {
+                  flex: 1,
+                  alignItems: "center",
+                  backgroundColor: activeDetailTab === "overview" ? tokens.primary : tokens.card,
+                  borderColor: activeDetailTab === "overview" ? tokens.primary : tokens.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "700", color: activeDetailTab === "overview" ? tokens.primaryForeground : tokens.foreground }}>
+                Overview &amp; Billing
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setOrderDetailTab("assign")}
+              style={[
+                styles.actionChip,
+                {
+                  flex: 1,
+                  alignItems: "center",
+                  backgroundColor: activeDetailTab === "assign" ? tokens.primary : tokens.card,
+                  borderColor: activeDetailTab === "assign" ? tokens.primary : tokens.border,
+                },
+              ]}
+            >
+              <Text style={{ fontSize: 12, fontWeight: "700", color: activeDetailTab === "assign" ? tokens.primaryForeground : tokens.foreground }}>
+                Workshop Assign
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {activeDetailTab === "overview" ? (
+          <>
         <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
           <DetailField label="Service / Type" value={selected.stitchingService || "Ready-Made Order"} />
           <DetailField label="Customer" value={selected.customer?.name || selected.contactName} />
@@ -1426,112 +1601,129 @@ export function RoleOrdersPanel({
             </View>
           </View>
         ) : null}
+          </>
+        ) : null}
 
-        {isCustom && !isTailor && canEditOrder && selected.status !== "DELIVERED" && selected.status !== "CANCELLED" ? (
-          <View style={{ gap: 10 }}>
-            <View style={{ gap: 8 }}>
+        {activeDetailTab === "assign" && showWorkshopAssignTab ? (
+          <View style={{ gap: 12 }}>
+            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
+              <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                {selected.stitchingService || "Custom Garment"} • {code}
+              </Text>
+              <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                Select cutter and/or tailor below. Assignment details &amp; fabric image are queued cleanly for WhatsApp.
+              </Text>
+            </View>
+
+            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
               <Text style={styles.subLabel(tokens)}>1. MASTER CUTTER STAGE</Text>
+              <DetailField
+                label="Current Cutter"
+                value={
+                  selected.cutterName
+                    ? `${selected.cutterName} (${selected.receivedBackAt ? "Cutting Completed" : "In Cutting"})`
+                    : "Not assigned yet"
+                }
+              />
               {cutters.length === 0 ? (
                 <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>No active cutters configured.</Text>
               ) : (
-                cutters.map((c) => {
-                  const isAssignedCutter = selected.cutterId === c.id
-                  const busyCutter = actingKey === `cutter:${c.id}`
-                  return (
-                    <Pressable
-                      key={c.id}
-                      disabled={acting}
-                      onPress={() => void handleAssignTailor(selected.id, { cutterId: c.id })}
-                      style={[
-                        styles.lineRow,
-                        {
-                          borderColor: isAssignedCutter ? tokens.accent : tokens.border,
-                          backgroundColor: tokens.card,
-                          borderRadius: tokens.radius - 2,
-                          opacity: acting && !busyCutter ? 0.65 : 1,
-                        },
-                      ]}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                          {c.name} {isAssignedCutter ? "• Current" : ""}
-                        </Text>
-                        <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                          Active cuts: {c.activeOrders} {c.specializations ? `• ${c.specializations}` : ""}
-                        </Text>
-                      </View>
-                      <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                        {busyCutter ? <ActivityIndicator size="small" color={tokens.accent} /> : null}
-                        <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
-                          {busyCutter ? "Assigning..." : isAssignedCutter ? "Assigned" : "Assign Cutter"}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  )
-                })
+                <View style={{ gap: 6 }}>
+                  {cutters.map((c) => {
+                    const isAssignedCutter = selected.cutterId === c.id
+                    const busyCutter = actingKey === `cutter:${c.id}`
+                    return (
+                      <Pressable
+                        key={c.id}
+                        disabled={acting}
+                        onPress={() => void handleAssignTailor(selected.id, { cutterId: c.id, assignMode: "CUTTER" })}
+                        style={[
+                          styles.lineRow,
+                          {
+                            borderColor: isAssignedCutter ? tokens.accent : tokens.border,
+                            backgroundColor: tokens.background,
+                            borderRadius: tokens.radius - 2,
+                            opacity: acting && !busyCutter ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                            {c.name} {isAssignedCutter ? "• Current" : ""}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                            Active cuts: {c.activeOrders} {c.specializations ? `• ${c.specializations}` : ""}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                          {busyCutter ? <ActivityIndicator size="small" color={tokens.accent} /> : null}
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                            {busyCutter ? "Assigning..." : isAssignedCutter ? "Assigned" : "Assign"}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )
+                  })}
+                </View>
               )}
             </View>
 
-            <View style={{ gap: 8 }}>
+            <View style={[styles.detailBox, { borderColor: tokens.border, backgroundColor: tokens.card, borderRadius: tokens.radius }]}>
               <Text style={styles.subLabel(tokens)}>2. MASTER TAILOR STAGE</Text>
-              <AnimatedPressable
-                disabled={acting}
-                onPress={() => void handleAssignTailor(selected.id, { assignMode: "AUTO" })}
-                style={[styles.fullBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius, opacity: acting && actingKey !== "tailor:AUTO" ? 0.65 : 1 }]}
-              >
-                {actingKey === "tailor:AUTO" ? (
-                  <ActivityIndicator size="small" color={tokens.primaryForeground} />
-                ) : (
-                  <UserCheck size={15} color={tokens.primaryForeground} />
-                )}
-                <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.primaryForeground }}>
-                  {actingKey === "tailor:AUTO" ? "Assigning Tailor..." : "Auto-Assign Best Tailor"}
-                </Text>
-              </AnimatedPressable>
-              {tailors.map((t) => {
-                const isAssignedTailor = selected.assignment?.tailorId === t.id
-                const busyTailor = actingKey === `tailor:${t.id}`
-                return (
-                  <Pressable
-                    key={t.id}
-                    disabled={acting}
-                    onPress={() => void handleAssignTailor(selected.id, { tailorId: t.id })}
-                    style={[
-                      styles.lineRow,
-                      {
-                        borderColor: isAssignedTailor ? tokens.accent : tokens.border,
-                        backgroundColor: tokens.card,
-                        borderRadius: tokens.radius - 2,
-                        opacity: acting && !busyTailor ? 0.65 : 1,
-                      },
-                    ]}
-                  >
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
-                        {t.name} {t.specializationMatch ? "• Match" : ""} {isAssignedTailor ? "• Current" : ""}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Active: {t.activeOrders} {t.specializations ? `• ${t.specializations}` : ""}
-                      </Text>
-                    </View>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
-                      {busyTailor ? <ActivityIndicator size="small" color={tokens.accent} /> : null}
-                      <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
-                        {busyTailor ? "Assigning..." : isAssignedTailor ? "Assigned" : "Assign Tailor"}
-                      </Text>
-                    </View>
-                  </Pressable>
-                )
-              })}
+              <DetailField
+                label="Current Tailor"
+                value={selected.assignment?.tailor?.name || "Not assigned yet"}
+              />
+              {tailors.length === 0 ? (
+                <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>No active tailors configured.</Text>
+              ) : (
+                <View style={{ gap: 6 }}>
+                  {tailors.map((t) => {
+                    const isAssignedTailor = selected.assignment?.tailorId === t.id
+                    const busyTailor = actingKey === `tailor:${t.id}`
+                    return (
+                      <Pressable
+                        key={t.id}
+                        disabled={acting}
+                        onPress={() => void handleAssignTailor(selected.id, { tailorId: t.id, assignMode: "TAILOR" })}
+                        style={[
+                          styles.lineRow,
+                          {
+                            borderColor: isAssignedTailor ? tokens.accent : tokens.border,
+                            backgroundColor: tokens.background,
+                            borderRadius: tokens.radius - 2,
+                            opacity: acting && !busyTailor ? 0.65 : 1,
+                          },
+                        ]}
+                      >
+                        <View style={{ flex: 1 }}>
+                          <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }}>
+                            {t.name} {t.specializationMatch ? "• Match" : ""} {isAssignedTailor ? "• Current" : ""}
+                          </Text>
+                          <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
+                            Active: {t.activeOrders} {t.specializations ? `• ${t.specializations}` : ""}
+                          </Text>
+                        </View>
+                        <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                          {busyTailor ? <ActivityIndicator size="small" color={tokens.accent} /> : null}
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                            {busyTailor ? "Assigning..." : isAssignedTailor ? "Assigned" : "Assign"}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )}
             </View>
           </View>
         ) : null}
 
-        {isCustom && isAdminOrManager && selected.status !== "PENDING" ? (
+        {activeDetailTab === "overview" && isCustom && isAdminOrManager && (selected.status !== "PENDING" || isFabricOnlyOrder) ? (
           <View style={{ gap: 8 }}>
             <Text style={styles.subLabel(tokens)}>UPDATE CUSTOM ORDER STATUS</Text>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-              {["STITCHING", "QC", "COMPLETED", "DELIVERED", "CANCELLED"].map((st) => {
+              {(isFabricOnlyOrder ? ["COMPLETED", "DELIVERED", "CANCELLED"] : ["STITCHING", "QC", "COMPLETED", "DELIVERED", "CANCELLED"]).map((st) => {
                 const active = selected.status === st
                 const busyCustom = actingKey === `custom:${st}`
                 return (
@@ -1564,7 +1756,7 @@ export function RoleOrdersPanel({
           </View>
         ) : null}
 
-        {isCustom && canEditTailorQueue ? (
+        {activeDetailTab === "overview" && isCustom && canEditTailorQueue ? (
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
             {selected.status === "PENDING" ? (
               <AnimatedPressable
@@ -1623,7 +1815,7 @@ export function RoleOrdersPanel({
           </View>
         ) : null}
 
-        {isCustom && ctx.onOpenChatOrder && ctx.can("chats", "view") ? (
+        {activeDetailTab === "overview" && isCustom && ctx.onOpenChatOrder && ctx.can("chats", "view") ? (
           <AnimatedPressable
             onPress={() => {
               const id = selected.id
@@ -1936,83 +2128,14 @@ export function RoleOrdersPanel({
               </Text>
             </View>
 
-            <View style={{ gap: 8 }}>
-              {serviceOptions.map((svc) => {
-                const count = orderItems.filter((it) => it.serviceKey === svc.key).length
-                const picked = count > 0
-                return (
-                  <View
-                    key={svc.id}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                      borderWidth: 1,
-                      borderColor: picked ? tokens.primary : tokens.border,
-                      backgroundColor: picked ? tokens.secondary : tokens.background,
-                      borderRadius: tokens.radius,
-                      padding: 8,
-                    }}
-                  >
-                    {svc.image ? (
-                      <Image
-                        source={{ uri: svc.image }}
-                        style={{ width: 44, height: 44, borderRadius: 8, backgroundColor: tokens.card }}
-                      />
-                    ) : (
-                      <View
-                        style={{
-                          width: 44,
-                          height: 44,
-                          borderRadius: 8,
-                          backgroundColor: tokens.card,
-                          alignItems: "center",
-                          justifyContent: "center",
-                        }}
-                      >
-                        <Scissors size={18} color={tokens.mutedForeground} />
-                      </View>
-                    )}
-                    <View style={{ flex: 1 }}>
-                      <Text style={{ fontSize: 13, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-                        {svc.name}
-                      </Text>
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        {svc.category} • Rs. {svc.customerPrice.toLocaleString("en-IN")}
-                      </Text>
-                    </View>
-                    {picked ? (
-                      <Pressable
-                        onPress={() => setOrderItems((prev) => [...prev, createMobileOrderItem(svc)])}
-                        style={[styles.actionChip, { borderColor: tokens.border, backgroundColor: tokens.card }]}
-                      >
-                        <Plus size={14} color={tokens.foreground} />
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      onPress={() => {
-                        if (picked) {
-                          setOrderItems((prev) => prev.filter((it) => it.serviceKey !== svc.key))
-                        } else {
-                          setOrderItems((prev) => [...prev, createMobileOrderItem(svc)])
-                        }
-                      }}
-                      style={[
-                        styles.actionChip,
-                        {
-                          backgroundColor: picked ? tokens.primary : tokens.card,
-                          borderColor: picked ? tokens.primary : tokens.border,
-                        },
-                      ]}
-                    >
-                      <Text style={{ fontSize: 11, fontWeight: "700", color: picked ? tokens.primaryForeground : tokens.foreground }}>
-                        {picked ? (count > 1 ? `Added (${count})` : "Added") : "Select"}
-                      </Text>
-                    </Pressable>
-                  </View>
-                )
-              })}
-            </View>
+            <MobileServiceSelector
+              services={serviceOptions}
+              selectedKeys={orderItems.map((it) => it.serviceKey)}
+              onAddService={(svc) => {
+                const fullSvc = serviceOptions.find((s) => s.key === svc.key)
+                if (fullSvc) setOrderItems((prev) => [...prev, createMobileOrderItem(fullSvc)])
+              }}
+            />
 
             {orderItems.map((it, idx) => {
               const svc = serviceOptions.find((s) => s.key === it.serviceKey)
@@ -2743,6 +2866,12 @@ export function RoleOrdersPanel({
         search={search}
         onSearchChange={setSearch}
         searchPlaceholder="Search by code, customer, tailor, service..."
+        rightActions={
+          <MobileFilterTriggerButton
+            activeCount={activeOrderFilterCount}
+            onPress={() => setFilterSheetOpen(true)}
+          />
+        }
         filters={filterList}
         activeFilter={statusFilter}
         onSelectFilter={setStatusFilter}
@@ -2750,6 +2879,53 @@ export function RoleOrdersPanel({
         addLabel="Book Order"
         onAdd={canCreateCustomOrder ? () => void openCreateOrderView() : undefined}
       />
+
+      <MobileFilterSheet
+        visible={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title={isCustom ? "Filter Custom Orders" : "Filter Ready-Made Orders"}
+        onReset={() => {
+          setStatusFilter("ALL")
+          setOrderTypeFilter("ALL")
+          setSortBy("newest")
+          setDatePreset("ALL")
+          setCustomFrom("")
+          setCustomTo("")
+        }}
+      >
+        {isCustom ? (
+          <FilterChipGroup
+            label="Order Type"
+            value={orderTypeFilter}
+            onChange={setOrderTypeFilter}
+            options={[
+              { value: "ALL", label: "All Types" },
+              { value: "STITCHING_ONLY", label: "Stitching Only" },
+              { value: "FABRIC_AND_STITCHING", label: "Fabric + Stitching" },
+              { value: "FABRIC_ONLY", label: "Fabric Only" },
+            ]}
+          />
+        ) : null}
+        <FilterChipGroup
+          label="Sort Orders"
+          value={sortBy}
+          onChange={setSortBy}
+          options={[
+            { value: "newest", label: "Newest" },
+            { value: "oldest", label: "Oldest" },
+            { value: "amount_desc", label: "Amount High-Low" },
+            { value: "amount_asc", label: "Amount Low-High" },
+          ]}
+        />
+        <FilterDatePresetSection
+          datePreset={datePreset}
+          onDatePresetChange={setDatePreset}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFromChange={setCustomFrom}
+          onCustomToChange={setCustomTo}
+        />
+      </MobileFilterSheet>
 
       {isCustom ? (
         <View style={[styles.scanBar, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius }]}>

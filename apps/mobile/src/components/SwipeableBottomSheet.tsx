@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Animated,
   Dimensions,
@@ -38,6 +38,17 @@ export function SwipeableBottomSheet({
   const wasVisibleRef = useRef(false)
   const parentOnCloseRef = useRef(onClose)
   parentOnCloseRef.current = onClose
+
+  const parsedMaxHeight = useMemo(() => {
+    if (typeof maxHeight === "number" && Number.isFinite(maxHeight)) return maxHeight
+    if (typeof maxHeight === "string" && maxHeight.endsWith("%")) {
+      const pct = Number(maxHeight.slice(0, -1))
+      if (Number.isFinite(pct) && pct > 0 && pct <= 100) {
+        return Math.round((SCREEN_HEIGHT * pct) / 100)
+      }
+    }
+    return Math.round(SCREEN_HEIGHT * 0.85)
+  }, [maxHeight])
 
   const animateClose = useCallback(
     (notifyParent = true) => {
@@ -149,7 +160,7 @@ export function SwipeableBottomSheet({
             style={[
               styles.sheet,
               {
-                maxHeight,
+                maxHeight: parsedMaxHeight,
                 paddingBottom: Math.max(insets.bottom + 18, 22),
                 backgroundColor: tokens.card,
                 borderColor: tokens.border,
@@ -163,7 +174,7 @@ export function SwipeableBottomSheet({
               {header ? <View style={styles.headerInner}>{header}</View> : null}
             </View>
 
-            {children}
+            <View style={styles.bodyWrap}>{children}</View>
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
@@ -189,6 +200,7 @@ const styles = StyleSheet.create({
     width: "100%",
   },
   sheet: {
+    width: "100%",
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     borderTopWidth: 1,
@@ -197,6 +209,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 18,
     paddingBottom: 22,
     overflow: "hidden",
+  },
+  bodyWrap: {
+    width: "100%",
+    flexShrink: 1,
+    minHeight: 72,
   },
   handleZone: {
     paddingTop: 10,

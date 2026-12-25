@@ -43,6 +43,7 @@ type CustomOrder = {
   customerEmail: string
   serviceKey?: string | null
   stitchingService: string
+  orderType?: "STITCHING_ONLY" | "FABRIC_AND_STITCHING" | "FABRIC_ONLY"
   clothSource?: "OWN" | "FROM_US"
   clothName?: string | null
   clothPrice?: number
@@ -333,7 +334,14 @@ export default function CustomOrdersPage() {
     setCustomToDate("")
   }
 
-  const getStatusOptionsForOrder = (order: CustomOrder) => [order.status, ...(customTransitions[order.status] || [])]
+  const getStatusOptionsForOrder = (order: CustomOrder) => {
+    if (order.orderType === "FABRIC_ONLY") {
+      if (order.status === "PENDING") return ["PENDING", "COMPLETED", "DELIVERED", "CANCELLED"] as CustomOrder["status"][]
+      if (order.status === "COMPLETED") return ["COMPLETED", "DELIVERED"] as CustomOrder["status"][]
+      return [order.status] as CustomOrder["status"][]
+    }
+    return [order.status, ...(customTransitions[order.status] || [])]
+  }
 
   return (
     <div className="p-4 md:p-8 space-y-6 md:space-y-8">
@@ -514,7 +522,13 @@ export default function CustomOrdersPage() {
                         </div>
                       </TableCell>
                       <TableCell><Badge variant={order.status === "CANCELLED" ? "destructive" : "secondary"}>{order.status}</Badge></TableCell>
-                      <TableCell>{order.assignedTailorName || "Not assigned"}</TableCell>
+                      <TableCell>
+                        {order.orderType === "FABRIC_ONLY" ? (
+                          <span className="text-xs text-muted-foreground">Fabric Only (No Workshop)</span>
+                        ) : (
+                          order.assignedTailorName || "Not assigned"
+                        )}
+                      </TableCell>
                       <TableCell>{order.payoutAmount ? `Rs. ${order.payoutAmount.toFixed(2)} (${order.payoutStatus})` : "-"}</TableCell>
                       <TableCell>Rs. {order.totalAmount.toFixed(2)}</TableCell>
                       <TableCell>
@@ -546,11 +560,14 @@ export default function CustomOrdersPage() {
                                     disabled: status === order.status,
                                   }))
                                 : []),
-                              ...(order.status === "PENDING" && canAssign
+                              ...(order.orderType !== "FABRIC_ONLY" &&
+                              order.status !== "DELIVERED" &&
+                              order.status !== "CANCELLED" &&
+                              canAssign
                                 ? [
                                     {
-                                      label: "Assign Tailor",
-                                      onSelect: () => void openAssignDialog(order.id),
+                                      label: "Workshop Assign (Tab)",
+                                      onSelect: () => router.push(`/admin/custom-orders/${order.id}?tab=assign`),
                                       separatorBefore: canEdit,
                                     },
                                   ]

@@ -436,11 +436,22 @@ export async function POST(request: NextRequest) {
       const netAdjustment = Math.round((orderAdditionalCharges - orderDiscount) * 100) / 100
       const createdOrders = []
 
+      const isAdvanceFull = orderAdvanceAmount >= grandTotal && orderAdvanceAmount > 0
+
       for (let i = 0; i < pendingPiecePayloads.length; i += 1) {
         const piece = pendingPiecePayloads[i]
         const basePiecePrice = piece.stitchingUnitPrice + piece.clothUnitPrice
         const piecePrice =
           i === 0 ? Math.max(0, Math.round((basePiecePrice + netAdjustment) * 100) / 100) : basePiecePrice
+
+        const initialStatus =
+          piece.orderType === "FABRIC_ONLY"
+            ? isAdvanceFull || piecePrice <= 0
+              ? "COMPLETED"
+              : "PENDING"
+            : piece.shouldAssignCraft && (assignedTailor || assignedCutter)
+              ? "ASSIGNED"
+              : "PENDING"
 
         const order = await tx.stitchingOrder.create({
           data: {
@@ -462,8 +473,7 @@ export async function POST(request: NextRequest) {
             price: piecePrice,
             batchKey,
             deliveryDate: parsedDeliveryDate,
-            status:
-              piece.shouldAssignCraft && (assignedTailor || assignedCutter) ? "ASSIGNED" : "PENDING",
+            status: initialStatus,
             cutterId: piece.shouldAssignCraft ? assignedCutter?.id || null : null,
             cutterName: piece.shouldAssignCraft ? assignedCutter?.name || null : null,
             cutAt: piece.shouldAssignCraft && assignedCutter ? new Date() : null,
@@ -570,7 +580,13 @@ export async function POST(request: NextRequest) {
       orderCodes,
       services: Array.from(new Set(createdOrders.map((o) => o.stitchingService))),
       totalAmount: createdOrders.reduce((sum, o) => sum + o.price, 0),
-      statusLabel: assignedCutter ? "Assigned to Cutter" : assignedTailor ? "Assigned to Tailor" : "Booked",
+      statusLabel: createdOrders.every((o) => o.status === "COMPLETED")
+        ? "Completed (Paid)"
+        : assignedCutter
+          ? "Assigned to Cutter"
+          : assignedTailor
+            ? "Assigned to Tailor"
+            : "Booked",
       measurement: primaryMeasurement
         ? {
             name: primaryMeasurement.name,

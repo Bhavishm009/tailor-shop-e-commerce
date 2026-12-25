@@ -102,7 +102,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Custom order not found" }, { status: 404 })
     }
     const nextStatus = body.status as StitchingOrderStatus
-    if (!isValidCustomTransition(existing.status as StitchingOrderStatus, nextStatus)) {
+    if (!isValidCustomTransition(existing.status as StitchingOrderStatus, nextStatus, existing.orderType)) {
       return NextResponse.json({ error: `Invalid status transition from ${existing.status} to ${body.status}` }, { status: 400 })
     }
     if (nextStatus === "ASSIGNED") {

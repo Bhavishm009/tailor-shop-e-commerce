@@ -1,9 +1,16 @@
-import React, { useCallback, useEffect, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native"
 import { Bell, ChevronRight, DollarSign, History, MessageSquare, Palette, Send } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { type MobileWhatsAppLink, promptWhatsAppShare } from "../../utils/whatsapp"
 import { AnimatedPressable } from "../Motion"
+import {
+  FilterChipGroup,
+  FilterDatePresetSection,
+  getPresetDateBounds,
+  MobileFilterSheet,
+  MobileFilterTriggerButton,
+} from "../MobileFilterSheet"
 import { UnderlineInput } from "../UnderlineInput"
 import { formatDisplayDateTime } from "../../utils/dateFormat"
 import {
@@ -66,6 +73,13 @@ export function RoleFinanceAndCarePanel({
   const [payoutTotals, setPayoutTotals] = useState<Record<string, unknown> | null>(null)
   const [payoutView, setPayoutView] = useState<"STAFF" | "ORDERS" | "HISTORY">("STAFF")
   const [roleFilter, setRoleFilter] = useState<"ALL" | "TAILOR" | "CUTTER">("ALL")
+  const [payoutSearch, setPayoutSearch] = useState("")
+  const [payoutStatusFilter, setPayoutStatusFilter] = useState("ALL")
+  const [orderStatusFilter, setOrderStatusFilter] = useState("ALL")
+  const [payoutDatePreset, setPayoutDatePreset] = useState("ALL")
+  const [payoutCustomFrom, setPayoutCustomFrom] = useState("")
+  const [payoutCustomTo, setPayoutCustomTo] = useState("")
+  const [payoutFilterOpen, setPayoutFilterOpen] = useState(false)
   const [activePayout, setActivePayout] = useState<(Record<string, unknown> & { id: string }) | null>(null)
   const [payAmount, setPayAmount] = useState("")
   const [payMethod, setPayMethod] = useState<"CASH" | "UPI" | "BANK_TRANSFER" | "CHEQUE">("CASH")
@@ -837,9 +851,45 @@ export function RoleFinanceAndCarePanel({
       )
     }
 
-    const filteredStaff = staffAccounts.filter((s) => roleFilter === "ALL" || String(s.role || "TAILOR") === roleFilter)
-    const filteredOrders = payoutRows.filter((r) => roleFilter === "ALL" || String(r.staffRole || "TAILOR") === roleFilter)
-    const filteredHistory = paymentHistory.filter((h) => roleFilter === "ALL" || String(h.staffRole || "TAILOR") === roleFilter)
+    const { from: payoutFrom, to: payoutTo } = getPresetDateBounds(payoutDatePreset, payoutCustomFrom, payoutCustomTo)
+    const pq = payoutSearch.trim().toLowerCase()
+    const matchPayoutDate = (raw?: unknown) => {
+      if (!payoutFrom && !payoutTo) return true
+      if (!raw) return false
+      const d = new Date(String(raw))
+      if (Number.isNaN(d.getTime())) return false
+      if (payoutFrom && d < payoutFrom) return false
+      if (payoutTo && d > payoutTo) return false
+      return true
+    }
+
+    const filteredStaff = staffAccounts.filter((s) => {
+      if (roleFilter !== "ALL" && String(s.role || "TAILOR") !== roleFilter) return false
+      if (payoutStatusFilter === "PENDING" && Number(s.pending || 0) <= 0) return false
+      if (payoutStatusFilter === "PAID" && Number(s.pending || 0) > 0) return false
+      if (pq && !`${s.name || ""} ${s.email || ""} ${s.role || ""}`.toLowerCase().includes(pq)) return false
+      return true
+    })
+    const filteredOrders = payoutRows.filter((r) => {
+      if (roleFilter !== "ALL" && String(r.staffRole || "TAILOR") !== roleFilter) return false
+      if (payoutStatusFilter !== "ALL" && String(r.payoutStatus || "PENDING").toUpperCase() !== payoutStatusFilter) return false
+      if (orderStatusFilter !== "ALL" && String(r.orderStatus || "").toUpperCase() !== orderStatusFilter) return false
+      if (!matchPayoutDate(r.createdAt || r.assignedAt)) return false
+      if (pq && !JSON.stringify(r).toLowerCase().includes(pq)) return false
+      return true
+    })
+    const filteredHistory = paymentHistory.filter((h) => {
+      if (roleFilter !== "ALL" && String(h.staffRole || "TAILOR") !== roleFilter) return false
+      if (!matchPayoutDate(h.createdAt)) return false
+      if (pq && !JSON.stringify(h).toLowerCase().includes(pq)) return false
+      return true
+    })
+
+    const activePayoutFilterCount =
+      (roleFilter !== "ALL" ? 1 : 0) +
+      (payoutStatusFilter !== "ALL" ? 1 : 0) +
+      (orderStatusFilter !== "ALL" ? 1 : 0) +
+      (payoutDatePreset !== "ALL" ? 1 : 0)
 
     const kpis = isTailor
       ? [
@@ -869,7 +919,74 @@ export function RoleFinanceAndCarePanel({
                 : "Tailor & Cutter Payouts"
           }
           count={isTailor ? payoutRows.length : payoutView === "STAFF" ? filteredStaff.length : payoutView === "ORDERS" ? filteredOrders.length : filteredHistory.length}
+          search={!isTailor && section === "tailor_accounts" ? payoutSearch : undefined}
+          onSearchChange={!isTailor && section === "tailor_accounts" ? setPayoutSearch : undefined}
+          searchPlaceholder="Search staff, order code, service..."
+          rightActions={
+            !isTailor && section === "tailor_accounts" ? (
+              <MobileFilterTriggerButton
+                activeCount={activePayoutFilterCount}
+                onPress={() => setPayoutFilterOpen(true)}
+              />
+            ) : undefined
+          }
         />
+
+        {!isTailor && section === "tailor_accounts" ? (
+          <MobileFilterSheet
+            visible={payoutFilterOpen}
+            onClose={() => setPayoutFilterOpen(false)}
+            title="Filter Tailor & Cutter Payouts"
+            onReset={() => {
+              setRoleFilter("ALL")
+              setPayoutStatusFilter("ALL")
+              setOrderStatusFilter("ALL")
+              setPayoutDatePreset("ALL")
+              setPayoutCustomFrom("")
+              setPayoutCustomTo("")
+            }}
+          >
+            <FilterChipGroup
+              label="Workshop Role"
+              value={roleFilter}
+              onChange={(val) => setRoleFilter(val as "ALL" | "TAILOR" | "CUTTER")}
+              options={[
+                { value: "ALL", label: "All Staff" },
+                { value: "TAILOR", label: "Tailors" },
+                { value: "CUTTER", label: "Cutters" },
+              ]}
+            />
+            <FilterChipGroup
+              label="Payout Status"
+              value={payoutStatusFilter}
+              onChange={setPayoutStatusFilter}
+              options={[
+                { value: "ALL", label: "All Payouts" },
+                { value: "PENDING", label: "Pending" },
+                { value: "PARTIAL", label: "Partial" },
+                { value: "APPROVED", label: "Approved" },
+                { value: "PAID", label: "Paid" },
+              ]}
+            />
+            <FilterChipGroup
+              label="Order Status"
+              value={orderStatusFilter}
+              onChange={setOrderStatusFilter}
+              options={["ALL", "PENDING", "ASSIGNED", "STITCHING", "QC", "COMPLETED", "DELIVERED"].map((st) => ({
+                value: st,
+                label: st === "ALL" ? "All Orders" : st,
+              }))}
+            />
+            <FilterDatePresetSection
+              datePreset={payoutDatePreset}
+              onDatePresetChange={setPayoutDatePreset}
+              customFrom={payoutCustomFrom}
+              customTo={payoutCustomTo}
+              onCustomFromChange={setPayoutCustomFrom}
+              onCustomToChange={setPayoutCustomTo}
+            />
+          </MobileFilterSheet>
+        ) : null}
 
         {!isTailor && section === "tailor_accounts" ? (
           <View style={{ gap: 8 }}>

@@ -40,6 +40,13 @@ export function isValidEcommerceTransition(current: EcommerceOrderStatus, next: 
   return READY_MADE_FLOW[current]?.includes(next) ?? false
 }
 
-export function isValidCustomTransition(current: StitchingOrderStatus, next: StitchingOrderStatus) {
+export function isValidCustomTransition(
+  current: StitchingOrderStatus,
+  next: StitchingOrderStatus,
+  orderType?: string | null,
+) {
+  if (orderType === "FABRIC_ONLY" && current === "PENDING" && (next === "COMPLETED" || next === "DELIVERED" || next === "CANCELLED")) {
+    return true
+  }
   return CUSTOM_FLOW[current]?.includes(next) ?? false
 }

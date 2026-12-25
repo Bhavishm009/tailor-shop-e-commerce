@@ -25,10 +25,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const order = await db.stitchingOrder.findUnique({
       where: { id },
-      select: { id: true, serviceKey: true, stitchingService: true },
+      select: { id: true, orderType: true, serviceKey: true, stitchingService: true },
     })
     if (!order) {
       return NextResponse.json({ error: "Custom order not found" }, { status: 404 })
+    }
+    if (order.orderType === "FABRIC_ONLY") {
+      return NextResponse.json([])
     }
 
     const staff = await db.user.findMany({

@@ -7,6 +7,13 @@ import { MobileImageUploader } from "../MobileImageUploader"
 import { ProductImage } from "../ProductImage"
 import { UnderlineInput } from "../UnderlineInput"
 import {
+  FilterChipGroup,
+  FilterDatePresetSection,
+  getPresetDateBounds,
+  MobileFilterSheet,
+  MobileFilterTriggerButton,
+} from "../MobileFilterSheet"
+import {
   DetailField,
   RoleEmptyOrLoading,
   type RolePanelContext,
@@ -53,6 +60,13 @@ export function RoleCatalogAndContentPanel({
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState("")
   const [subFilter, setSubFilter] = useState("ALL")
+  const [statusFilter, setStatusFilter] = useState("ALL")
+  const [categoryFilter, setCategoryFilter] = useState("ALL")
+  const [sortBy, setSortBy] = useState("newest")
+  const [datePreset, setDatePreset] = useState("ALL")
+  const [customFrom, setCustomFrom] = useState("")
+  const [customTo, setCustomTo] = useState("")
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false)
 
   const [subView, setSubView] = useState<SubView>("list")
   const [actingId, setActingId] = useState<string | null>(null)
@@ -199,6 +213,12 @@ export function RoleCatalogAndContentPanel({
   useEffect(() => {
     setSearch("")
     setSubFilter("ALL")
+    setStatusFilter("ALL")
+    setCategoryFilter("ALL")
+    setSortBy("newest")
+    setDatePreset("ALL")
+    setCustomFrom("")
+    setCustomTo("")
     setSelected(null)
     setSelectedIds([])
     setEditingId(null)
@@ -504,18 +524,73 @@ export function RoleCatalogAndContentPanel({
     return []
   }, [section])
 
+  const dynamicCategories = useMemo(() => {
+    const cats = rows
+      .map((item) => String(item.category || item.clothType || "").trim())
+      .filter(Boolean)
+    return ["ALL", ...Array.from(new Set(cats)).sort()]
+  }, [rows])
+
+  const activeCatalogFilterCount = useMemo(() => {
+    let count = 0
+    if (statusFilter !== "ALL") count += 1
+    if (categoryFilter !== "ALL") count += 1
+    if (sortBy !== "newest") count += 1
+    if (datePreset !== "ALL") count += 1
+    return count
+  }, [categoryFilter, datePreset, sortBy, statusFilter])
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase()
-    return rows.filter((item) => {
+    const { from, to } = getPresetDateBounds(datePreset, customFrom, customTo)
+    const list = rows.filter((item) => {
       if (section === "product_masters" && subFilter !== "ALL" && item.type !== subFilter) return false
       if (section === "reviews" && subFilter !== "ALL") {
         if (subFilter === "APPROVED" && !item.isApproved) return false
         if (subFilter === "PENDING" && item.isApproved) return false
       }
+      if (categoryFilter !== "ALL") {
+        const c = String(item.category || item.clothType || "").trim()
+        if (c !== categoryFilter) return false
+      }
+      if (statusFilter !== "ALL") {
+        const isActive =
+          section === "blogs"
+            ? Boolean(item.isPublished)
+            : section === "reviews"
+              ? Boolean(item.isApproved)
+              : item.isActive !== false
+        if (statusFilter === "ACTIVE" && !isActive) return false
+        if (statusFilter === "INACTIVE" && isActive) return false
+      }
+      if (from || to) {
+        const dt = item.createdAt ? new Date(String(item.createdAt)) : null
+        if (!dt || Number.isNaN(dt.getTime())) return false
+        if (from && dt < from) return false
+        if (to && dt > to) return false
+      }
       if (!q) return true
       return JSON.stringify(item).toLowerCase().includes(q)
     })
-  }, [rows, search, section, subFilter])
+
+    const sorted = [...list]
+    sorted.sort((a, b) => {
+      if (sortBy === "oldest") {
+        return new Date(String(a.createdAt || 0)).getTime() - new Date(String(b.createdAt || 0)).getTime()
+      }
+      if (sortBy === "price_asc") {
+        return Number(a.price ?? a.customerPrice ?? a.sellRatePerMeter ?? 0) - Number(b.price ?? b.customerPrice ?? b.sellRatePerMeter ?? 0)
+      }
+      if (sortBy === "price_desc") {
+        return Number(b.price ?? b.customerPrice ?? b.sellRatePerMeter ?? 0) - Number(a.price ?? a.customerPrice ?? a.sellRatePerMeter ?? 0)
+      }
+      if (sortBy === "stock_desc") {
+        return Number(b.stock ?? b.stockMeters ?? 0) - Number(a.stock ?? a.stockMeters ?? 0)
+      }
+      return new Date(String(b.createdAt || 0)).getTime() - new Date(String(a.createdAt || 0)).getTime()
+    })
+    return sorted
+  }, [categoryFilter, customFrom, customTo, datePreset, rows, search, section, sortBy, statusFilter, subFilter])
 
   // Separate Create / Edit Sub-Page
   if (subView === "form") {
@@ -978,6 +1053,14 @@ export function RoleCatalogAndContentPanel({
             ? "Search special requirements..."
             : `Search ${titleMap[section].toLowerCase()}...`
         }
+        rightActions={
+          section === "stitching_services" && serviceTab === "special_requirements" ? undefined : (
+            <MobileFilterTriggerButton
+              activeCount={activeCatalogFilterCount}
+              onPress={() => setFilterSheetOpen(true)}
+            />
+          )
+        }
         canAdd={canAdd}
         addLabel="New"
         onAdd={() => {
@@ -997,6 +1080,65 @@ export function RoleCatalogAndContentPanel({
         activeFilter={subFilter}
         onSelectFilter={setSubFilter}
       />
+
+      <MobileFilterSheet
+        visible={filterSheetOpen}
+        onClose={() => setFilterSheetOpen(false)}
+        title={`Filter ${titleMap[section]}`}
+        onReset={() => {
+          setStatusFilter("ALL")
+          setCategoryFilter("ALL")
+          setSortBy("newest")
+          setDatePreset("ALL")
+          setCustomFrom("")
+          setCustomTo("")
+        }}
+      >
+        <FilterChipGroup
+          label={section === "blogs" ? "Publish Status" : section === "reviews" ? "Approval Status" : "Active Status"}
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "ALL", label: "All" },
+            { value: "ACTIVE", label: section === "blogs" ? "Published" : section === "reviews" ? "Approved" : "Active" },
+            { value: "INACTIVE", label: section === "blogs" ? "Draft" : section === "reviews" ? "Pending" : "Inactive" },
+          ]}
+        />
+        {dynamicCategories.length > 2 ? (
+          <FilterChipGroup
+            label={section === "fabrics" ? "Cloth Type" : "Category"}
+            value={categoryFilter}
+            onChange={setCategoryFilter}
+            options={dynamicCategories.map((c) => ({ value: c, label: c === "ALL" ? "All Categories" : c }))}
+          />
+        ) : null}
+        <FilterChipGroup
+          label="Sort By"
+          value={sortBy}
+          onChange={setSortBy}
+          options={[
+            { value: "newest", label: "Newest" },
+            { value: "oldest", label: "Oldest" },
+            ...(section === "products" || section === "fabrics" || section === "stitching_services"
+              ? [
+                  { value: "price_asc", label: "Price Low-High" },
+                  { value: "price_desc", label: "Price High-Low" },
+                ]
+              : []),
+            ...(section === "products" || section === "fabrics"
+              ? [{ value: "stock_desc", label: "Stock High-Low" }]
+              : []),
+          ]}
+        />
+        <FilterDatePresetSection
+          datePreset={datePreset}
+          onDatePresetChange={setDatePreset}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFromChange={setCustomFrom}
+          onCustomToChange={setCustomTo}
+        />
+      </MobileFilterSheet>
 
       {section === "stitching_services" ? (
         <View style={{ flexDirection: "row", gap: 8 }}>

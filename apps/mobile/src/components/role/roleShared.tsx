@@ -1,8 +1,19 @@
-import React from "react"
+import React, { useContext, useEffect } from "react"
 import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from "react-native"
 import { ChevronLeft, Plus, Search } from "lucide-react-native"
 import { useMobileTheme } from "../../context/ThemeContext"
 import { AnimatedPressable } from "../Motion"
+
+export type TopSubHeaderState = {
+  title: string
+  subtitle?: string
+  onBack: () => void
+  rightAction?: React.ReactNode
+}
+
+export const TopSubHeaderSetterContext = React.createContext<
+  ((state: TopSubHeaderState | null) => void) | null
+>(null)
 
 export type PendingOrderCustomer = {
   id: string
@@ -44,6 +55,20 @@ export function RoleSubPageHeader({
   rightAction?: React.ReactNode
 }) {
   const { tokens } = useMobileTheme()
+  const setTopSubHeader = useContext(TopSubHeaderSetterContext)
+
+  useEffect(() => {
+    if (!setTopSubHeader) return
+    setTopSubHeader({ title, subtitle, onBack, rightAction })
+    return () => {
+      setTopSubHeader(null)
+    }
+  }, [onBack, rightAction, setTopSubHeader, subtitle, title])
+
+  // Option A Unified Top Bar handles Back + Title/Subtitle cleanly in the single top header
+  if (setTopSubHeader) {
+    return null
+  }
 
   return (
     <View style={[styles.subPageHeader, { borderBottomColor: tokens.border }]}>
@@ -110,6 +135,7 @@ export function RoleSectionToolbar({
   canAdd,
   addLabel = "Add",
   onAdd,
+  rightActions,
   filters,
   activeFilter,
   onSelectFilter,
@@ -122,6 +148,7 @@ export function RoleSectionToolbar({
   canAdd?: boolean
   addLabel?: string
   onAdd?: () => void
+  rightActions?: React.ReactNode
   filters?: string[]
   activeFilter?: string
   onSelectFilter?: (value: string) => void
@@ -137,15 +164,18 @@ export function RoleSectionToolbar({
           </Text>
           <Text style={{ fontSize: 12, color: tokens.mutedForeground }}>({count})</Text>
         </View>
-        {canAdd && onAdd ? (
-          <AnimatedPressable
-            onPress={onAdd}
-            style={[styles.addBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
-          >
-            <Plus size={14} color={tokens.primaryForeground} />
-            <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>{addLabel}</Text>
-          </AnimatedPressable>
-        ) : null}
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          {rightActions}
+          {canAdd && onAdd ? (
+            <AnimatedPressable
+              onPress={onAdd}
+              style={[styles.addBtn, { backgroundColor: tokens.primary, borderRadius: tokens.radius }]}
+            >
+              <Plus size={14} color={tokens.primaryForeground} />
+              <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.primaryForeground }}>{addLabel}</Text>
+            </AnimatedPressable>
+          ) : null}
+        </View>
       </View>
 
       {onSearchChange !== undefined ? (

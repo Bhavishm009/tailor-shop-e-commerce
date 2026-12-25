@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react"
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
+import { Dimensions, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native"
 import { Check, ChevronDown, Search, X } from "lucide-react-native"
 import { useMobileTheme } from "../context/ThemeContext"
 import { SwipeableBottomSheet } from "./SwipeableBottomSheet"
@@ -171,7 +171,16 @@ export function MobileSearchableSelect({
           </View>
         }
       >
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ gap: 6, paddingBottom: 16 }}>
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          style={{
+            flexGrow: 0,
+            maxHeight: Math.round(Dimensions.get("window").height * 0.5),
+            minHeight: visibleOptions.length > 0 ? Math.min(220, visibleOptions.length * 64 + 18) : 64,
+          }}
+          contentContainerStyle={{ gap: 6, paddingTop: 2, paddingBottom: 18 }}
+        >
           {allowClear && value ? (
             <Pressable
               onPress={() => {

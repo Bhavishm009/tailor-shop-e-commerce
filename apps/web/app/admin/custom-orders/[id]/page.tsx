@@ -167,6 +167,8 @@ export default function AdminCustomOrderDetailPage() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingCutter, setSavingCutter] = useState(false)
+  const [collectingPayment, setCollectingPayment] = useState(false)
+  const [detailTab, setDetailTab] = useState<"overview" | "assign">("overview")
   const [downloadingSlip, setDownloadingSlip] = useState<"" | "CUSTOMER" | "CUTTER" | "TAILOR">("")
   const [error, setError] = useState("")
   const [qrCodeUrl, setQrCodeUrl] = useState("")
@@ -252,6 +254,13 @@ export default function AdminCustomOrderDetailPage() {
       setLoading(false)
     }
   }
+
+  useEffect(() => {
+    if (typeof window !== "undefined") {
+      const tab = new URLSearchParams(window.location.search).get("tab")
+      if (tab === "assign") setDetailTab("assign")
+    }
+  }, [])
 
   useEffect(() => {
     void loadData()
@@ -500,6 +509,34 @@ export default function AdminCustomOrderDetailPage() {
     }
   }
 
+  const onCollectBalancePayment = async () => {
+    if (!order || customerBalance <= 0) return
+    setCollectingPayment(true)
+    setError("")
+    try {
+      const response = await fetch(`/api/admin/custom-orders/${order.id}/payment`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ amount: customerBalance }),
+      })
+      const payload = (await response.json().catch(() => ({}))) as { error?: string; autoCompleted?: boolean }
+      if (!response.ok) {
+        const msg = payload.error || "Failed to record payment."
+        setError(msg)
+        toast.error(msg)
+        return
+      }
+      toast.success(
+        payload.autoCompleted
+          ? "Full payment recorded — Fabric Only order automatically marked Completed!"
+          : "Balance payment recorded.",
+      )
+      await loadData()
+    } finally {
+      setCollectingPayment(false)
+    }
+  }
+
   if (loading) {
     return (
       <div className="p-4 md:p-8">
@@ -530,9 +567,12 @@ export default function AdminCustomOrderDetailPage() {
     )
   }
 
+  const isFabricOnly = order.orderType === "FABRIC_ONLY"
+  const activeTab = isFabricOnly ? "overview" : detailTab
+
   return (
     <div className="p-4 md:p-8 space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <Button variant="ghost" asChild>
           <Link href="/admin/custom-orders">
             <ChevronLeft className="mr-2 h-4 w-4" />
@@ -546,13 +586,13 @@ export default function AdminCustomOrderDetailPage() {
               Customer Invoice
             </Button>
           ) : null}
-          {canViewCutterSlip ? (
+          {!isFabricOnly && canViewCutterSlip ? (
             <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("CUTTER")} disabled={Boolean(downloadingSlip)}>
               {downloadingSlip === "CUTTER" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
               Cutter Slip
             </Button>
           ) : null}
-          {canViewTailorSlip ? (
+          {!isFabricOnly && canViewTailorSlip ? (
             <Button variant="outline" size="sm" onClick={() => void onDownloadSlip("TAILOR")} disabled={Boolean(downloadingSlip)}>
               {downloadingSlip === "TAILOR" ? <Spinner className="mr-1.5 h-4 w-4" /> : <Download className="mr-1.5 h-4 w-4" />}
               Tailor Slip
@@ -566,73 +606,75 @@ export default function AdminCustomOrderDetailPage() {
         </div>
       </div>
 
-      <Card className="p-5 md:p-8 space-y-4">
-        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4">
+      <Card className="p-5 md:p-6 space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
           <div>
-            <h1 className="text-2xl md:text-3xl font-bold">Order {code}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Created {formatDisplayDateTime(order.createdAt)}</p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h1 className="text-2xl md:text-3xl font-bold">Order {code}</h1>
+              <Badge className={statusStyles[order.status]}>{order.status}</Badge>
+              {isFabricOnly ? (
+                <Badge variant="outline" className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700">
+                  Fabric Only
+                </Badge>
+              ) : null}
+            </div>
+            <p className="text-sm text-muted-foreground mt-1">
+              {order.stitchingService} • Created {formatDisplayDateTime(order.createdAt)}
+            </p>
           </div>
-          <Badge className={statusStyles[order.status]}>{order.status}</Badge>
-        </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Card className="p-4">
-            <p className="text-xs text-muted-foreground">Customer</p>
-            <p className="font-semibold mt-1">{order.customer.name}</p>
-            <p className="text-xs text-muted-foreground">{order.customer.email}</p>
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-muted-foreground">Service</p>
-            <p className="font-semibold mt-1">{order.stitchingService}</p>
-            <p className="text-xs text-muted-foreground">
-              Type:{" "}
-              {order.orderType === "FABRIC_ONLY"
-                ? "Fabric Only"
-                : order.orderType === "FABRIC_AND_STITCHING"
-                  ? "Fabric + Stitching"
-                  : "Stitching Only"}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Cloth: {order.clothType}
-              {order.fabricMeters && order.fabricMeters > 0 ? ` (${order.fabricMeters}m)` : ""}
-            </p>
-            <p className="text-xs text-muted-foreground">
-              Source: {order.clothSource === "FROM_US" ? `From TailorHub${order.clothName ? ` (${order.clothName})` : ""}` : "Own Cloth"}
-            </p>
-            {order.deliveryDate ? (
-              <p className="text-xs text-muted-foreground">
-                Delivery: {formatDisplayDate(order.deliveryDate)}
-              </p>
-            ) : null}
-          </Card>
-          <Card className="p-4">
-            <p className="text-xs text-muted-foreground">Amount</p>
-            <p className="font-semibold mt-1">Rs. {order.price.toFixed(2)}</p>
-            {order.orderType !== "FABRIC_ONLY" ? (
-              <p className="text-xs text-muted-foreground">Stitching: Rs. {stitchedAmount.toFixed(2)}</p>
-            ) : null}
-            <p className="text-xs text-muted-foreground">Cloth: Rs. {clothAmount.toFixed(2)}</p>
-            {order.additionalCharges && order.additionalCharges > 0 ? (
-              <p className="text-xs text-muted-foreground">Additional: +Rs. {order.additionalCharges.toFixed(2)}</p>
-            ) : null}
-            {order.discount && order.discount > 0 ? (
-              <p className="text-xs text-muted-foreground">Discount: -Rs. {order.discount.toFixed(2)}</p>
-            ) : null}
-            {order.payment?.amount && order.payment.amount > 0 ? (
-              <p className="text-xs text-emerald-700 font-medium">
-                Advance Paid: Rs. {order.payment.amount.toFixed(2)} ({order.payment.status})
-              </p>
-            ) : null}
-          </Card>
+          {!isFabricOnly ? (
+            <div className="inline-flex rounded-lg border bg-muted/40 p-1 gap-1 self-start">
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "overview" ? "default" : "ghost"}
+                onClick={() => setDetailTab("overview")}
+              >
+                Overview &amp; Billing
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={activeTab === "assign" ? "default" : "ghost"}
+                onClick={() => setDetailTab("assign")}
+              >
+                Workshop Assign
+              </Button>
+            </div>
+          ) : null}
         </div>
       </Card>
 
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <Card className="p-5 space-y-4">
-          <h2 className="text-lg font-semibold">Workshop Assignment (Cutter &amp; Tailor)</h2>
+      {isFabricOnly ? (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/10 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <p className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
+              Fabric-Only Order — No Cutter or Tailor Required
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Workshop assignment is skipped for pure fabric purchases. Recording full payment automatically marks this order as Completed.
+            </p>
+          </div>
+          {customerBalance > 0 && order.status !== "CANCELLED" ? (
+            <Button type="button" size="sm" onClick={() => void onCollectBalancePayment()} disabled={collectingPayment}>
+              {collectingPayment ? <><Spinner className="mr-2 h-4 w-4" />Recording...</> : `Collect Balance (Rs. ${customerBalance.toFixed(0)})`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {activeTab === "assign" && !isFabricOnly ? (
+        <Card className="p-5 md:p-6 space-y-5 max-w-3xl">
+          <div>
+            <h2 className="text-lg font-semibold">Workshop Assignment (Cutter &amp; Tailor)</h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Clean assignment view for <strong>{order.stitchingService}</strong> ({code}). Select cutter and/or tailor directly.
+            </p>
+          </div>
 
           {/* Cutter Stage */}
-          <div className="space-y-2 rounded-lg border bg-muted/20 p-3.5">
+          <div className="space-y-2 rounded-lg border bg-muted/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 1. Master Cutter Stage
@@ -680,7 +722,7 @@ export default function AdminCustomOrderDetailPage() {
           </div>
 
           {/* Tailor Stage */}
-          <div className="space-y-2 rounded-lg border bg-muted/20 p-3.5">
+          <div className="space-y-2 rounded-lg border bg-muted/20 p-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                 2. Master Tailor Stage
@@ -741,96 +783,183 @@ export default function AdminCustomOrderDetailPage() {
             </div>
           ) : null}
         </Card>
+      ) : (
+        <>
+          <Card className="p-5 md:p-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <Card className="p-4">
+                <p className="text-xs text-muted-foreground">Customer</p>
+                <p className="font-semibold mt-1">{order.customer.name}</p>
+                <p className="text-xs text-muted-foreground">{order.customer.email}</p>
+              </Card>
+              <Card className="p-4">
+                <p className="text-xs text-muted-foreground">Service</p>
+                <p className="font-semibold mt-1">{order.stitchingService}</p>
+                <p className="text-xs text-muted-foreground">
+                  Type:{" "}
+                  {order.orderType === "FABRIC_ONLY"
+                    ? "Fabric Only"
+                    : order.orderType === "FABRIC_AND_STITCHING"
+                      ? "Fabric + Stitching"
+                      : "Stitching Only"}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Cloth: {order.clothType}
+                  {order.fabricMeters && order.fabricMeters > 0 ? ` (${order.fabricMeters}m)` : ""}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Source: {order.clothSource === "FROM_US" ? `From TailorHub${order.clothName ? ` (${order.clothName})` : ""}` : "Own Cloth"}
+                </p>
+                {order.deliveryDate ? (
+                  <p className="text-xs text-muted-foreground">
+                    Delivery: {formatDisplayDate(order.deliveryDate)}
+                  </p>
+                ) : null}
+              </Card>
+              <Card className="p-4">
+                <p className="text-xs text-muted-foreground">Amount</p>
+                <p className="font-semibold mt-1">Rs. {order.price.toFixed(2)}</p>
+                {order.orderType !== "FABRIC_ONLY" ? (
+                  <p className="text-xs text-muted-foreground">Stitching: Rs. {stitchedAmount.toFixed(2)}</p>
+                ) : null}
+                <p className="text-xs text-muted-foreground">Cloth: Rs. {clothAmount.toFixed(2)}</p>
+                {order.additionalCharges && order.additionalCharges > 0 ? (
+                  <p className="text-xs text-muted-foreground">Additional: +Rs. {order.additionalCharges.toFixed(2)}</p>
+                ) : null}
+                {order.discount && order.discount > 0 ? (
+                  <p className="text-xs text-muted-foreground">Discount: -Rs. {order.discount.toFixed(2)}</p>
+                ) : null}
+                {order.payment?.amount && order.payment.amount > 0 ? (
+                  <p className="text-xs text-emerald-700 font-medium">
+                    Advance Paid: Rs. {order.payment.amount.toFixed(2)} ({order.payment.status})
+                  </p>
+                ) : null}
+                {customerBalance > 0 && order.status !== "CANCELLED" ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-2 h-7 text-xs"
+                    disabled={collectingPayment}
+                    onClick={() => void onCollectBalancePayment()}
+                  >
+                    {collectingPayment ? "Recording..." : `Record Payment (Rs. ${customerBalance.toFixed(0)})`}
+                  </Button>
+                ) : null}
+              </Card>
+            </div>
+          </Card>
 
-        <Card className="p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold">QR + Fabric &amp; Payment Summary</h2>
-            {canViewAnySlip ? (
-              <Button type="button" size="sm" variant="outline" asChild>
-                <Link href={`/admin/custom-orders/${order.id}/slip`}>Print PDF Slip (QR)</Link>
-              </Button>
-            ) : null}
-          </div>
-          <p className="text-sm text-muted-foreground">
-            Advance is customer payment received. Cutter &amp; Tailor payouts are settled in Tailor Accounts.
-          </p>
-          <div className="flex flex-wrap items-start gap-4">
-            {qrCodeUrl ? <img src={qrCodeUrl} alt="Order scan QR" className="h-36 w-36 border rounded-md p-1.5" /> : null}
-            {order.fabricImage ? (
-              <a href={order.fabricImage} target="_blank" rel="noreferrer" className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Fabric Photo</p>
-                <img src={order.fabricImage} alt="Order fabric" className="h-36 w-44 rounded-md border object-cover" />
-              </a>
-            ) : null}
-            {order.completedImage ? (
-              <a href={order.completedImage} target="_blank" rel="noreferrer" className="space-y-1">
-                <p className="text-xs font-medium text-muted-foreground">Completed Garment</p>
-                <img src={order.completedImage} alt="Completed garment" className="h-36 w-44 rounded-md border object-cover" />
-              </a>
-            ) : null}
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
-            <div>
-              <p className="text-muted-foreground">Customer Advance</p>
-              <p className="font-semibold">Rs. {customerAdvance.toFixed(2)}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Tailor Payout</p>
-              <p className="font-semibold">Rs. {tailorPayout.toFixed(2)}</p>
-            </div>
-            <div>
-              <p className="text-muted-foreground">Tailor Due</p>
-              <p className="font-semibold">Rs. {payoutDue.toFixed(2)}</p>
-            </div>
-          </div>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
-        <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">Contact & Address</h2>
-          <p className="text-sm"><span className="text-muted-foreground">Contact Name:</span> {order.contactName || "-"}</p>
-          <p className="text-sm"><span className="text-muted-foreground">Contact Phone:</span> {order.contactPhone || "-"}</p>
-          <ContactActions
-            phone={order.contactPhone || order.customer.phone}
-            name={order.contactName || order.customer.name}
-            whatsappMessage={`Hello ${order.contactName || order.customer.name}, regarding order ${code}.`}
-          />
-          <p className="text-sm"><span className="text-muted-foreground">Address:</span> {formatAddress(order) || "-"}</p>
-          {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
-            <div className="space-y-1">
-              <p className="text-xs font-medium text-muted-foreground">Special Requirements:</p>
-              <div className="flex flex-wrap gap-1.5">
-                {order.specialRequirements.map((sr, idx) => (
-                  <Badge key={`${sr.name}-${idx}`} variant="secondary">
-                    {sr.name}
-                    {sr.extraPrice && sr.extraPrice > 0 ? ` (+Rs. ${sr.extraPrice})` : ""}
-                  </Badge>
-                ))}
+          <Card className="p-5 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-lg font-semibold">QR + Fabric &amp; Payment Summary</h2>
+              <div className="flex flex-wrap gap-2">
+                {!isFabricOnly ? (
+                  <Button type="button" size="sm" variant="secondary" onClick={() => setDetailTab("assign")}>
+                    Open Workshop Assign
+                  </Button>
+                ) : null}
+                {canViewAnySlip ? (
+                  <Button type="button" size="sm" variant="outline" asChild>
+                    <Link href={`/admin/custom-orders/${order.id}/slip`}>Print PDF Slip (QR)</Link>
+                  </Button>
+                ) : null}
               </div>
             </div>
-          ) : null}
-          {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
-        </Card>
-
-        <Card className="p-5 space-y-3">
-          <h2 className="text-lg font-semibold">Measurements</h2>
-          {measurementItems.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No measurement data available.</p>
-          ) : (
-            <div className="grid grid-cols-2 gap-2 text-sm">
-              {measurementItems.map((item) => (
-                <p key={item.label}>
-                  <span className="text-muted-foreground">{item.label}:</span> {item.value}
-                </p>
-              ))}
+            <p className="text-sm text-muted-foreground">
+              {isFabricOnly
+                ? "Advance & balance receipts for this fabric order."
+                : "Advance is customer payment received. Cutter & Tailor payouts are settled in Tailor Accounts."}
+            </p>
+            <div className="flex flex-wrap items-start gap-4">
+              {qrCodeUrl ? <img src={qrCodeUrl} alt="Order scan QR" className="h-36 w-36 border rounded-md p-1.5" /> : null}
+              {order.fabricImage ? (
+                <a href={order.fabricImage} target="_blank" rel="noreferrer" className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">Fabric Photo</p>
+                  <img src={order.fabricImage} alt="Order fabric" className="h-36 w-44 rounded-md border object-cover" />
+                </a>
+              ) : null}
+              {order.completedImage ? (
+                <a href={order.completedImage} target="_blank" rel="noreferrer" className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">Completed Garment</p>
+                  <img src={order.completedImage} alt="Completed garment" className="h-36 w-44 rounded-md border object-cover" />
+                </a>
+              ) : null}
             </div>
-          )}
-          {order.measurement?.notes ? <p className="text-sm">{order.measurement.notes}</p> : null}
-        </Card>
-      </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-sm">
+              <div>
+                <p className="text-muted-foreground">Customer Paid</p>
+                <p className="font-semibold">Rs. {customerAdvance.toFixed(2)}</p>
+              </div>
+              {!isFabricOnly ? (
+                <>
+                  <div>
+                    <p className="text-muted-foreground">Tailor Payout</p>
+                    <p className="font-semibold">Rs. {tailorPayout.toFixed(2)}</p>
+                  </div>
+                  <div>
+                    <p className="text-muted-foreground">Tailor Due</p>
+                    <p className="font-semibold">Rs. {payoutDue.toFixed(2)}</p>
+                  </div>
+                </>
+              ) : (
+                <div>
+                  <p className="text-muted-foreground">Remaining Balance</p>
+                  <p className="font-semibold">Rs. {customerBalance.toFixed(2)}</p>
+                </div>
+              )}
+            </div>
+          </Card>
 
-      <OrderChatPanel orderId={order.id} role="ADMIN" />
+          <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+            <Card className="p-5 space-y-3">
+              <h2 className="text-lg font-semibold">Contact & Address</h2>
+              <p className="text-sm"><span className="text-muted-foreground">Contact Name:</span> {order.contactName || "-"}</p>
+              <p className="text-sm"><span className="text-muted-foreground">Contact Phone:</span> {order.contactPhone || "-"}</p>
+              <ContactActions
+                phone={order.contactPhone || order.customer.phone}
+                name={order.contactName || order.customer.name}
+                whatsappMessage={`Hello ${order.contactName || order.customer.name}, regarding order ${code}.`}
+              />
+              <p className="text-sm"><span className="text-muted-foreground">Address:</span> {formatAddress(order) || "-"}</p>
+              {Array.isArray(order.specialRequirements) && order.specialRequirements.length > 0 ? (
+                <div className="space-y-1">
+                  <p className="text-xs font-medium text-muted-foreground">Special Requirements:</p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {order.specialRequirements.map((sr, idx) => (
+                      <Badge key={`${sr.name}-${idx}`} variant="secondary">
+                        {sr.name}
+                        {sr.extraPrice && sr.extraPrice > 0 ? ` (+Rs. ${sr.extraPrice})` : ""}
+                      </Badge>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              {order.notes ? <p className="text-sm"><span className="text-muted-foreground">Notes:</span> {order.notes}</p> : null}
+            </Card>
+
+            {!isFabricOnly ? (
+              <Card className="p-5 space-y-3">
+                <h2 className="text-lg font-semibold">Measurements</h2>
+                {measurementItems.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No measurement data available.</p>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2 text-sm">
+                    {measurementItems.map((item) => (
+                      <p key={item.label}>
+                        <span className="text-muted-foreground">{item.label}:</span> {item.value}
+                      </p>
+                    ))}
+                  </div>
+                )}
+                {order.measurement?.notes ? <p className="text-sm">{order.measurement.notes}</p> : null}
+              </Card>
+            ) : null}
+          </div>
+
+          <OrderChatPanel orderId={order.id} role="ADMIN" />
+        </>
+      )}
     </div>
   )
 }

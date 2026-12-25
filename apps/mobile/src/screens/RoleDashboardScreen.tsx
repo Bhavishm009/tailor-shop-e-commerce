@@ -21,6 +21,7 @@ import {
   BarChart3,
   Bell,
   Check,
+  ChevronLeft,
   ChevronRight,
   DollarSign,
   Download,
@@ -37,6 +38,7 @@ import {
   QrCode,
   Ruler,
   Scissors,
+  Send,
   Settings,
   Shield,
   ShieldCheck,
@@ -63,11 +65,28 @@ import { BrandLogoMark } from "../components/BrandLogoMark"
 import { AnimatedPressable, FadeSlideView, PulseDot } from "../components/Motion"
 import { SwipeableBottomSheet } from "../components/SwipeableBottomSheet"
 import { MobileQrScannerModal } from "../components/MobileQrScannerModal"
+import {
+  FilterChipGroup,
+  FilterDatePresetSection,
+  MobileFilterSheet,
+  MobileFilterTriggerButton,
+} from "../components/MobileFilterSheet"
+import {
+  MobileMessageOutboxSheet,
+  OutboxHeaderButton,
+  OutboxListContent,
+  useMessageOutbox,
+} from "../components/MobileMessageOutbox"
 import { RoleOrdersPanel } from "../components/role/RoleOrdersPanel"
 import { RoleCatalogAndContentPanel } from "../components/role/RoleCatalogAndContentPanel"
 import { RolePeopleAndPermissionsPanel } from "../components/role/RolePeopleAndPermissionsPanel"
 import { RoleFinanceAndCarePanel } from "../components/role/RoleFinanceAndCarePanel"
-import type { PendingOrderCustomer, RolePanelContext } from "../components/role/roleShared"
+import {
+  type PendingOrderCustomer,
+  type RolePanelContext,
+  type TopSubHeaderState,
+  TopSubHeaderSetterContext,
+} from "../components/role/roleShared"
 
 type MetricCard = {
   label: string
@@ -134,6 +153,8 @@ function getNavIcon(key: RoleNavKey) {
       return Layers
     case "reviews":
       return Star
+    case "message_outbox":
+      return Send
     case "notifications":
       return Bell
     case "settings":
@@ -168,7 +189,9 @@ export function RoleDashboardScreen({
 
   const [drawerMounted, setDrawerMounted] = useState(false)
   const [profileSheetOpen, setProfileSheetOpen] = useState(false)
+  const [outboxSheetOpen, setOutboxSheetOpen] = useState(false)
   const [scannerOpen, setScannerOpen] = useState(false)
+  const [topSubHeader, setTopSubHeader] = useState<TopSubHeaderState | null>(null)
   const [activeNavKey, setActiveNavKey] = useState<RoleNavKey>("dashboard")
   const [chatTargetOrderId, setChatTargetOrderId] = useState<string | null>(null)
   const [refreshTick, setRefreshTick] = useState(0)
@@ -176,6 +199,21 @@ export function RoleDashboardScreen({
   const [pendingOrderCustomer, setPendingOrderCustomer] = useState<PendingOrderCustomer | null>(null)
   const [toastState, setToastState] = useState<{ message: string; tone: "success" | "error" | "info" } | null>(null)
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  // Dashboard 5-Filter Parity State + Extra Charts
+  const [dashDateRange, setDashDateRange] = useState("LAST_6_MONTHS")
+  const [dashCustomFrom, setDashCustomFrom] = useState("")
+  const [dashCustomTo, setDashCustomTo] = useState("")
+  const [dashOrderSource, setDashOrderSource] = useState("ALL")
+  const [dashOrderStatus, setDashOrderStatus] = useState("ALL")
+  const [dashFabricType, setDashFabricType] = useState("ALL")
+  const [dashFabricStatus, setDashFabricStatus] = useState("ALL")
+  const [dashFilterOpen, setDashFilterOpen] = useState(false)
+  const [dashFabricTypesList, setDashFabricTypesList] = useState<string[]>(["ALL"])
+  const [orderStatusData, setOrderStatusData] = useState<Array<{ name: string; value: number; fill: string }>>([])
+  const [fabricStockData, setFabricStockData] = useState<
+    Array<{ fabricId: string; fabricName: string; clothType: string; stockMeters: number; inventoryValue: number }>
+  >([])
 
   const showToast = useCallback((message: string, tone: "success" | "error" | "info" = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
@@ -288,6 +326,14 @@ export function RoleDashboardScreen({
     () => (user ? normalizeMobileRoles(user.role, user.roles) : []),
     [user],
   )
+  const canViewOutbox = Boolean(
+    user && (userRoles.includes("ADMIN") || userRoles.includes("MANAGER") || can("settings", "edit")),
+  )
+  const outbox = useMessageOutbox(authFetch, canViewOutbox)
+
+  useEffect(() => {
+    setTopSubHeader(null)
+  }, [activeNavKey])
 
   const visibleNavItems = useMemo(() => {
     if (!user) return []
@@ -312,7 +358,18 @@ export function RoleDashboardScreen({
       let nextTailorTrend: TailorMonthlyPoint[] = []
       const nextRoleBars: Array<{ label: string; value: number; formatted: string }> = []
       if (userRoles.includes("ADMIN") || userRoles.includes("MANAGER") || can("dashboard", "view")) {
-        const dashRes = await authFetch("/api/admin/dashboard")
+        const params = new URLSearchParams({
+          dateRange: dashDateRange,
+          orderSource: dashOrderSource,
+          orderStatus: dashOrderStatus,
+          fabricType: dashFabricType,
+          fabricStatus: dashFabricStatus,
+        })
+        if (dashDateRange === "CUSTOM") {
+          if (dashCustomFrom.trim()) params.set("customFrom", dashCustomFrom.trim())
+          if (dashCustomTo.trim()) params.set("customTo", dashCustomTo.trim())
+        }
+        const dashRes = await authFetch(`/api/admin/dashboard?${params.toString()}`)
         if (dashRes.ok) {
           const data = (await dashRes.json()) as {
             metrics?: {
@@ -334,7 +391,27 @@ export function RoleDashboardScreen({
               revenueTrend?: TrendPoint[]
               workshopPipeline?: PipelineStage[]
               payoutBreakdown?: PayoutBreakdownItem[]
+              orderStatusData?: Array<{ name: string; value: number; fill: string }>
+              fabricStockByFabric?: Array<{
+                fabricId: string
+                fabricName: string
+                clothType: string
+                stockMeters: number
+                inventoryValue: number
+              }>
             }
+            filterOptions?: {
+              fabricTypes?: string[]
+            }
+          }
+          if (Array.isArray(data.charts?.orderStatusData)) {
+            setOrderStatusData(data.charts.orderStatusData)
+          }
+          if (Array.isArray(data.charts?.fabricStockByFabric)) {
+            setFabricStockData(data.charts.fabricStockByFabric)
+          }
+          if (Array.isArray(data.filterOptions?.fabricTypes)) {
+            setDashFabricTypesList(data.filterOptions.fabricTypes)
           }
           const m = data.metrics || {}
           const s = data.summary || {}
@@ -461,11 +538,32 @@ export function RoleDashboardScreen({
     } finally {
       setLoading(false)
     }
-  }, [authFetch, user])
+  }, [
+    authFetch,
+    can,
+    dashCustomFrom,
+    dashCustomTo,
+    dashDateRange,
+    dashFabricStatus,
+    dashFabricType,
+    dashOrderSource,
+    dashOrderStatus,
+    user,
+    userRoles,
+  ])
 
   useEffect(() => {
-    void loadOverviewMetrics(false)
-  }, [loadOverviewMetrics])
+    void loadOverviewMetrics(true)
+  }, [
+    dashCustomFrom,
+    dashCustomTo,
+    dashDateRange,
+    dashFabricStatus,
+    dashFabricType,
+    dashOrderSource,
+    dashOrderStatus,
+    loadOverviewMetrics,
+  ])
 
   const getCache = useCallback(<T,>(key: string): T | undefined => sectionCacheRef.current[key] as T | undefined, [])
   const setCache = useCallback(<T,>(key: string, value: T) => {
@@ -635,6 +733,24 @@ export function RoleDashboardScreen({
     }
     if (key === "permissions") {
       return renderPermissionsReadOnly()
+    }
+    if (key === "message_outbox") {
+      return (
+        <View style={{ gap: 14 }}>
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <Text style={{ fontSize: 17, fontWeight: "700", color: tokens.foreground }}>Auto-Message Outbox</Text>
+            <OutboxListContent
+              items={outbox.items}
+              loading={outbox.loading}
+              retrying={outbox.retrying}
+              actingId={outbox.actingId}
+              onRetryAll={() => void outbox.retryAll()}
+              onSendAndClear={(item) => void outbox.markSentAndDelete(item, true)}
+              onDismissItem={(item) => void outbox.markSentAndDelete(item, false)}
+            />
+          </View>
+        </View>
+      )
     }
     if (
       key === "chats" ||
@@ -837,6 +953,24 @@ export function RoleDashboardScreen({
           </View>
         </View>
 
+        {userRoles.includes("ADMIN") || userRoles.includes("MANAGER") || can("dashboard", "view") ? (
+          <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.mutedForeground }}>
+              Range: {dashDateRange.replace(/_/g, " ")}
+            </Text>
+            <MobileFilterTriggerButton
+              activeCount={
+                (dashDateRange !== "LAST_6_MONTHS" ? 1 : 0) +
+                (dashOrderSource !== "ALL" ? 1 : 0) +
+                (dashOrderStatus !== "ALL" ? 1 : 0) +
+                (dashFabricType !== "ALL" ? 1 : 0) +
+                (dashFabricStatus !== "ALL" ? 1 : 0)
+              }
+              onPress={() => setDashFilterOpen(true)}
+            />
+          </View>
+        ) : null}
+
         {loading && metrics.length === 0 ? (
           <ActivityIndicator color={tokens.accent} />
         ) : metrics.length > 0 ? (
@@ -963,6 +1097,72 @@ export function RoleDashboardScreen({
           </View>
         ) : null}
 
+        {orderStatusData.some((d) => d.value > 0) ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Order Status Mix</Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {orderStatusData.map((d) => (
+                <View
+                  key={d.name}
+                  style={{
+                    minWidth: "30%",
+                    flexGrow: 1,
+                    borderWidth: 1,
+                    borderColor: tokens.border,
+                    backgroundColor: tokens.background,
+                    borderRadius: tokens.radius,
+                    padding: 8,
+                    gap: 2,
+                  }}
+                >
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+                    <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: d.fill }} />
+                    <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>{d.name}</Text>
+                  </View>
+                  <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }}>{d.value}</Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {fabricStockData.length > 0 ? (
+          <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }}>Fabric Inventory</Text>
+              <Pressable onPress={() => setActiveNavKey("fabrics")}>
+                <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Manage</Text>
+              </Pressable>
+            </View>
+            {(() => {
+              const topFabrics = fabricStockData.slice(0, 6)
+              const maxMeters = Math.max(1, ...topFabrics.map((f) => f.stockMeters))
+              return (
+                <View style={{ gap: 8 }}>
+                  {topFabrics.map((f) => {
+                    const pct = Math.max(6, Math.round((f.stockMeters / maxMeters) * 100))
+                    return (
+                      <View key={f.fabricId} style={{ gap: 3 }}>
+                        <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                          <Text style={{ fontSize: 12, fontWeight: "600", color: tokens.foreground }} numberOfLines={1}>
+                            {f.fabricName} ({f.clothType})
+                          </Text>
+                          <Text style={{ fontSize: 12, fontWeight: "700", color: tokens.accent }}>
+                            {f.stockMeters}m
+                          </Text>
+                        </View>
+                        <View style={{ height: 8, borderRadius: 999, backgroundColor: tokens.secondary, overflow: "hidden" }}>
+                          <View style={{ width: `${pct}%`, height: "100%", borderRadius: 999, backgroundColor: tokens.primary }} />
+                        </View>
+                      </View>
+                    )
+                  })}
+                </View>
+              )
+            })()}
+          </View>
+        ) : null}
+
         {tailorTrend.length > 0 ? (
           <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border, borderRadius: tokens.radius + 4 }]}>
             <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
@@ -1028,6 +1228,7 @@ export function RoleDashboardScreen({
   }
 
   return (
+    <TopSubHeaderSetterContext.Provider value={setTopSubHeader}>
     <View style={{ flex: 1, backgroundColor: tokens.background }}>
       <MobileQrScannerModal
         visible={scannerOpen}
@@ -1038,20 +1239,139 @@ export function RoleDashboardScreen({
           void loadOverviewMetrics(true)
         }}
       />
-      {/* Top Role Header */}
+      <MobileMessageOutboxSheet
+        visible={outboxSheetOpen}
+        onClose={() => setOutboxSheetOpen(false)}
+        items={outbox.items}
+        loading={outbox.loading}
+        retrying={outbox.retrying}
+        actingId={outbox.actingId}
+        onRetryAll={() => void outbox.retryAll()}
+        onSendAndClear={(item) => void outbox.markSentAndDelete(item, true)}
+        onDismissItem={(item) => void outbox.markSentAndDelete(item, false)}
+      />
+      <MobileFilterSheet
+        visible={dashFilterOpen}
+        onClose={() => setDashFilterOpen(false)}
+        title="Dashboard Overview Filters"
+        onReset={() => {
+          setDashDateRange("LAST_6_MONTHS")
+          setDashCustomFrom("")
+          setDashCustomTo("")
+          setDashOrderSource("ALL")
+          setDashOrderStatus("ALL")
+          setDashFabricType("ALL")
+          setDashFabricStatus("ALL")
+        }}
+      >
+        <FilterChipGroup
+          label="Date Range"
+          value={dashDateRange}
+          onChange={setDashDateRange}
+          options={[
+            { value: "LAST_6_MONTHS", label: "Last 6 Months" },
+            { value: "TODAY", label: "Today" },
+            { value: "THIS_WEEK", label: "This Week" },
+            { value: "THIS_MONTH", label: "This Month" },
+            { value: "LAST_3_MONTHS", label: "Last 3 Months" },
+            { value: "ALL", label: "All Time" },
+            { value: "CUSTOM", label: "Custom" },
+          ]}
+        />
+        {dashDateRange === "CUSTOM" ? (
+          <FilterDatePresetSection
+            datePreset="CUSTOM"
+            onDatePresetChange={() => {}}
+            customFrom={dashCustomFrom}
+            customTo={dashCustomTo}
+            onCustomFromChange={setDashCustomFrom}
+            onCustomToChange={setDashCustomTo}
+          />
+        ) : null}
+        <FilterChipGroup
+          label="Order Source"
+          value={dashOrderSource}
+          onChange={setDashOrderSource}
+          options={[
+            { value: "ALL", label: "All" },
+            { value: "CUSTOM", label: "Custom Stitching" },
+            { value: "READY_MADE", label: "Ready-Made" },
+          ]}
+        />
+        <FilterChipGroup
+          label="Order Status"
+          value={dashOrderStatus}
+          onChange={setDashOrderStatus}
+          options={["ALL", "Pending", "Assigned", "Stitching", "Completed", "Delivered", "Cancelled"].map((s) => ({
+            value: s,
+            label: s === "ALL" ? "All Status" : s,
+          }))}
+        />
+        <FilterChipGroup
+          label="Fabric Type"
+          value={dashFabricType}
+          onChange={setDashFabricType}
+          options={dashFabricTypesList.map((ft) => ({ value: ft, label: ft === "ALL" ? "All Types" : ft }))}
+        />
+        <FilterChipGroup
+          label="Fabric Status"
+          value={dashFabricStatus}
+          onChange={setDashFabricStatus}
+          options={[
+            { value: "ALL", label: "All" },
+            { value: "ACTIVE", label: "Active" },
+            { value: "INACTIVE", label: "Inactive" },
+          ]}
+        />
+      </MobileFilterSheet>
+
+      {/* Top Role Header — Option A Compact Unified Top Bar */}
       <View style={[styles.topHeader, { backgroundColor: tokens.background, borderBottomColor: tokens.border }]}>
-        <View style={styles.topHeaderLeft}>
-          <AnimatedPressable onPress={openDrawer} hitSlop={6} style={styles.menuBtn} accessibilityLabel="Toggle navigation menu">
-            <Menu size={20} color={tokens.foreground} />
-          </AnimatedPressable>
-          <View style={styles.breadcrumbRow}>
-            <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
-              {activeNav?.label || "Dashboard"}
-            </Text>
+        {topSubHeader ? (
+          <View style={styles.topHeaderLeft}>
+            <AnimatedPressable
+              onPress={topSubHeader.onBack}
+              hitSlop={6}
+              style={[styles.headerIconBtn, { backgroundColor: tokens.card, borderColor: tokens.border }]}
+              accessibilityLabel="Go back"
+            >
+              <ChevronLeft size={18} color={tokens.foreground} />
+            </AnimatedPressable>
+            <View style={{ flex: 1 }}>
+              <Text style={{ fontSize: 14, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                {topSubHeader.title}
+              </Text>
+              {topSubHeader.subtitle ? (
+                <Text style={{ fontSize: 10, color: tokens.mutedForeground }} numberOfLines={1}>
+                  {topSubHeader.subtitle}
+                </Text>
+              ) : null}
+            </View>
+            {topSubHeader.rightAction ? <View>{topSubHeader.rightAction}</View> : null}
           </View>
-        </View>
+        ) : (
+          <View style={styles.topHeaderLeft}>
+            <AnimatedPressable onPress={openDrawer} hitSlop={6} style={styles.menuBtn} accessibilityLabel="Toggle navigation menu">
+              <Menu size={20} color={tokens.foreground} />
+            </AnimatedPressable>
+            <View style={styles.breadcrumbRow}>
+              <Text style={{ fontSize: 15, fontWeight: "700", color: tokens.foreground }} numberOfLines={1}>
+                {activeNav?.label || "Dashboard"}
+              </Text>
+            </View>
+          </View>
+        )}
 
         <View style={styles.topHeaderRight}>
+          {canViewOutbox ? (
+            <OutboxHeaderButton
+              pendingCount={outbox.pendingCount}
+              onPress={() => {
+                setOutboxSheetOpen(true)
+                void outbox.refresh()
+              }}
+            />
+          ) : null}
           <AnimatedPressable
             onPress={() => setScannerOpen(true)}
             hitSlop={6}
@@ -1340,6 +1660,7 @@ export function RoleDashboardScreen({
         </View>
       ) : null}
     </View>
+    </TopSubHeaderSetterContext.Provider>
   )
 }
 

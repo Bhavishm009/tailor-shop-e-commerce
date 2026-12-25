@@ -25,6 +25,7 @@ import { Input } from "@/components/ui/input"
 import { Badge } from "@/components/ui/badge"
 import { PhoneInputWithContact } from "@/components/ui/phone-input-with-contact"
 import { SearchableSelect } from "@/components/ui/searchable-select"
+import { CompactServiceSelector } from "@/components/admin/compact-service-selector"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import { AddressMapPickerModal } from "@/components/address-map-picker-modal"
@@ -1624,66 +1625,13 @@ export function AddCustomerSheet({
                       No active tailoring services configured in backend.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                      {services.map((svc) => {
-                        const count = orderItems.filter((it) => it.serviceKey === svc.key).length
-                        const selected = count > 0
-                        return (
-                          <div
-                            key={svc.id}
-                            className={`flex items-center gap-3 rounded-lg border p-2.5 transition-colors ${
-                              selected ? "border-primary bg-primary/5" : "border-border bg-card hover:border-accent/50"
-                            }`}
-                          >
-                            {svc.image ? (
-                              <img
-                                src={svc.image}
-                                alt={svc.name}
-                                className="h-12 w-12 shrink-0 rounded-md border object-cover bg-muted"
-                              />
-                            ) : (
-                              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md border bg-muted/40">
-                                <Scissors className="h-5 w-5 text-muted-foreground" />
-                              </div>
-                            )}
-                            <div className="min-w-0 flex-1">
-                              <p className="truncate text-sm font-semibold">{svc.name}</p>
-                              <p className="truncate text-[11px] text-muted-foreground">
-                                {svc.category} • Rs. {svc.customerPrice.toLocaleString("en-IN")}
-                              </p>
-                            </div>
-                            <div className="flex items-center gap-1">
-                              {selected ? (
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  title={`Add another ${svc.name} item`}
-                                  onClick={() => addServiceToOrder(svc)}
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </Button>
-                              ) : null}
-                              <Button
-                                type="button"
-                                size="sm"
-                                variant={selected ? "default" : "outline"}
-                                onClick={() => toggleCatalogService(svc)}
-                              >
-                                {selected ? (
-                                  <>
-                                    <Check className="mr-1 h-3.5 w-3.5" />
-                                    {count > 1 ? `${count}` : "Added"}
-                                  </>
-                                ) : (
-                                  "Select"
-                                )}
-                              </Button>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
+                    <CompactServiceSelector
+                      services={services}
+                      selectedKeys={orderItems.map((it) => it.serviceKey)}
+                      onAddService={(svc) => addServiceToOrder(svc as StitchingServiceOption)}
+                      onToggleService={(svc) => toggleCatalogService(svc as StitchingServiceOption)}
+                      emptyLabel="No active tailoring services configured in backend."
+                    />
                   )}
                 </div>
 

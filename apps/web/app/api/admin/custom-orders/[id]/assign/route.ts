@@ -7,23 +7,6 @@ import { buildCutterReceipt, buildTailorReceipt } from "@/lib/receipts"
 import { normalizeUserRoles } from "@/lib/role-routes"
 import { roleWhere } from "@/lib/role-queries"
 
-function parseSpecializations(specializations: string | null | undefined) {
-  if (!specializations) return []
-  return specializations
-    .split(",")
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean)
-}
-
-function specializationMatches(specializations: string | null | undefined, serviceKey: string, serviceName: string) {
-  if (!specializations) return false
-  const specs = parseSpecializations(specializations)
-  return (
-    specs.includes(serviceKey.toLowerCase()) ||
-    specs.some((spec) => serviceName.toLowerCase().includes(spec) || spec.includes(serviceName.toLowerCase()))
-  )
-}
-
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { response } = await requirePermission("tailor_assignments", "edit")
@@ -33,7 +16,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const body = (await request.json().catch(() => ({}))) as {
       tailorId?: string
       cutterId?: string
-      assignMode?: "TAILOR" | "CUTTER" | "AUTO"
+      assignMode?: "TAILOR" | "CUTTER"
     }
 
     const order = await db.stitchingOrder.findUnique({
@@ -51,6 +34,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Custom order not found" }, { status: 404 })
     }
 
+    if (order.orderType === "FABRIC_ONLY") {
+      return NextResponse.json(
+        { error: "Fabric-only orders do not require cutter or tailor assignment." },
+        { status: 400 },
+      )
+    }
+
     if (order.status === "CANCELLED" || order.status === "DELIVERED") {
       return NextResponse.json({ error: "Completed or cancelled orders cannot be reassigned." }, { status: 400 })
     }
@@ -64,52 +54,11 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       return NextResponse.json({ error: "Invalid service configuration" }, { status: 400 })
     }
 
-    let selectedCutterId = body.cutterId?.trim() || ""
-    let selectedTailorId = body.tailorId?.trim() || ""
+    const selectedCutterId = body.cutterId?.trim() || ""
+    const selectedTailorId = body.tailorId?.trim() || ""
 
-    // Legacy / auto-assign path when neither cutterId nor tailorId is explicitly provided
-    if (!selectedCutterId && !selectedTailorId && body.assignMode !== "CUTTER") {
-      const eligibleTailors = await db.user.findMany({
-        where: {
-          ...roleWhere(["TAILOR"]),
-          tailorProfile: {
-            is: {
-              isActive: true,
-            },
-          },
-        },
-        include: {
-          tailorProfile: true,
-          assignments: {
-            include: {
-              stitchingOrder: {
-                select: { status: true },
-              },
-            },
-          },
-        },
-      })
-
-      const matchedTailors = eligibleTailors.filter((tailor) =>
-        specializationMatches(tailor.tailorProfile?.specializations, service.key, service.name),
-      )
-
-      const sourceTailors = matchedTailors.length > 0 ? matchedTailors : eligibleTailors
-      const ranked = sourceTailors
-        .map((tailor) => {
-          const activeLoad = tailor.assignments.filter(
-            (assignment) =>
-              assignment.stitchingOrder.status === "ASSIGNED" ||
-              assignment.stitchingOrder.status === "STITCHING",
-          ).length
-          return { tailorId: tailor.id, activeLoad }
-        })
-        .sort((a, b) => a.activeLoad - b.activeLoad)
-
-      selectedTailorId = ranked[0]?.tailorId || ""
-      if (!selectedTailorId) {
-        return NextResponse.json({ error: "No active tailor available for this service" }, { status: 400 })
-      }
+    if (!selectedCutterId && !selectedTailorId) {
+      return NextResponse.json({ error: "Please select a cutter or tailor to assign." }, { status: 400 })
     }
 
     const assignedCutter = selectedCutterId
