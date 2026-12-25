@@ -1,9 +1,9 @@
 {
   "platform": "android",
-  "versionName": "1.1.16",
-  "versionCode": 18,
+  "versionName": "1.1.17",
+  "versionCode": 19,
   "apkUrl": "/api/app-release/download",
   "releaseNotes": "New TailorHub Android release with storefront updates, notifications & auto-update.",
   "isMandatory": false,
-  "updatedAt": "2026-12-24T19:22:04.943Z"
+  "updatedAt": "2026-12-25T06:00:14.153Z"
 }
