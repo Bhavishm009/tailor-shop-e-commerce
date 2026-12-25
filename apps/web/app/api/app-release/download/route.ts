@@ -1,12 +1,41 @@
 import fs from "fs"
+import path from "path"
 import { NextResponse } from "next/server"
 import {
   detectDeploymentTarget,
   getApkFilenameForTarget,
   getLatestAppRelease,
   readJsonReleaseFallback,
-  resolveLatestApkFilePath,
+  type DeploymentTarget,
 } from "@/lib/app-release"
+
+function resolveLocalApkPathRuntime(target: DeploymentTarget): string | null {
+  if (process.env.VERCEL === "1" || Boolean(process.env.VERCEL_URL)) {
+    return null
+  }
+  const filename = getApkFilenameForTarget(target)
+  const rootDir = process.cwd()
+  const segmentsList: string[][] =
+    target === "vercel"
+      ? [
+          ["public", "downloads", filename],
+          ["apps", "web", "public", "downloads", filename],
+        ]
+      : [
+          ["public", "downloads", filename],
+          ["apps", "web", "public", "downloads", filename],
+          ["TailorHub-release.apk"],
+          ["..", "..", "TailorHub-release.apk"],
+        ]
+
+  for (const parts of segmentsList) {
+    const candidate = path.resolve(/*turbopackIgnore: true*/ rootDir, ...parts)
+    if (fs.existsSync(/*turbopackIgnore: true*/ candidate)) {
+      return candidate
+    }
+  }
+  return null
+}
 
 export async function GET(request: Request) {
   try {
@@ -22,7 +51,7 @@ export async function GET(request: Request) {
     const release = await getLatestAppRelease("android")
     const bundledMeta = readJsonReleaseFallback()
     const bundledVersionCode = Number(bundledMeta?.versionCode || 0)
-    const apkFile = resolveLatestApkFilePath(target)
+    const apkFile = resolveLocalApkPathRuntime(target)
 
     // Prefer an external HTTPS APK URL if no bundled APK exists OR DB points to a newer versionCode
     if (
@@ -34,7 +63,7 @@ export async function GET(request: Request) {
     }
 
     if (apkFile) {
-      const buffer = fs.readFileSync(apkFile)
+      const buffer = fs.readFileSync(/*turbopackIgnore: true*/ apkFile)
       const safeVer = release.versionName.replace(/[^a-zA-Z0-9._-]/g, "") || "latest"
       const downloadName = target === "vercel" ? `TailorHub-vercel-v${safeVer}.apk` : `TailorHub-v${safeVer}.apk`
       return new NextResponse(buffer, {

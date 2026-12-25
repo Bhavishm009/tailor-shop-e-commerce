@@ -23,6 +23,26 @@ const nextConfig = {
   poweredByHeader: false,
   compress: true,
   outputFileTracingRoot: workspaceRoot,
+  outputFileTracingExcludes: {
+    "/*": [
+      "./public/downloads/*.apk",
+      "public/downloads/*.apk",
+      "**/public/downloads/*.apk",
+      "../../TailorHub-release.apk",
+      "../mobile/**/*",
+      "../../apps/mobile/**/*",
+      "**/*.apk",
+    ],
+    "next-server": [
+      "./public/downloads/*.apk",
+      "public/downloads/*.apk",
+      "**/public/downloads/*.apk",
+      "../../TailorHub-release.apk",
+      "../mobile/**/*",
+      "../../apps/mobile/**/*",
+      "**/*.apk",
+    ],
+  },
   turbopack: {
     root: workspaceRoot,
   },

@@ -228,23 +228,3 @@ export function detectDeploymentTarget(requestUrl?: string, hostHeader?: string 
 export function getApkFilenameForTarget(target: DeploymentTarget): string {
   return target === "vercel" ? "TailorHub-vercel-latest.apk" : "TailorHub-latest.apk"
 }
-
-export function resolveLatestApkFilePath(target: DeploymentTarget = "forkrail"): string | null {
-  const filename = getApkFilenameForTarget(target)
-  const candidates =
-    target === "vercel"
-      ? [
-          path.join(process.cwd(), "public", "downloads", filename),
-          path.join(process.cwd(), "apps", "web", "public", "downloads", filename),
-        ]
-      : [
-          path.join(process.cwd(), "public", "downloads", filename),
-          path.join(process.cwd(), "apps", "web", "public", "downloads", filename),
-          path.join(process.cwd(), "TailorHub-release.apk"),
-          path.join(process.cwd(), "..", "..", "TailorHub-release.apk"),
-        ]
-  for (const file of candidates) {
-    if (fs.existsSync(/*turbopackIgnore: true*/ file)) return file
-  }
-  return null
-}

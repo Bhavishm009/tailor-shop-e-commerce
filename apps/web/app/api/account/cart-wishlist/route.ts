@@ -1,6 +1,5 @@
-import type { NextApiRequest, NextApiResponse } from "next"
-import { getServerSession } from "next-auth/next"
-import { authOptions } from "@/auth"
+import { NextResponse } from "next/server"
+import { requireAuth } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { emitToUser } from "@/lib/realtime-server"
 
@@ -99,52 +98,51 @@ function normalizeWishlistState(input: unknown): WishlistState {
   return { currentListId, lists: safeLists }
 }
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
-  if (req.method !== "GET" && req.method !== "PATCH") {
-    res.setHeader("Allow", "GET, PATCH")
-    return res.status(405).json({ error: "Method not allowed" })
-  }
-
-  const session = await getServerSession(req, res, authOptions)
-  if (!session?.user?.id) {
-    return res.status(401).json({ error: "Unauthorized" })
-  }
-
-  // Verify user exists in database
-  const userExists = await db.user.findUnique({
-    where: { id: session.user.id },
-    select: { id: true }
-  })
-  
-  if (!userExists) {
-    return res.status(404).json({ error: "User not found" })
-  }
-
-  if (req.method === "GET") {
-    try {
-      const user = await db.user.findUnique({
-        where: { id: session.user.id },
-        select: { cart: true, wishlist: true },
-      })
-      if (!user) {
-        return res.status(404).json({ error: "User not found" })
-      }
-
-      const wishlistState = normalizeWishlistState(user.wishlist)
-      const active = wishlistState.lists.find((entry) => entry.id === wishlistState.currentListId) || wishlistState.lists[0]
-      return res.status(200).json({
-        cart: sanitizeCart(user.cart),
-        wishlist: active?.items || [],
-        wishlistState,
-      })
-    } catch (error) {
-      console.error("[pages/account/cart-wishlist/get]", error)
-      return res.status(500).json({ error: "Failed to load cart and wishlist" })
-    }
-  }
-
+export async function GET() {
   try {
-    const body = (req.body || {}) as { cart?: unknown; wishlist?: unknown; wishlistState?: unknown }
+    const { session, response } = await requireAuth()
+    if (response || !session) return response
+
+    const user = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: { cart: true, wishlist: true },
+    })
+    if (!user) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
+
+    const wishlistState = normalizeWishlistState(user.wishlist)
+    const active =
+      wishlistState.lists.find((entry) => entry.id === wishlistState.currentListId) || wishlistState.lists[0]
+    return NextResponse.json({
+      cart: sanitizeCart(user.cart),
+      wishlist: active?.items || [],
+      wishlistState,
+    })
+  } catch (error) {
+    console.error("[account/cart-wishlist/get]", error)
+    return NextResponse.json({ error: "Failed to load cart and wishlist" }, { status: 500 })
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const { session, response } = await requireAuth()
+    if (response || !session) return response
+
+    const userExists = await db.user.findUnique({
+      where: { id: session.user.id },
+      select: { id: true },
+    })
+    if (!userExists) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 })
+    }
+
+    const body = (await request.json().catch(() => ({}))) as {
+      cart?: unknown
+      wishlist?: unknown
+      wishlistState?: unknown
+    }
     const cart = body.cart === undefined ? undefined : sanitizeCart(body.cart)
     const wishlistState = body.wishlistState === undefined ? undefined : normalizeWishlistState(body.wishlistState)
     const wishlist =
@@ -182,16 +180,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     const nextState = normalizeWishlistState(updated.wishlist)
     const nextActive = nextState.lists.find((entry) => entry.id === nextState.currentListId) || nextState.lists[0]
-    return res.status(200).json({
+    return NextResponse.json({
       cart: sanitizeCart(updated.cart),
       wishlist: nextActive?.items || [],
       wishlistState: nextState,
     })
   } catch (error) {
-    console.error("[pages/account/cart-wishlist/patch]", error)
-    if (error instanceof Error && 'code' in error && error.code === 'P2025') {
-      return res.status(404).json({ error: "User not found. Please log in again." })
+    console.error("[account/cart-wishlist/patch]", error)
+    if (error instanceof Error && "code" in error && error.code === "P2025") {
+      return NextResponse.json({ error: "User not found. Please log in again." }, { status: 404 })
     }
-    return res.status(500).json({ error: error instanceof Error ? error.message : "Failed to save cart and wishlist" })
+    return NextResponse.json(
+      { error: error instanceof Error ? error.message : "Failed to save cart and wishlist" },
+      { status: 500 },
+    )
   }
 }
