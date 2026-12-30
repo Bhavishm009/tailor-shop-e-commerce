@@ -235,7 +235,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     async (manual = false) => {
       if (updateCheckInFlightRef.current) return
       const now = Date.now()
-      if (!manual && now - lastUpdateCheckAtRef.current < 45_000) {
+      if (!manual && now - lastUpdateCheckAtRef.current < 15_000) {
         return
       }
       updateCheckInFlightRef.current = true
@@ -246,21 +246,33 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         const res = await fetch(`${apiBaseUrl}/api/app-release?platform=${Platform.OS}`, {
           cache: "no-store",
         })
-        if (!res.ok) return
+        if (!res.ok) {
+          setUpdateError(
+            res.status === 503
+              ? "Server deployment is paused or unavailable right now."
+              : `Update check returned status ${res.status}.`,
+          )
+          return
+        }
         const release = (await res.json()) as AppReleaseUpdate
+        const hostVerPrefix = `${apiBaseUrl}:`
         if (release && Number(release.versionCode) > currentVersionCode) {
           setAvailableUpdate(release)
+          setUpdateError("")
 
           const [dismissedCode, lastNotifiedCode] = await Promise.all([
-            AsyncStorage.getItem(DISMISSED_UPDATE_VER_KEY),
-            AsyncStorage.getItem(NOTIFIED_UPDATE_VER_KEY),
+            AsyncStorage.getItem(`${DISMISSED_UPDATE_VER_KEY}_${apiBaseUrl}`),
+            AsyncStorage.getItem(`${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`),
           ])
           if (manual || release.isMandatory || dismissedCode !== String(release.versionCode)) {
             setUpdateModalVisible(true)
           }
 
-          if (lastNotifiedCode !== String(release.versionCode)) {
-            await AsyncStorage.setItem(NOTIFIED_UPDATE_VER_KEY, String(release.versionCode))
+          if (lastNotifiedCode !== `${hostVerPrefix}${release.versionCode}`) {
+            await AsyncStorage.setItem(
+              `${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`,
+              `${hostVerPrefix}${release.versionCode}`,
+            )
             await triggerLocalNotification(
               `TailorHub Update v${release.versionName} Available`,
               release.releaseNotes || "Tap to open TailorHub and install the latest release.",
@@ -269,9 +281,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         } else {
           setAvailableUpdate(null)
           setUpdateModalVisible(false)
-          if (manual) {
-            setUpdateError(`You are on the latest version (v${currentVersionName}).`)
-          }
+          setUpdateError(manual ? `You are on the latest version (v${currentVersionName}).` : "")
         }
       } catch {
         if (manual) setUpdateError("Could not check for updates right now.")
@@ -343,7 +353,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     let lastResumeAt = Date.now()
     const syncOnActive = () => {
       const now = Date.now()
-      if (now - lastResumeAt < 30_000) return
+      if (now - lastResumeAt < 10_000) return
       lastResumeAt = now
       void checkForUpdates(false)
       if (user && token) {
@@ -362,8 +372,17 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         syncOnActive()
       }
     })
+    const pollTimer = setInterval(() => {
+      if (AppState.currentState === "active") {
+        void checkForUpdates(false)
+        if (user && token) {
+          void refreshNotifications()
+        }
+      }
+    }, 180_000)
     return () => {
       appSub.remove()
+      clearInterval(pollTimer)
     }
   }, [checkForUpdates, refreshNotifications, token, user?.id, user?.role])
 
@@ -387,7 +406,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         dismissUpdateModal: () => {
           setUpdateModalVisible(false)
           if (availableUpdate) {
-            void AsyncStorage.setItem(DISMISSED_UPDATE_VER_KEY, String(availableUpdate.versionCode))
+            void AsyncStorage.setItem(`${DISMISSED_UPDATE_VER_KEY}_${apiBaseUrl}`, String(availableUpdate.versionCode))
           }
         },
         showUpdateModal: () => setUpdateModalVisible(true),

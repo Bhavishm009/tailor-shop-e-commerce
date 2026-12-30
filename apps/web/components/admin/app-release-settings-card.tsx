@@ -22,7 +22,9 @@ export function AppReleaseSettingsCard({
   const [releaseNotes, setReleaseNotes] = useState("")
   const [isMandatory, setIsMandatory] = useState(false)
   const [notifyUsers, setNotifyUsers] = useState(true)
+  const [updatedAt, setUpdatedAt] = useState("")
   const [saving, setSaving] = useState(false)
+  const [rebroadcasting, setRebroadcasting] = useState(false)
 
   useEffect(() => {
     void (async () => {
@@ -35,17 +37,50 @@ export function AppReleaseSettingsCard({
           apkUrl?: string
           releaseNotes?: string
           isMandatory?: boolean
+          updatedAt?: string
         }
         if (data.versionName) setVersionName(data.versionName)
         if (typeof data.versionCode === "number") setVersionCode(String(data.versionCode))
         if (data.apkUrl) setApkUrl(data.apkUrl)
         if (typeof data.releaseNotes === "string") setReleaseNotes(data.releaseNotes)
         if (typeof data.isMandatory === "boolean") setIsMandatory(data.isMandatory)
+        if (data.updatedAt) setUpdatedAt(data.updatedAt)
       } catch {
         // ignore initial fetch failures
       }
     })()
   }, [])
+
+  const onRebroadcastNotification = async () => {
+    onStatus({ error: "", success: "" })
+    setRebroadcasting(true)
+    try {
+      const res = await fetch("/api/admin/notifications/broadcast", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: `TailorHub Android v${versionName.trim()} Available`,
+          message:
+            releaseNotes.trim() ||
+            `A new Android update v${versionName.trim()} is ready. Open TailorHub to install.`,
+          type: "APP_UPDATE",
+          link: `/api/app-release/download?v=${Number(versionCode) || 1}`,
+        }),
+      })
+      const data = (await res.json().catch(() => ({}))) as { error?: string; sent?: number }
+      if (!res.ok) {
+        onStatus({ error: data.error || "Failed to rebroadcast update notification." })
+        return
+      }
+      onStatus({
+        success: `Re-sent Android v${versionName} update alert to ${data.sent ?? 0} users.`,
+      })
+    } catch {
+      onStatus({ error: "Failed to rebroadcast update notification." })
+    } finally {
+      setRebroadcasting(false)
+    }
+  }
 
   const onSubmit = async (e: FormEvent) => {
     e.preventDefault()
@@ -90,6 +125,7 @@ export function AppReleaseSettingsCard({
             <h2 className="font-semibold">Android App Release &amp; Auto-Update</h2>
             <p className="text-xs text-muted-foreground">
               Controls the website download button and in-app auto-update check on Android.
+              {updatedAt ? ` • Live Synced: ${new Date(updatedAt).toLocaleString()}` : ""}
             </p>
           </div>
         </div>
@@ -154,9 +190,19 @@ export function AppReleaseSettingsCard({
         </div>
 
         {canEdit ? (
-          <Button type="submit" disabled={saving}>
-            {saving ? <><Spinner className="mr-2" />Publishing...</> : "Publish Release Update"}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button type="submit" disabled={saving || rebroadcasting}>
+              {saving ? <><Spinner className="mr-2" />Publishing...</> : "Publish Release Update"}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving || rebroadcasting}
+              onClick={() => void onRebroadcastNotification()}
+            >
+              {rebroadcasting ? <><Spinner className="mr-2" />Sending...</> : "Re-Send Update Alert"}
+            </Button>
+          </div>
         ) : null}
       </form>
     </Card>

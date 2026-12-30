@@ -77,3 +77,24 @@ jobs:
             apps/web/public/downloads/TailorHub-latest.apk
             apps/web/public/downloads/TailorHub-vercel-latest.apk
           if-no-files-found: error
+
+      - name: Trigger Live Deployment Release Sync & Update Notifications
+        if: success()
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          TARGET_CODE=$(node -e "const r=require('./apps/web/public/downloads/android-release.json'); console.log(r.versionCode || 0);")
+          echo "Waiting for live backends to serve Android versionCode >= $TARGET_CODE..."
+          for i in $(seq 1 18); do
+            LIVE_CODE=$(curl -s "https://tailor-shop-seven.vercel.app/api/app-release?platform=android" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).versionCode||0)}catch{console.log(0)}});")
+            echo "Poll #$i -> Vercel versionCode=$LIVE_CODE"
+            if [ "$LIVE_CODE" -ge "$TARGET_CODE" ] 2>/dev/null; then
+              if [ -n "$CRON_SECRET" ]; then
+                curl -s -X POST "https://tailor-shop-seven.vercel.app/api/cron/app-update-notify" -H "Authorization: Bearer $CRON_SECRET" || true
+              fi
+              curl -s "https://tailor-shop-e-commerce.forkrail.app/api/app-release?platform=android" >/dev/null 2>&1 || true
+              echo "Live backend synchronized & update notifications dispatched!"
+              break
+            fi
+            sleep 10
+          done

@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server"
 import { db } from "@/lib/db"
 import { requireAuth } from "@/lib/api-auth"
+import { syncReleaseManifestAndNotify } from "@/lib/app-release"
 import { runBirthdayNotificationsIfDue } from "@/lib/birthday-notifications"
 
 export async function GET(request: NextRequest) {
   try {
-    await runBirthdayNotificationsIfDue()
+    await Promise.all([runBirthdayNotificationsIfDue(), syncReleaseManifestAndNotify()])
 
     const { session, response } = await requireAuth()
     if (response || !session) return response

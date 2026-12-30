@@ -25,6 +25,7 @@ const DEFAULT_ANDROID_RELEASE: AppReleaseInfo = {
 }
 
 let bootSyncPromise: Promise<void> | null = null
+let lastSyncedFileCode = 0
 
 function readJsonReleaseFile(): Partial<AppReleaseInfo> | null {
   try {
@@ -91,12 +92,13 @@ export async function dispatchAppUpdateNotifications(release: {
 }
 
 export async function syncReleaseManifestAndNotify(): Promise<void> {
+  const fileFallback = readJsonReleaseFallback()
+  const fileCode = Number(fileFallback?.versionCode || 0)
+  if (fileCode > 0 && lastSyncedFileCode >= fileCode) return
   if (bootSyncPromise) return bootSyncPromise
 
   bootSyncPromise = (async () => {
     try {
-      const fileFallback = readJsonReleaseFallback()
-      const fileCode = Number(fileFallback?.versionCode || 0)
       const fileName = String(fileFallback?.versionName || "").trim()
 
       let activeRelease = await db.appRelease.findFirst({
@@ -136,9 +138,12 @@ export async function syncReleaseManifestAndNotify(): Promise<void> {
 
       if (activeRelease) {
         await dispatchAppUpdateNotifications(activeRelease)
+        lastSyncedFileCode = Math.max(fileCode, activeRelease.versionCode)
       }
     } catch (err) {
       console.error("[app-release/sync]", err)
+    } finally {
+      bootSyncPromise = null
     }
   })()
 
