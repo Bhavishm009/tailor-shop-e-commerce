@@ -1,6 +1,7 @@
 import { db } from "@/lib/db"
 import { getSiteAppearance } from "@/lib/appearance-server"
 import { deleteGuestSubscriptionsByEndpoints, listGuestPushSubscriptions } from "@/lib/guest-push-db"
+import { broadcastMobilePush } from "@/lib/mobile-push"
 import { sendWebPushNotification } from "@/lib/push"
 import { emitToUser } from "@/lib/realtime-server"
 
@@ -135,6 +136,15 @@ export async function broadcastSystemNotification(params: {
     console.error("[broadcast/guest]", guestError)
   }
 
+  const mobilePushResult = await broadcastMobilePush({
+    title,
+    body: message,
+    data: {
+      type: params.type,
+      link,
+    },
+  }).catch(() => ({ sent: 0, totalEligible: 0 }))
+
   return {
     sent,
     total: users.length,
@@ -142,5 +152,7 @@ export async function broadcastSystemNotification(params: {
     userPushTotal,
     guestSent,
     guestTotal,
+    mobilePushSent: mobilePushResult.sent,
+    mobilePushTotal: mobilePushResult.totalEligible,
   }
 }

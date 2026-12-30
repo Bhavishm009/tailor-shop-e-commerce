@@ -83,11 +83,11 @@ jobs:
         run: |
           TARGET_CODE=$(node -e "const r=require('./apps/web/public/downloads/android-release.json'); console.log(r.versionCode || 0);")
           echo "Waiting for live backends to serve Android versionCode >= $TARGET_CODE..."
-          for i in $(seq 1 24); do
+          for i in $(seq 1 30); do
             LIVE_CODE=$(curl -s "https://tailor-shop-seven.vercel.app/api/app-release?platform=android" | node -e "let d='';process.stdin.on('data',c=>d+=c);process.stdin.on('end',()=>{try{console.log(JSON.parse(d).versionCode||0)}catch{console.log(0)}});")
             echo "Poll #$i -> Vercel versionCode=$LIVE_CODE"
             if [ "$LIVE_CODE" -ge "$TARGET_CODE" ] 2>/dev/null; then
-              curl -s "https://tailor-shop-seven.vercel.app/api/cron/app-update-notify" || true
+              # Calling GET /api/app-release triggers syncReleaseManifestAndNotify() directly via API (no Cron needed)
               curl -s "https://tailor-shop-e-commerce.forkrail.app/api/app-release?platform=android" >/dev/null 2>&1 || true
               echo "Live backend synchronized & update notifications dispatched!"
               break

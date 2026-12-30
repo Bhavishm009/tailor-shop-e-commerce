@@ -27,7 +27,9 @@
         "USE_FINGERPRINT",
         "ACCESS_FINE_LOCATION",
         "ACCESS_COARSE_LOCATION",
-        "READ_MEDIA_IMAGES"
+        "READ_MEDIA_IMAGES",
+        "RECEIVE_BOOT_COMPLETED",
+        "WAKE_LOCK"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#18181B",
@@ -57,6 +59,7 @@
       "expo-contacts",
       "expo-local-authentication",
       "expo-location",
+      "expo-background-task",
       "./plugins/with-cleartext-http"
     ]
   }

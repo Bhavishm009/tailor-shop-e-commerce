@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { requirePermission } from "@/lib/api-auth"
 import { db } from "@/lib/db"
 import { runBirthdayNotificationsIfDue } from "@/lib/birthday-notifications"
+import { processOutboundMessageQueue } from "@/lib/message-queue"
 import { loadUnifiedStaffPayoutLedger } from "@/lib/staff-payouts"
 
 type DashboardPoint = {
@@ -195,7 +196,10 @@ function monthLabelFromKey(key: string) {
 
 export async function GET(request: Request) {
   try {
-    await runBirthdayNotificationsIfDue()
+    await Promise.all([
+      runBirthdayNotificationsIfDue(),
+      processOutboundMessageQueue({ limit: 15 }).catch(() => undefined),
+    ])
 
     const { response } = await requirePermission("dashboard", "view")
     if (response) return response

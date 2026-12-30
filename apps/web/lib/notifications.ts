@@ -1,5 +1,6 @@
 import { db } from "@/lib/db"
 import { getSiteAppearance } from "@/lib/appearance-server"
+import { sendMobilePushToUser } from "@/lib/mobile-push"
 import { sendWebPushNotification } from "@/lib/push"
 import { emitToUser } from "@/lib/realtime-server"
 
@@ -32,6 +33,18 @@ export async function createNotification(input: NotificationInput) {
       select: { endpoint: true, p256dh: true, auth: true },
     }),
   ])
+
+  if (user?.notifyPush) {
+    await sendMobilePushToUser(input.userId, {
+      title: input.title,
+      body: input.message,
+      data: {
+        type: input.type,
+        link: input.link || "/",
+        notificationId: notification.id,
+      },
+    }).catch(() => undefined)
+  }
 
   if (user?.notifyPush && subscriptions.length > 0) {
     const appearance = await getSiteAppearance()

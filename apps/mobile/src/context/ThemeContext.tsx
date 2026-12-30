@@ -1,28 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react"
 import { AppState, Platform, useColorScheme } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { ANDROID_DEPLOYMENT_API_URL } from "../config/deployment"
+import { resolveProductionApiUrl } from "../config/apiBaseUrl"
 
 const THEME_PREF_KEY = "tailorhub_mobile_theme"
 const API_URL_KEY = "tailorhub_mobile_api_url"
 const APPEARANCE_CACHE_KEY = "tailorhub_mobile_appearance"
-
-function normalizeApiUrl(raw?: string | null): string {
-  return (raw || "").trim().replace(/\/+$/, "")
-}
-
-function resolveProductionApiUrl(): string {
-  // Release APKs get their deployment URL baked in by scripts/release-android.mjs.
-  const releaseApiUrl = normalizeApiUrl(ANDROID_DEPLOYMENT_API_URL)
-  if (releaseApiUrl) return releaseApiUrl
-
-  const envApiUrl = normalizeApiUrl(process.env.EXPO_PUBLIC_API_URL)
-  if (envApiUrl) return envApiUrl
-
-  // Local Expo runs: `yarn dev` sets EXPO_PUBLIC_API_URL to the LAN address.
-  // These defaults cover a plain `expo start` on an emulator/simulator.
-  return Platform.OS === "android" ? "http://10.0.2.2:3000" : "http://localhost:3000"
-}
 
 export const PRODUCTION_API_URL = resolveProductionApiUrl()
 

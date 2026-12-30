@@ -1,17 +1,24 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react"
 import { AppState, Linking, Platform } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import * as Application from "expo-application"
 import * as FileSystem from "expo-file-system/legacy"
 import * as IntentLauncher from "expo-intent-launcher"
 import * as Notifications from "expo-notifications"
+import {
+  DEVICE_TOKEN_KEY,
+  DISMISSED_UPDATE_VER_KEY,
+  SEEN_NOTIFS_KEY,
+  ensureNotificationChannel,
+  fetchAppReleaseStatus,
+  getCurrentAppVersion,
+  syncUserNotifications,
+  triggerLocalNotification,
+  type SyncedAppReleaseUpdate,
+  type SyncedMobileNotification,
+} from "../lib/notificationSync"
+import { registerTailorHubBackgroundTask } from "../tasks/backgroundNotifications"
 import { useMobileTheme } from "./ThemeContext"
 import { useAuth } from "./AuthContext"
-
-const SEEN_NOTIFS_KEY = "tailorhub_seen_notification_ids"
-const NOTIFIED_UPDATE_VER_KEY = "tailorhub_notified_update_ver"
-const DISMISSED_UPDATE_VER_KEY = "tailorhub_dismissed_update_ver"
-const DEVICE_TOKEN_KEY = "tailorhub_mobile_device_token"
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -22,25 +29,8 @@ Notifications.setNotificationHandler({
   }),
 })
 
-export type MobileNotificationItem = {
-  id: string
-  title: string
-  message: string
-  type: string
-  link?: string | null
-  isRead: boolean
-  createdAt: string
-}
-
-export type AppReleaseUpdate = {
-  platform: string
-  versionName: string
-  versionCode: number
-  apkUrl: string
-  releaseNotes: string
-  isMandatory: boolean
-  updatedAt: string
-}
+export type MobileNotificationItem = SyncedMobileNotification
+export type AppReleaseUpdate = SyncedAppReleaseUpdate
 
 type NotificationAndUpdateContextValue = {
   notifications: MobileNotificationItem[]
@@ -68,8 +58,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
   const { apiBaseUrl } = useMobileTheme()
   const { user, token, authFetch } = useAuth()
 
-  const currentVersionName = Application.nativeApplicationVersion || "1.1.0"
-  const currentVersionCode = Number(Application.nativeBuildVersion || "2") || 2
+  const { currentVersionName, currentVersionCode } = getCurrentAppVersion()
 
   const [notifications, setNotifications] = useState<MobileNotificationItem[]>([])
   const [unreadCount, setUnreadCount] = useState(0)
@@ -89,19 +78,17 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
 
   const setupNotificationsAndRegister = useCallback(async () => {
     try {
-      if (Platform.OS === "android") {
-        await Notifications.setNotificationChannelAsync("tailorhub-alerts", {
-          name: "TailorHub Orders & Updates",
-          importance: Notifications.AndroidImportance.HIGH,
-          vibrationPattern: [0, 250, 250, 250],
-        })
-      }
+      await ensureNotificationChannel()
 
       const { status: existing } = await Notifications.getPermissionsAsync()
       let finalStatus = existing
       if (existing !== "granted") {
         const req = await Notifications.requestPermissionsAsync()
         finalStatus = req.status
+      }
+
+      if (finalStatus === "granted") {
+        await registerTailorHubBackgroundTask()
       }
 
       let deviceToken = await AsyncStorage.getItem(DEVICE_TOKEN_KEY)
@@ -117,11 +104,11 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
             deviceToken = String(pushToken.data)
           }
         } catch {
-          // fallback to generated device identifier when FCM isn't configured
+          // fallback to generated device identifier when FCM isn't configured; WorkManager task still polls
         }
       }
 
-      const regKey = `${apiBaseUrl}:${token || "guest"}:${currentVersionName}`
+      const regKey = `${apiBaseUrl}:${token || "guest"}:${currentVersionName}:${deviceToken}`
       if (lastRegisteredTokenKeyRef.current === regKey) return
       lastRegisteredTokenKeyRef.current = regKey
 
@@ -141,24 +128,6 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     }
   }, [apiBaseUrl, currentVersionName, token])
 
-  const triggerLocalNotification = useCallback(async (title: string, body: string) => {
-    try {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title,
-          body,
-          sound: true,
-        },
-        trigger:
-          Platform.OS === "android"
-            ? { channelId: "tailorhub-alerts" }
-            : null,
-      })
-    } catch {
-      // ignore local notification failures
-    }
-  }, [])
-
   const refreshNotifications = useCallback(async () => {
     if (!user || !token) {
       setNotifications([])
@@ -168,16 +137,6 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     if (refreshInFlightRef.current) return
     refreshInFlightRef.current = true
     try {
-      const res = await authFetch("/api/notifications?limit=30")
-      if (!res.ok) return
-      const data = (await res.json()) as {
-        notifications?: MobileNotificationItem[]
-        unreadCount?: number
-      }
-      const list = Array.isArray(data.notifications) ? data.notifications : []
-      setNotifications(list)
-      setUnreadCount(typeof data.unreadCount === "number" ? data.unreadCount : list.filter((n) => !n.isRead).length)
-
       if (!seenHydratedRef.current) {
         const stored = await AsyncStorage.getItem(SEEN_NOTIFS_KEY)
         if (stored) {
@@ -186,43 +145,27 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         seenHydratedRef.current = true
       }
 
-      const notifiedUpdateVer = await AsyncStorage.getItem(`${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`)
-      let added = false
-      let sawNewUpdateNotice = false
-      for (const item of list) {
-        if (!item.isRead && !seenIdsRef.current.has(item.id)) {
-          seenIdsRef.current.add(item.id)
-          added = true
-          // Skip firing duplicate OS alert for APP_UPDATE if update checker already notified or version is current/older
-          if (item.type === "APP_UPDATE") {
-            const codeMatch = Number(item.link?.match(/[?&]v=(\d+)/)?.[1] || "0")
-            const verMatch = item.title.match(/v(\d+\.\d+\.\d+)/i)?.[1]
-            if (
-              (codeMatch > 0 && codeMatch <= currentVersionCode) ||
-              verMatch === currentVersionName ||
-              (notifiedUpdateVer && codeMatch > 0 && notifiedUpdateVer === `${apiBaseUrl}:${codeMatch}`)
-            ) {
-              continue
-            }
-            sawNewUpdateNotice = true
-          }
-          await triggerLocalNotification(item.title, item.message)
-        }
-      }
-      if (sawNewUpdateNotice) {
+      const result = await syncUserNotifications({
+        apiBaseUrl,
+        token,
+        currentVersionCode,
+        currentVersionName,
+        seenIds: seenIdsRef.current,
+      })
+
+      if (!result.ok) return
+      setNotifications(result.notifications)
+      setUnreadCount(result.unreadCount)
+
+      if (result.sawNewUpdateNotice) {
         void checkForUpdatesRef.current?.(true)
-      }
-      if (added) {
-        const trimmed = Array.from(seenIdsRef.current).slice(-120)
-        seenIdsRef.current = new Set(trimmed)
-        await AsyncStorage.setItem(SEEN_NOTIFS_KEY, JSON.stringify(trimmed))
       }
     } catch {
       // ignore offline fetch failures
     } finally {
       refreshInFlightRef.current = false
     }
-  }, [authFetch, currentVersionCode, currentVersionName, token, triggerLocalNotification, user])
+  }, [apiBaseUrl, currentVersionCode, currentVersionName, token, user])
 
   const markAllNotificationsRead = useCallback(async () => {
     if (!user || !token) return
@@ -243,40 +186,27 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
       setCheckingUpdate(true)
       if (manual) setUpdateError("")
       try {
-        const res = await fetch(`${apiBaseUrl}/api/app-release?platform=${Platform.OS}`, {
-          cache: "no-store",
-        })
-        if (!res.ok) {
+        const { ok, status, release, hasUpdate } = await fetchAppReleaseStatus(
+          apiBaseUrl,
+          currentVersionCode,
+          { notifyIfNew: true },
+        )
+        if (!ok) {
           setUpdateError(
-            res.status === 503
+            status === 503
               ? "Server deployment is paused or unavailable right now."
-              : `Update check returned status ${res.status}.`,
+              : `Update check returned status ${status}.`,
           )
           return
         }
-        const release = (await res.json()) as AppReleaseUpdate
-        const hostVerPrefix = `${apiBaseUrl}:`
-        if (release && Number(release.versionCode) > currentVersionCode) {
+
+        if (hasUpdate && release) {
           setAvailableUpdate(release)
           setUpdateError("")
 
-          const [dismissedCode, lastNotifiedCode] = await Promise.all([
-            AsyncStorage.getItem(`${DISMISSED_UPDATE_VER_KEY}_${apiBaseUrl}`),
-            AsyncStorage.getItem(`${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`),
-          ])
+          const dismissedCode = await AsyncStorage.getItem(`${DISMISSED_UPDATE_VER_KEY}_${apiBaseUrl}`)
           if (manual || release.isMandatory || dismissedCode !== String(release.versionCode)) {
             setUpdateModalVisible(true)
-          }
-
-          if (lastNotifiedCode !== `${hostVerPrefix}${release.versionCode}`) {
-            await AsyncStorage.setItem(
-              `${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`,
-              `${hostVerPrefix}${release.versionCode}`,
-            )
-            await triggerLocalNotification(
-              `TailorHub Update v${release.versionName} Available`,
-              release.releaseNotes || "Tap to open TailorHub and install the latest release.",
-            )
           }
         } else {
           setAvailableUpdate(null)
@@ -290,7 +220,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         updateCheckInFlightRef.current = false
       }
     },
-    [apiBaseUrl, currentVersionCode, currentVersionName, triggerLocalNotification],
+    [apiBaseUrl, currentVersionCode, currentVersionName],
   )
 
   checkForUpdatesRef.current = checkForUpdates
@@ -347,6 +277,26 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
   useEffect(() => {
     void setupNotificationsAndRegister()
     void checkForUpdates(false)
+
+    const handleNotificationResponse = (response: Notifications.NotificationResponse | null) => {
+      if (!response) return
+      const data = response.notification.request.content.data as Record<string, unknown> | undefined
+      const title = response.notification.request.content.title || ""
+      if (data?.type === "APP_UPDATE" || /update/i.test(title)) {
+        void checkForUpdatesRef.current?.(true)
+      }
+    }
+
+    if (Platform.OS !== "web") {
+      void Notifications.getLastNotificationResponseAsync()
+        .then(handleNotificationResponse)
+        .catch(() => undefined)
+    }
+    const responseSub = Notifications.addNotificationResponseReceivedListener(handleNotificationResponse)
+
+    return () => {
+      responseSub.remove()
+    }
   }, [checkForUpdates, setupNotificationsAndRegister])
 
   useEffect(() => {
@@ -390,9 +340,9 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
     await setupNotificationsAndRegister()
     await triggerLocalNotification(
       "TailorHub Notifications Active",
-      "You will receive live order tracking and app update alerts here.",
+      "You will receive live order tracking, background alerts, and app update notifications.",
     )
-  }, [setupNotificationsAndRegister, triggerLocalNotification])
+  }, [setupNotificationsAndRegister])
 
   return (
     <NotificationAndUpdateContext.Provider

@@ -1,15 +1,5 @@
 {
   "buildCommand": "yarn prisma migrate deploy && yarn build",
   "devCommand": "yarn dev",
-  "installCommand": "yarn install && yarn prisma generate",
-  "crons": [
-    {
-      "path": "/api/cron/app-update-notify",
-      "schedule": "0 4 * * *"
-    },
-    {
-      "path": "/api/cron/process-message-queue",
-      "schedule": "0 12 * * *"
-    }
-  ]
+  "installCommand": "yarn install && yarn prisma generate"
 }
