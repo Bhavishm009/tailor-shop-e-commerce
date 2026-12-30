@@ -51,12 +51,27 @@ type DashboardData = {
     activeProducts: number
     publishedBlogs: number
     approvedReviews: number
+    fabricFinance?: {
+      realizedRevenue: number
+      catalogRevenue: number
+      netAdjustment: number
+      realizedProfit: number
+    }
   }
   charts: {
     revenueTrend: Array<{ month: string; revenue: number; orders: number }>
     orderStatusData: Array<{ name: string; value: number; fill: string }>
     fabricStockByFabric: Array<{ fabricId: string; fabricName: string; clothType: string; stockMeters: number; inventoryValue: number }>
-    fabricRateByType: Array<{ fabricName: string; clothType: string; avgBuyRate: number; avgSellRate: number; marginPercent: number }>
+    fabricRateByType: Array<{
+      fabricName: string
+      clothType: string
+      avgBuyRate: number
+      avgSellRate: number
+      actualSellRate?: number
+      soldMeters?: number
+      netAdjustment?: number
+      marginPercent: number
+    }>
     workshopPipeline?: Array<{ stage: string; count: number; fill: string }>
     payoutBreakdown?: Array<{ role: string; amount: number }>
   }
@@ -649,7 +664,29 @@ export default function AdminDashboard() {
             </Card>
 
             <Card className="p-5 sm:p-6">
-              <h2 className="mb-5 text-base font-semibold">Fabric buy vs sell rates</h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-base font-semibold">Fabric buy vs sell rates</h2>
+                {data?.summary.fabricFinance ? (
+                  <div className="flex flex-wrap gap-1.5 text-xs">
+                    <Badge variant="outline">
+                      Realized: Rs. {Math.round(data.summary.fabricFinance.realizedRevenue).toLocaleString("en-IN")}
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className={
+                        data.summary.fabricFinance.netAdjustment < 0
+                          ? "border-amber-500/40 text-amber-700"
+                          : data.summary.fabricFinance.netAdjustment > 0
+                            ? "border-emerald-500/40 text-emerald-700"
+                            : ""
+                      }
+                    >
+                      Admin Adj: {data.summary.fabricFinance.netAdjustment >= 0 ? "+" : ""}
+                      Rs. {Math.round(data.summary.fabricFinance.netAdjustment).toLocaleString("en-IN")}
+                    </Badge>
+                  </div>
+                ) : null}
+              </div>
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={data?.charts.fabricRateByType || []}>
                   <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
@@ -665,7 +702,8 @@ export default function AdminDashboard() {
                   />
                   <Legend />
                   <Line type="monotone" dataKey="avgBuyRate" stroke="var(--chart-2)" strokeDasharray="4 4" strokeWidth={2} name="Avg Buy Rate" />
-                  <Line type="monotone" dataKey="avgSellRate" stroke="var(--chart-1)" strokeWidth={2.5} name="Avg Sell Rate" />
+                  <Line type="monotone" dataKey="avgSellRate" stroke="var(--chart-3)" strokeWidth={2} name="Catalog Sell Rate" />
+                  <Line type="monotone" dataKey="actualSellRate" stroke="var(--chart-1)" strokeWidth={2.5} name="Actual Avg Sell Rate" />
                 </LineChart>
               </ResponsiveContainer>
             </Card>

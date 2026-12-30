@@ -138,6 +138,8 @@ type OrderItemDraft = {
   fabricId: string
   metersText: string
   metersManuallyEdited: boolean
+  customFabricPriceText: string
+  fabricPriceManuallyEdited: boolean
   fabricImage: string
   specialRequirements: Array<{ id?: string; name: string; extraPrice?: number }>
   notes: string
@@ -192,6 +194,8 @@ function createOrderItemDraft(service: ServiceOption): OrderItemDraft {
     fabricId: "",
     metersText: String(Number(defaultMeters.toFixed(2))),
     metersManuallyEdited: false,
+    customFabricPriceText: "",
+    fabricPriceManuallyEdited: false,
     fabricImage: "",
     specialRequirements: [],
     notes: "",
@@ -738,6 +742,12 @@ function AdminCreateCustomOrderInner() {
         if (m > fab.stockMeters) {
           return `Requested ${m.toFixed(2)}m exceeds available stock (${fab.stockMeters.toFixed(2)}m) for ${fab.name}.`
         }
+        if (item.fabricPriceManuallyEdited && item.customFabricPriceText.trim()) {
+          const cp = Number(item.customFabricPriceText)
+          if (!Number.isFinite(cp) || cp < 0) {
+            return `Enter a valid custom fabric price (0 or positive) for ${label}.`
+          }
+        }
       }
     }
     if (!deliveryDate.trim()) {
@@ -796,7 +806,19 @@ function AdminCreateCustomOrderInner() {
         : 0
       const stitchingTotal = Math.round(stitchingUnit * qty * 100) / 100
       const specialReqTotal = Math.round(specialReqUnit * qty * 100) / 100
-      const fabricTotal = includeFabric && fabric ? Math.round(fabric.sellRatePerMeter * meters * 100) / 100 : 0
+      const catalogFabricTotal =
+        includeFabric && fabric ? Math.round(fabric.sellRatePerMeter * meters * 100) / 100 : 0
+      const parsedCustomFabric =
+        item.fabricPriceManuallyEdited && item.customFabricPriceText.trim() !== ""
+          ? Number(item.customFabricPriceText)
+          : NaN
+      const fabricTotal =
+        includeFabric && fabric
+          ? Number.isFinite(parsedCustomFabric) && parsedCustomFabric >= 0
+            ? Math.round(parsedCustomFabric * 100) / 100
+            : catalogFabricTotal
+          : 0
+      const fabricAdjustment = Math.round((fabricTotal - catalogFabricTotal) * 100) / 100
       const itemTotal = Math.round((stitchingTotal + specialReqTotal + fabricTotal) * 100) / 100
 
       return {
@@ -809,6 +831,8 @@ function AdminCreateCustomOrderInner() {
         stitchingUnit,
         stitchingTotal,
         specialReqTotal,
+        catalogFabricTotal,
+        fabricAdjustment,
         fabricTotal,
         itemTotal,
       }
@@ -1003,6 +1027,10 @@ function AdminCreateCustomOrderInner() {
               fabricOptionId: isFab ? item.fabricId : undefined,
               fabricMeters: isFab ? Number(item.metersText) || 0 : undefined,
               fabricConsumptionMode: isFab ? "TOTAL" : undefined,
+              customFabricPrice:
+                isFab && item.fabricPriceManuallyEdited && item.customFabricPriceText.trim() !== ""
+                  ? Number(item.customFabricPriceText)
+                  : undefined,
               fabricImage:
                 item.fabricImage ||
                 (isFab
@@ -1498,13 +1526,26 @@ function AdminCreateCustomOrderInner() {
 
                   {showFabricPicker ? (
                     <div className="space-y-3 rounded-md border bg-muted/20 p-3">
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
                         <div className="space-y-1 sm:col-span-2">
                           <label className="text-xs font-medium">Select Fabric (Shop Catalog) *</label>
                           <SearchableSelect
                             value={item.fabricId}
                             onValueChange={(val) =>
-                              updateOrderItem(item.clientId, (row) => ({ ...row, fabricId: val }))
+                              updateOrderItem(item.clientId, (row) => {
+                                const pickedFab = fabricOptions.find((f) => f.id === val)
+                                const m = Number(row.metersText)
+                                const catTotal =
+                                  pickedFab && Number.isFinite(m) && m > 0
+                                    ? Math.round(pickedFab.sellRatePerMeter * m * 100) / 100
+                                    : 0
+                                return {
+                                  ...row,
+                                  fabricId: val,
+                                  fabricPriceManuallyEdited: false,
+                                  customFabricPriceText: catTotal > 0 ? String(catTotal) : "",
+                                }
+                              })
                             }
                             options={fabricOptions
                               .filter((f) => f.stockMeters > 0)
@@ -1524,16 +1565,87 @@ function AdminCreateCustomOrderInner() {
                             inputMode="decimal"
                             value={item.metersText}
                             onChange={(e) =>
-                              updateOrderItem(item.clientId, (row) => ({
-                                ...row,
-                                metersText: e.target.value,
-                                metersManuallyEdited: true,
-                              }))
+                              updateOrderItem(item.clientId, (row) => {
+                                const nextMText = e.target.value
+                                const nextM = Number(nextMText)
+                                const fab = fabricOptions.find((f) => f.id === row.fabricId)
+                                const catTotal =
+                                  fab && Number.isFinite(nextM) && nextM > 0
+                                    ? Math.round(fab.sellRatePerMeter * nextM * 100) / 100
+                                    : 0
+                                return {
+                                  ...row,
+                                  metersText: nextMText,
+                                  metersManuallyEdited: true,
+                                  customFabricPriceText: !row.fabricPriceManuallyEdited && catTotal > 0
+                                    ? String(catTotal)
+                                    : row.customFabricPriceText,
+                                }
+                              })
                             }
                             placeholder={String(suggestedTotalMeters)}
                           />
                           <p className="text-[10px] text-muted-foreground">
                             Rule: {defaultPerUnit}m/pc × {qtyParsed ?? 1} = {suggestedTotalMeters}m
+                          </p>
+                        </div>
+                        <div className="space-y-1">
+                          <div className="flex items-center justify-between gap-1">
+                            <label className="text-xs font-medium">Fabric Price (Rs.)</label>
+                            {item.fabricPriceManuallyEdited ? (
+                              <button
+                                type="button"
+                                className="text-[10px] font-semibold text-accent hover:underline"
+                                onClick={() =>
+                                  updateOrderItem(item.clientId, (row) => ({
+                                    ...row,
+                                    fabricPriceManuallyEdited: false,
+                                    customFabricPriceText:
+                                      selectedFabric && Number.isFinite(metersVal) && metersVal > 0
+                                        ? String(Math.round(selectedFabric.sellRatePerMeter * metersVal * 100) / 100)
+                                        : "",
+                                  }))
+                                }
+                              >
+                                Reset
+                              </button>
+                            ) : null}
+                          </div>
+                          <Input
+                            type="text"
+                            inputMode="decimal"
+                            value={
+                              item.fabricPriceManuallyEdited
+                                ? item.customFabricPriceText
+                                : selectedFabric && Number.isFinite(metersVal) && metersVal > 0
+                                  ? String(Math.round(selectedFabric.sellRatePerMeter * metersVal * 100) / 100)
+                                  : ""
+                            }
+                            onChange={(e) => {
+                              const raw = e.target.value
+                              if (raw === "" || /^\d*(\.\d*)?$/.test(raw)) {
+                                updateOrderItem(item.clientId, (row) => ({
+                                  ...row,
+                                  customFabricPriceText: raw,
+                                  fabricPriceManuallyEdited: true,
+                                }))
+                              }
+                            }}
+                            placeholder={
+                              selectedFabric && Number.isFinite(metersVal) && metersVal > 0
+                                ? String(Math.round(selectedFabric.sellRatePerMeter * metersVal * 100) / 100)
+                                : "0"
+                            }
+                          />
+                          <p className="text-[10px] text-muted-foreground">
+                            {(() => {
+                              if (!selectedFabric || !Number.isFinite(metersVal) || metersVal <= 0) return "Select fabric & meters"
+                              const cat = Math.round(selectedFabric.sellRatePerMeter * metersVal * 100) / 100
+                              const actual = item.fabricPriceManuallyEdited && item.customFabricPriceText !== "" ? Number(item.customFabricPriceText) : cat
+                              const diff = Number.isFinite(actual) ? Math.round((actual - cat) * 100) / 100 : 0
+                              if (diff === 0) return `Catalog: Rs. ${cat.toLocaleString("en-IN")}`
+                              return `Catalog Rs. ${cat.toLocaleString("en-IN")} (${diff > 0 ? `+Rs. ${diff}` : `-Rs. ${Math.abs(diff)}`})`
+                            })()}
                           </p>
                         </div>
                       </div>
@@ -1557,10 +1669,12 @@ function AdminCreateCustomOrderInner() {
                             </div>
                           </div>
                           <p className="font-semibold">
-                            Fabric Cost: Rs.{" "}
-                            {Number.isFinite(metersVal) && metersVal > 0
-                              ? (selectedFabric.sellRatePerMeter * metersVal).toLocaleString("en-IN")
-                              : "0"}
+                            Billed Fabric Cost: Rs.{" "}
+                            {(() => {
+                              const cat = Number.isFinite(metersVal) && metersVal > 0 ? Math.round(selectedFabric.sellRatePerMeter * metersVal * 100) / 100 : 0
+                              const actual = item.fabricPriceManuallyEdited && item.customFabricPriceText !== "" ? Number(item.customFabricPriceText) : cat
+                              return (Number.isFinite(actual) ? actual : cat).toLocaleString("en-IN")
+                            })()}
                           </p>
                         </div>
                       ) : null}
@@ -1972,11 +2086,16 @@ function AdminCreateCustomOrderInner() {
 
                         {showFabric && b.fabric ? (
                           <p className="text-muted-foreground">
-                            Fabric ({b.fabric.name}):{" "}
+                            Fabric ({b.fabric.name}, {b.meters}m):{" "}
                             <span className="font-medium text-foreground">
-                              {b.meters}m × Rs. {b.fabric.sellRatePerMeter.toLocaleString("en-IN")}/m = Rs.{" "}
-                              {b.fabricTotal.toLocaleString("en-IN")}
+                              Rs. {b.fabricTotal.toLocaleString("en-IN")}
                             </span>
+                            {b.fabricAdjustment !== 0 ? (
+                              <span className="ml-1 text-[11px] text-amber-600 dark:text-amber-400">
+                                (Catalog Rs. {b.catalogFabricTotal.toLocaleString("en-IN")},{" "}
+                                {b.fabricAdjustment > 0 ? "+" : "-"}Rs. {Math.abs(b.fabricAdjustment).toLocaleString("en-IN")})
+                              </span>
+                            ) : null}
                           </p>
                         ) : null}
 

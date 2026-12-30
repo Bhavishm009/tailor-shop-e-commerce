@@ -503,11 +503,13 @@ model StitchingOrder {
   orderType           CustomOrderType @default(STITCHING_ONLY)
   clothType           ClothType
   clothSource         ClothSource     @default(OWN)
-  fabricId            String?
-  fabricMeters        Float           @default(0)
-  clothName           String?
-  clothPrice          Float           @default(0)
-  stitchingPrice      Float           @default(0)
+  fabricId               String?
+  fabricMeters           Float           @default(0)
+  clothName              String?
+  clothPrice             Float           @default(0)
+  catalogFabricPrice     Float           @default(0)
+  fabricPriceAdjustment  Float           @default(0)
+  stitchingPrice         Float           @default(0)
   fabricImage         String?
   completedImage      String?
   serviceKey          String?

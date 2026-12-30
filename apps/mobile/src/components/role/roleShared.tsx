@@ -248,6 +248,50 @@ export function DetailField({ label, value }: { label: string; value?: string | 
   )
 }
 
+export function SummaryCalcRow({
+  label,
+  value,
+  bold,
+  accent,
+  note,
+}: {
+  label: string
+  value: string
+  bold?: boolean
+  accent?: boolean
+  note?: string
+}) {
+  const { tokens } = useMobileTheme()
+  return (
+    <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 12 }}>
+      <View style={{ flex: 1 }}>
+        <Text
+          style={{
+            fontSize: bold ? 14 : 12,
+            fontWeight: bold ? "700" : "500",
+            color: bold ? tokens.foreground : tokens.mutedForeground,
+          }}
+        >
+          {label}
+        </Text>
+        {note ? (
+          <Text style={{ fontSize: 10, color: tokens.mutedForeground }}>{note}</Text>
+        ) : null}
+      </View>
+      <Text
+        style={{
+          fontSize: bold ? 15 : 13,
+          fontWeight: bold ? "700" : "600",
+          color: accent ? tokens.accent : tokens.foreground,
+          textAlign: "right",
+        }}
+      >
+        {value}
+      </Text>
+    </View>
+  )
+}
+
 const styles = StyleSheet.create({
   subPageHeader: {
     flexDirection: "row",

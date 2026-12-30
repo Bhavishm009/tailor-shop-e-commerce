@@ -26,6 +26,7 @@ import {
   RoleSectionToolbar,
   RoleSubPageHeader,
   StatusPill,
+  SummaryCalcRow,
 } from "./roleShared"
 
 type StaffOrCustomer = {
@@ -58,6 +59,8 @@ type MobileOrderItemDraft = {
   fabricId: string
   metersText: string
   metersManuallyEdited: boolean
+  customFabricPriceText: string
+  fabricPriceManuallyEdited: boolean
   fabricImage: string
   specialRequirements: Array<{ id?: string; name: string; extraPrice?: number }>
   notes: string
@@ -80,6 +83,8 @@ const makeMobileOrderItem = (service?: StitchingServiceChoice): MobileOrderItemD
     fabricId: "",
     metersText: String(Number(perUnit.toFixed(2))),
     metersManuallyEdited: false,
+    customFabricPriceText: "",
+    fabricPriceManuallyEdited: false,
     fabricImage: "",
     specialRequirements: [],
     notes: "",
@@ -539,7 +544,18 @@ export function RolePeopleAndPermissionsPanel({
           : 0
         const stitchTotal = Math.round(stitchUnit * qty * 100) / 100
         const srTotal = Math.round(srUnit * qty * 100) / 100
-        const fabricTotal = includeFabric && fab ? Math.round(fab.sellRatePerMeter * meters * 100) / 100 : 0
+        const catalogFabricTotal = includeFabric && fab ? Math.round(fab.sellRatePerMeter * meters * 100) / 100 : 0
+        const customParsed =
+          item.fabricPriceManuallyEdited && item.customFabricPriceText.trim() !== ""
+            ? Number(item.customFabricPriceText)
+            : NaN
+        const fabricTotal =
+          includeFabric && fab
+            ? Number.isFinite(customParsed) && customParsed >= 0
+              ? Math.round(customParsed * 100) / 100
+              : catalogFabricTotal
+            : 0
+        const fabricAdjustment = Math.round((fabricTotal - catalogFabricTotal) * 100) / 100
         const itemTotal = Math.round((stitchTotal + srTotal + fabricTotal) * 100) / 100
         return {
           item,
@@ -551,6 +567,8 @@ export function RolePeopleAndPermissionsPanel({
           stitchUnit,
           stitchTotal,
           srTotal,
+          catalogFabricTotal,
+          fabricAdjustment,
           fabricTotal,
           itemTotal,
         }
@@ -608,6 +626,10 @@ export function RolePeopleAndPermissionsPanel({
         const m = Number(it.metersText)
         if (!Number.isFinite(m) || m <= 0) return `Enter valid fabric meters for ${label}.`
         if (m > fab.stockMeters) return `Requested ${m.toFixed(2)}m exceeds stock (${fab.stockMeters.toFixed(2)}m) for ${fab.name}.`
+        if (it.fabricPriceManuallyEdited && it.customFabricPriceText.trim() !== "") {
+          const cp = Number(it.customFabricPriceText)
+          if (!Number.isFinite(cp) || cp < 0) return `Enter a valid fabric price (0 or positive) for ${label}.`
+        }
       }
     }
     if (!deliveryDate.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(deliveryDate.trim())) {
@@ -855,6 +877,10 @@ export function RolePeopleAndPermissionsPanel({
                   fabricOptionId: isFab ? it.fabricId : undefined,
                   fabricMeters: isFab ? Number(it.metersText) || 0 : undefined,
                   fabricConsumptionMode: isFab ? "TOTAL" : undefined,
+                  customFabricPrice:
+                    isFab && it.fabricPriceManuallyEdited && it.customFabricPriceText.trim() !== ""
+                      ? Number(it.customFabricPriceText)
+                      : undefined,
                   fabricImage:
                     it.fabricImage ||
                     resolveMobileOrderPreviewUrl(svc, it.orderType, chosenFab),
@@ -1872,7 +1898,11 @@ export function RolePeopleAndPermissionsPanel({
                           modalTitle="Select Shop Fabric"
                           onValueChange={(v) =>
                             setOptItems((prev) =>
-                              prev.map((r) => (r.clientId === it.clientId ? { ...r, fabricId: v } : r)),
+                              prev.map((r) =>
+                                r.clientId === it.clientId
+                                  ? { ...r, fabricId: v, fabricPriceManuallyEdited: false, customFabricPriceText: "" }
+                                  : r,
+                              ),
                             )
                           }
                         />
@@ -1889,10 +1919,66 @@ export function RolePeopleAndPermissionsPanel({
                           keyboardType="decimal-pad"
                           placeholder={String(suggestedM)}
                         />
-                        {selectedFab && Number.isFinite(metersVal) && metersVal > 0 ? (
-                          <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>
-                            Fabric Cost: Rs. {(selectedFab.sellRatePerMeter * metersVal).toLocaleString("en-IN")}
-                          </Text>
+                        {selectedFab ? (
+                          <View style={{ gap: 4 }}>
+                            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                              <Text style={{ fontSize: 10, fontWeight: "700", color: tokens.mutedForeground }}>
+                                CUSTOM FABRIC PRICE (RS.)
+                              </Text>
+                              {it.fabricPriceManuallyEdited ? (
+                                <Pressable
+                                  onPress={() =>
+                                    setOptItems((prev) =>
+                                      prev.map((r) =>
+                                        r.clientId === it.clientId
+                                          ? { ...r, fabricPriceManuallyEdited: false, customFabricPriceText: "" }
+                                          : r,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Reset Catalog Rate</Text>
+                                </Pressable>
+                              ) : null}
+                            </View>
+                            <UnderlineInput
+                              value={
+                                it.fabricPriceManuallyEdited
+                                  ? it.customFabricPriceText
+                                  : Number.isFinite(metersVal) && metersVal > 0
+                                    ? String(Math.round(selectedFab.sellRatePerMeter * metersVal * 100) / 100)
+                                    : ""
+                              }
+                              onChangeText={(txt) => {
+                                if (txt === "" || /^\d*(\.\d*)?$/.test(txt)) {
+                                  setOptItems((prev) =>
+                                    prev.map((r) =>
+                                      r.clientId === it.clientId
+                                        ? { ...r, customFabricPriceText: txt, fabricPriceManuallyEdited: true }
+                                        : r,
+                                    ),
+                                  )
+                                }
+                              }}
+                              keyboardType="decimal-pad"
+                              placeholder="0"
+                            />
+                            {Number.isFinite(metersVal) && metersVal > 0 ? (() => {
+                              const catCost = Math.round(selectedFab.sellRatePerMeter * metersVal * 100) / 100
+                              const actualCost =
+                                it.fabricPriceManuallyEdited && it.customFabricPriceText !== ""
+                                  ? Number(it.customFabricPriceText)
+                                  : catCost
+                              const diff = Number.isFinite(actualCost) ? Math.round((actualCost - catCost) * 100) / 100 : 0
+                              return (
+                                <Text style={{ fontSize: 11, fontWeight: "700", color: diff !== 0 ? "#D97706" : tokens.accent }}>
+                                  {diff === 0
+                                    ? `Catalog Fabric Total: Rs. ${catCost.toLocaleString("en-IN")}`
+                                    : `Catalog Rs. ${catCost.toLocaleString("en-IN")} (${diff > 0 ? `+Rs. ${diff}` : `-Rs. ${Math.abs(diff)}`} adjusted)`}
+                                </Text>
+                              )
+                            })() : null}
+                          </View>
                         ) : null}
                       </View>
                     ) : (
@@ -2242,21 +2328,27 @@ export function RolePeopleAndPermissionsPanel({
                       </Text>
                     </View>
                     {showStitch ? (
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Stitching: Rs. {b.stitchUnit.toLocaleString("en-IN")} × {b.qty} = Rs.{" "}
-                        {b.stitchTotal.toLocaleString("en-IN")}
-                      </Text>
+                      <SummaryCalcRow
+                        label={`Stitching (${b.qty} × Rs. ${b.stitchUnit.toLocaleString("en-IN")})`}
+                        value={`Rs. ${b.stitchTotal.toLocaleString("en-IN")}`}
+                      />
                     ) : null}
                     {showFab && b.fabric ? (
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Fabric ({b.fabric.name}): {b.meters}m × Rs. {b.fabric.sellRatePerMeter}/m = Rs.{" "}
-                        {b.fabricTotal.toLocaleString("en-IN")}
-                      </Text>
+                      <SummaryCalcRow
+                        label={`Fabric (${b.fabric.name}, ${b.meters}m)`}
+                        note={
+                          b.fabricAdjustment !== 0
+                            ? `Catalog Rs. ${b.catalogFabricTotal.toLocaleString("en-IN")} (${b.fabricAdjustment > 0 ? "+" : "-"}Rs. ${Math.abs(b.fabricAdjustment).toLocaleString("en-IN")})`
+                            : undefined
+                        }
+                        value={`Rs. ${b.fabricTotal.toLocaleString("en-IN")}`}
+                      />
                     ) : null}
                     {showStitch && b.srTotal > 0 ? (
-                      <Text style={{ fontSize: 11, color: tokens.mutedForeground }}>
-                        Extras: Rs. {b.srTotal.toLocaleString("en-IN")}
-                      </Text>
+                      <SummaryCalcRow
+                        label="Special Requirements"
+                        value={`Rs. ${b.srTotal.toLocaleString("en-IN")}`}
+                      />
                     ) : null}
                   </View>
                 )
@@ -2294,13 +2386,31 @@ export function RolePeopleAndPermissionsPanel({
                   placeholder="0"
                 />
 
-                <View style={{ borderTopWidth: 1, borderTopColor: tokens.border, paddingTop: 8, gap: 4 }}>
-                  <DetailField label="Subtotal" value={`Rs. ${mobileFinancials.subtotal.toLocaleString("en-IN")}`} />
-                  <DetailField label="Additional Charges" value={`+ Rs. ${mobileFinancials.additionalCharges.toLocaleString("en-IN")}`} />
-                  <DetailField label="Discount" value={`- Rs. ${mobileFinancials.discount.toLocaleString("en-IN")}`} />
-                  <DetailField label="Grand Total" value={`Rs. ${mobileFinancials.grandTotal.toLocaleString("en-IN")}`} />
-                  <DetailField label="Advance Payment" value={`Rs. ${mobileFinancials.advance.toLocaleString("en-IN")}`} />
-                  <DetailField label="Remaining Balance" value={`Rs. ${mobileFinancials.remainingBalance.toLocaleString("en-IN")}`} />
+                <View style={{ borderTopWidth: 1, borderTopColor: tokens.border, paddingTop: 10, gap: 6 }}>
+                  <SummaryCalcRow label="Subtotal" value={`Rs. ${mobileFinancials.subtotal.toLocaleString("en-IN")}`} />
+                  <SummaryCalcRow
+                    label="Additional Charges"
+                    value={`+ Rs. ${mobileFinancials.additionalCharges.toLocaleString("en-IN")}`}
+                  />
+                  <SummaryCalcRow
+                    label="Discount"
+                    value={`- Rs. ${mobileFinancials.discount.toLocaleString("en-IN")}`}
+                  />
+                  <SummaryCalcRow
+                    label="Grand Total"
+                    value={`Rs. ${mobileFinancials.grandTotal.toLocaleString("en-IN")}`}
+                    bold
+                  />
+                  <SummaryCalcRow
+                    label="Advance Payment"
+                    value={`Rs. ${mobileFinancials.advance.toLocaleString("en-IN")}`}
+                  />
+                  <SummaryCalcRow
+                    label="Remaining Balance"
+                    value={`Rs. ${mobileFinancials.remainingBalance.toLocaleString("en-IN")}`}
+                    bold
+                    accent
+                  />
                 </View>
               </View>
             </View>

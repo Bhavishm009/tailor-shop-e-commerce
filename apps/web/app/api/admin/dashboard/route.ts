@@ -243,6 +243,12 @@ export async function GET(request: Request) {
           createdAt: true,
           price: true,
           status: true,
+          fabricId: true,
+          fabricMeters: true,
+          clothType: true,
+          clothPrice: true,
+          catalogFabricPrice: true,
+          fabricPriceAdjustment: true,
           cutterId: true,
           cutAt: true,
           receivedBackAt: true,
@@ -427,6 +433,49 @@ export async function GET(request: Request) {
       { role: "Settled Total", amount: Math.round(paidStaffPayout) },
     ]
 
+    const fabricSalesById = new Map<
+      string,
+      { soldMeters: number; realizedRevenue: number; catalogRevenue: number; netAdjustment: number }
+    >()
+    const fabricBuyRateById = new Map(fabrics.map((f) => [f.id, f.buyRatePerMeter]))
+    let totalFabricRealizedRevenue = 0
+    let totalFabricCatalogRevenue = 0
+    let totalFabricNetAdjustment = 0
+    let totalFabricCostBasis = 0
+
+    for (const sOrder of stitchingOrders) {
+      if (sOrder.status === "CANCELLED" || !sOrder.fabricId) continue
+      const typeOk = fabricTypeFilter === "ALL" || sOrder.clothType === fabricTypeFilter
+      if (!typeOk) continue
+
+      const realized = Number(sOrder.clothPrice || 0)
+      const catalog =
+        sOrder.catalogFabricPrice && sOrder.catalogFabricPrice > 0 ? Number(sOrder.catalogFabricPrice) : realized
+      const adj =
+        sOrder.fabricPriceAdjustment !== 0
+          ? Number(sOrder.fabricPriceAdjustment)
+          : Math.round((realized - catalog) * 100) / 100
+      const meters = Number(sOrder.fabricMeters || 0)
+      const buyRate = fabricBuyRateById.get(sOrder.fabricId) || 0
+
+      totalFabricRealizedRevenue += realized
+      totalFabricCatalogRevenue += catalog
+      totalFabricNetAdjustment += adj
+      totalFabricCostBasis += buyRate * meters
+
+      const prev = fabricSalesById.get(sOrder.fabricId) || {
+        soldMeters: 0,
+        realizedRevenue: 0,
+        catalogRevenue: 0,
+        netAdjustment: 0,
+      }
+      prev.soldMeters += meters
+      prev.realizedRevenue += realized
+      prev.catalogRevenue += catalog
+      prev.netAdjustment += adj
+      fabricSalesById.set(sOrder.fabricId, prev)
+    }
+
     const filteredFabrics = fabrics.filter((fabric) => {
       const typeMatch = fabricTypeFilter === "ALL" || fabric.clothType === fabricTypeFilter
       const statusMatch =
@@ -448,13 +497,21 @@ export async function GET(request: Request) {
 
     const fabricRateByType = filteredFabrics
       .map((item) => {
+        const sales = fabricSalesById.get(item.id)
+        const actualSellRate =
+          sales && sales.soldMeters > 0
+            ? Number((sales.realizedRevenue / sales.soldMeters).toFixed(2))
+            : Number(item.sellRatePerMeter.toFixed(2))
         const marginPercent =
-          item.buyRatePerMeter <= 0 ? 0 : ((item.sellRatePerMeter - item.buyRatePerMeter) / item.buyRatePerMeter) * 100
+          item.buyRatePerMeter <= 0 ? 0 : ((actualSellRate - item.buyRatePerMeter) / item.buyRatePerMeter) * 100
         return {
           fabricName: item.name,
           clothType: item.clothType,
           avgBuyRate: Number(item.buyRatePerMeter.toFixed(2)),
           avgSellRate: Number(item.sellRatePerMeter.toFixed(2)),
+          actualSellRate,
+          soldMeters: Number((sales?.soldMeters || 0).toFixed(2)),
+          netAdjustment: Number((sales?.netAdjustment || 0).toFixed(2)),
           marginPercent: Number(marginPercent.toFixed(2)),
         }
       })
@@ -479,6 +536,12 @@ export async function GET(request: Request) {
         activeProducts: totalProducts,
         publishedBlogs: totalBlogs,
         approvedReviews: totalReviews,
+        fabricFinance: {
+          realizedRevenue: Number(totalFabricRealizedRevenue.toFixed(2)),
+          catalogRevenue: Number(totalFabricCatalogRevenue.toFixed(2)),
+          netAdjustment: Number(totalFabricNetAdjustment.toFixed(2)),
+          realizedProfit: Number((totalFabricRealizedRevenue - totalFabricCostBasis).toFixed(2)),
+        },
       },
       charts: {
         revenueTrend,

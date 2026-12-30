@@ -24,6 +24,8 @@ type ItemInput = {
   fabricOptionId?: string | null
   fabricMeters?: number
   fabricConsumptionMode?: "PER_UNIT" | "TOTAL"
+  customFabricPrice?: number
+  customFabricRatePerMeter?: number
   fabricImage?: string | null
   specialRequirements?: unknown
   notes?: string
@@ -266,6 +268,8 @@ export async function POST(request: NextRequest) {
         fabricMeters: number
         clothName: string | null
         clothUnitPrice: number
+        catalogFabricUnitPrice: number
+        fabricPriceAdjustmentUnit: number
         stitchingUnitPrice: number
         serviceKey: string
         serviceName: string
@@ -323,6 +327,8 @@ export async function POST(request: NextRequest) {
         let clothType: ClothType = item.clothType && CLOTH_TYPES.includes(item.clothType) ? item.clothType : "CUSTOM"
         let clothName: string | null = null
         let clothUnitPrice = 0
+        let catalogFabricUnitPrice = 0
+        let fabricPriceAdjustmentUnit = 0
         let fabricId: string | null = null
         let perPieceMeters = 0
         let clothSource: "OWN" | "FROM_US" = "OWN"
@@ -360,7 +366,25 @@ export async function POST(request: NextRequest) {
           fabricId = fabric.id
           clothType = fabric.clothType
           clothName = fabric.name
-          clothUnitPrice = Math.round(fabric.sellRatePerMeter * perPieceMeters * 100) / 100
+          catalogFabricUnitPrice = Math.round(fabric.sellRatePerMeter * perPieceMeters * 100) / 100
+
+          if (item.customFabricPrice !== undefined && item.customFabricPrice !== null) {
+            const customTotal = Number(item.customFabricPrice)
+            if (!Number.isFinite(customTotal) || customTotal < 0) {
+              throw new OrderBookingError(`Custom fabric price must be zero or positive for ${fabric.name}.`)
+            }
+            clothUnitPrice = Math.round((customTotal / quantity) * 100) / 100
+          } else if (item.customFabricRatePerMeter !== undefined && item.customFabricRatePerMeter !== null) {
+            const customRate = Number(item.customFabricRatePerMeter)
+            if (!Number.isFinite(customRate) || customRate < 0) {
+              throw new OrderBookingError(`Custom fabric rate must be zero or positive for ${fabric.name}.`)
+            }
+            clothUnitPrice = Math.round(customRate * perPieceMeters * 100) / 100
+          } else {
+            clothUnitPrice = catalogFabricUnitPrice
+          }
+
+          fabricPriceAdjustmentUnit = Math.round((clothUnitPrice - catalogFabricUnitPrice) * 100) / 100
           clothSource = "FROM_US"
           fabricImage =
             fabricImage ||
@@ -407,6 +431,8 @@ export async function POST(request: NextRequest) {
             fabricMeters: Math.round(perPieceMeters * 100) / 100,
             clothName,
             clothUnitPrice,
+            catalogFabricUnitPrice,
+            fabricPriceAdjustmentUnit,
             stitchingUnitPrice,
             serviceKey: service.key,
             serviceName: service.name,
@@ -464,6 +490,8 @@ export async function POST(request: NextRequest) {
             fabricMeters: piece.fabricMeters,
             clothName: piece.clothName,
             clothPrice: piece.clothUnitPrice,
+            catalogFabricPrice: piece.catalogFabricUnitPrice,
+            fabricPriceAdjustment: piece.fabricPriceAdjustmentUnit,
             stitchingPrice: piece.stitchingUnitPrice,
             serviceKey: piece.serviceKey,
             stitchingService: piece.serviceName,

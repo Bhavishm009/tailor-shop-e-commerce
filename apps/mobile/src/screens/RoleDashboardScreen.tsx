@@ -214,6 +214,12 @@ export function RoleDashboardScreen({
   const [fabricStockData, setFabricStockData] = useState<
     Array<{ fabricId: string; fabricName: string; clothType: string; stockMeters: number; inventoryValue: number }>
   >([])
+  const [fabricFinance, setFabricFinance] = useState<{
+    realizedRevenue: number
+    catalogRevenue: number
+    netAdjustment: number
+    realizedProfit: number
+  } | null>(null)
 
   const showToast = useCallback((message: string, tone: "success" | "error" | "info" = "success") => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current)
@@ -386,6 +392,12 @@ export function RoleDashboardScreen({
               paidStaffPayout?: number
               activeProducts?: number
               publishedBlogs?: number
+              fabricFinance?: {
+                realizedRevenue: number
+                catalogRevenue: number
+                netAdjustment: number
+                realizedProfit: number
+              }
             }
             charts?: {
               revenueTrend?: TrendPoint[]
@@ -413,6 +425,7 @@ export function RoleDashboardScreen({
           if (Array.isArray(data.filterOptions?.fabricTypes)) {
             setDashFabricTypesList(data.filterOptions.fabricTypes)
           }
+          setFabricFinance(data.summary?.fabricFinance || null)
           const m = data.metrics || {}
           const s = data.summary || {}
           if (typeof m.totalRevenue === "number") {
@@ -1134,6 +1147,33 @@ export function RoleDashboardScreen({
                 <Text style={{ fontSize: 11, fontWeight: "700", color: tokens.accent }}>Manage</Text>
               </Pressable>
             </View>
+            {fabricFinance ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  justifyContent: "space-between",
+                  borderWidth: 1,
+                  borderColor: tokens.border,
+                  backgroundColor: tokens.background,
+                  borderRadius: tokens.radius,
+                  paddingHorizontal: 10,
+                  paddingVertical: 7,
+                }}
+              >
+                <Text style={{ fontSize: 11, fontWeight: "600", color: tokens.mutedForeground }}>
+                  Sales: <Text style={{ color: tokens.foreground, fontWeight: "700" }}>Rs. {Math.round(fabricFinance.realizedRevenue).toLocaleString("en-IN")}</Text>
+                </Text>
+                <Text
+                  style={{
+                    fontSize: 11,
+                    fontWeight: "700",
+                    color: fabricFinance.netAdjustment < 0 ? "#D97706" : fabricFinance.netAdjustment > 0 ? "#16A34A" : tokens.mutedForeground,
+                  }}
+                >
+                  Adj: {fabricFinance.netAdjustment >= 0 ? "+" : ""}Rs. {Math.round(fabricFinance.netAdjustment).toLocaleString("en-IN")}
+                </Text>
+              </View>
+            ) : null}
             {(() => {
               const topFabrics = fabricStockData.slice(0, 6)
               const maxMeters = Math.max(1, ...topFabrics.map((f) => f.stockMeters))
