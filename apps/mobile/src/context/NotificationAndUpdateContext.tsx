@@ -186,7 +186,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
         seenHydratedRef.current = true
       }
 
-      const notifiedUpdateVer = await AsyncStorage.getItem(NOTIFIED_UPDATE_VER_KEY)
+      const notifiedUpdateVer = await AsyncStorage.getItem(`${NOTIFIED_UPDATE_VER_KEY}_${apiBaseUrl}`)
       let added = false
       let sawNewUpdateNotice = false
       for (const item of list) {
@@ -200,7 +200,7 @@ export function NotificationAndUpdateProvider({ children }: { children: React.Re
             if (
               (codeMatch > 0 && codeMatch <= currentVersionCode) ||
               verMatch === currentVersionName ||
-              (notifiedUpdateVer && codeMatch > 0 && notifiedUpdateVer === String(codeMatch))
+              (notifiedUpdateVer && codeMatch > 0 && notifiedUpdateVer === `${apiBaseUrl}:${codeMatch}`)
             ) {
               continue
             }

@@ -178,7 +178,7 @@ export async function getLatestAppRelease(platform = "android"): Promise<AppRele
       }
     } else if (row && (!fileFallback || platform !== "android" || row.versionCode >= fileCode)) {
       if (platform === "android") {
-        void syncReleaseManifestAndNotify()
+        await syncReleaseManifestAndNotify()
       }
       return {
         platform: row.platform,
