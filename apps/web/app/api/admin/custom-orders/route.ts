@@ -308,7 +308,7 @@ export async function POST(request: NextRequest) {
         }
         const quantity = rawQuantity
 
-        let measurementId: string | null = item.measurementId?.trim() || null
+        const measurementId: string | null = item.measurementId?.trim() || null
         if (measurementId) {
           const existingMeasurement = await tx.measurement.findFirst({
             where: {

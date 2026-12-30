@@ -1,0 +1,39 @@
+name: CI Validate (Schema, TypeScript, ESLint)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    if: "${{ github.event_name == 'pull_request' || (!contains(github.event.head_commit.message, '[skip ci]') && !contains(github.event.head_commit.message, '[skip actions]') && !contains(github.event.head_commit.message, '[skip android-ci]')) }}"
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: yarn
+
+      - name: Install dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Validate Prisma schema & generate client
+        run: |
+          yarn validate:schema
+          yarn workspace @tailorhub/web prisma:generate
+
+      - name: Run TypeScript type checks (Web + Mobile)
+        run: yarn typecheck
+
+      - name: Run ESLint (Web + Mobile)
+        run: yarn lint

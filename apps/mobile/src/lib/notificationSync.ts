@@ -2,6 +2,7 @@ import { Platform } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import * as Application from "expo-application"
 import * as Notifications from "expo-notifications"
+import { AndroidImportance } from "expo-notifications/build/NotificationChannelManager.types"
 
 export const SEEN_NOTIFS_KEY = "tailorhub_seen_notification_ids"
 export const NOTIFIED_UPDATE_VER_KEY = "tailorhub_notified_update_ver"
@@ -40,7 +41,7 @@ export async function ensureNotificationChannel() {
   try {
     await Notifications.setNotificationChannelAsync(TAILORHUB_ALERT_CHANNEL_ID, {
       name: "TailorHub Orders & Updates",
-      importance: Notifications.AndroidImportance.HIGH,
+      importance: AndroidImportance.HIGH,
       vibrationPattern: [0, 250, 250, 250],
       sound: "default",
       enableVibrate: true,

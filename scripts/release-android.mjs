@@ -10,6 +10,7 @@ const mobileDir = path.join(rootDir, "apps", "mobile")
 const androidDir = path.join(mobileDir, "android")
 const appJsonPath = path.join(mobileDir, "app.json")
 const buildGradlePath = path.join(androidDir, "app", "build.gradle")
+const gradlePropertiesPath = path.join(androidDir, "gradle.properties")
 const deploymentConfigPath = path.join(mobileDir, "src", "config", "deployment.ts")
 const builtBundlePath = path.join(
   androidDir,
@@ -222,6 +223,18 @@ gradleText = gradleText.replace(/versionCode\s+\d+/, `versionCode ${versionCode}
 gradleText = gradleText.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`)
 fs.writeFileSync(buildGradlePath, gradleText, "utf8")
 
+if (fs.existsSync(gradlePropertiesPath)) {
+  let gpText = fs.readFileSync(gradlePropertiesPath, "utf8")
+  gpText = gpText.replace(/org\.gradle\.jvmargs=.*/, "org.gradle.jvmargs=-Xmx3072m -XX:MaxMetaspaceSize=768m")
+  if (!gpText.includes("org.gradle.caching=")) {
+    gpText = gpText.trimEnd() + "\norg.gradle.caching=true\n"
+  }
+  if (!gpText.includes("org.gradle.parallel=")) {
+    gpText = gpText.trimEnd() + "\norg.gradle.parallel=true\n"
+  }
+  fs.writeFileSync(gradlePropertiesPath, gpText, "utf8")
+}
+
 if (!skipBuild) {
   const gradlew = process.platform === "win32" ? "gradlew.bat" : "./gradlew"
   const bundleDirsToClear = [
@@ -257,11 +270,14 @@ if (!skipBuild) {
       // Compile Kotlin in-process: the Expo Gradle plugin is built with Kotlin
       // 2.2.21, and a reused Kotlin daemon can otherwise load its compiler for
       // expo-modules-core and crash with a NoSuchMethodError.
-      execSync(`${gradlew} assembleRelease --no-daemon -Pkotlin.compiler.execution.strategy=in-process`, {
-        cwd: androidDir,
-        stdio: "inherit",
-        env: buildEnv,
-      })
+      execSync(
+        `${gradlew} assembleRelease --no-daemon --build-cache -Pkotlin.compiler.execution.strategy=in-process`,
+        {
+          cwd: androidDir,
+          stdio: "inherit",
+          env: buildEnv,
+        },
+      )
 
       if (!fs.existsSync(builtApkPath)) {
         throw new Error(`Release APK not found at ${builtApkPath}`)

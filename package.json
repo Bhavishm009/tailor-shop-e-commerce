@@ -18,7 +18,14 @@
     "build:mobile:android": "node scripts/release-android.mjs",
     "release:mobile:android": "node scripts/release-android.mjs --bump",
     "start": "yarn workspace @tailorhub/web start",
-    "lint": "yarn workspace @tailorhub/web lint",
+    "lint": "yarn lint:web && yarn lint:mobile",
+    "lint:web": "yarn workspace @tailorhub/web lint",
+    "lint:mobile": "yarn workspace @tailorhub/mobile lint",
+    "typecheck": "yarn workspace @tailorhub/web typecheck && yarn workspace @tailorhub/mobile typecheck",
+    "validate:schema": "yarn workspace @tailorhub/web prisma:validate",
+    "format": "prettier --write \"apps/web/**/*.{ts,tsx,js,mjs}\" \"apps/mobile/**/*.{ts,tsx,js,mjs}\" \"scripts/**/*.{mjs,js}\"",
+    "format:check": "prettier --check \"apps/web/**/*.{ts,tsx,js,mjs}\" \"apps/mobile/**/*.{ts,tsx,js,mjs}\" \"scripts/**/*.{mjs,js}\"",
+    "ci:check": "yarn validate:schema && yarn typecheck && yarn lint",
     "migrate": "yarn workspace @tailorhub/web migrate",
     "seed": "yarn workspace @tailorhub/web seed",
     "db:sync-local": "node scripts/sync-prod-to-local.mjs",
@@ -27,5 +34,8 @@
   "resolutions": {
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0"
+  },
+  "devDependencies": {
+    "prettier": "^3"
   }
 }

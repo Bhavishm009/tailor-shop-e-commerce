@@ -1,0 +1,9 @@
+node_modules
+.next
+apps/web/.next
+apps/web/public/downloads
+apps/web/prisma/migrations
+apps/mobile/android
+apps/mobile/.expo
+*.apk
+yarn.lock
